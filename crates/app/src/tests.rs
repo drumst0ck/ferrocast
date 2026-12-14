@@ -1041,6 +1041,48 @@ fn key_event(key: Key) -> Event {
     Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }
 }
 
+#[test]
+fn launcher_typography_fits_the_search_field_and_results() {
+    let mut app = fixture();
+    app.quicklinks.push(Quicklink::new("Type specimen", "https://example.invalid"));
+    app.rebuild();
+    app.query = "specimen".into();
+
+    for (face, percent, width) in [("System", 100, ui::WIDTH), ("Menlo-Bold", 150, 600.0), ("Zapfino", 150, 600.0)] {
+        let settings = Settings { launcher_font: face.into(), launcher_text_percent: percent, ..app.settings.clone() };
+        app.commit_settings(settings);
+        let ctx = app.ctx.clone();
+        let input =
+            egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, ui::HEIGHT))), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+        output.textures_delta.clear();
+        let bar_height = ctx.data(|d| d.get_temp::<f32>(Id::new(SEARCH_HEIGHT_ID))).unwrap();
+        if face == "Zapfino" {
+            assert!(bar_height > ui::SEARCH_H, "the tall font expands the search bar");
+        } else {
+            assert_eq!(bar_height, ui::SEARCH_H);
+        }
+        for (text, size) in [("specimen", 18.0), ("Type specimen", 14.0)] {
+            let (shape, clip) = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == text => Some((t, s.clip_rect)),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing rendered text {text} at {width} pt"));
+            let font = &shape.galley.job.sections[0].format.font_id;
+            assert_eq!(*font, crate::fonts::search_font(&app.settings, size));
+            assert_eq!(font.size, size * f32::from(percent) / 100.0);
+            let bounds = shape.galley.rect.translate(shape.pos.to_vec2());
+            assert!(clip.expand(0.75).contains_rect(bounds), "{text}: {bounds:?} outside {clip:?}");
+            if text == "specimen" {
+                assert!(bounds.bottom() <= bar_height, "{text}: {bounds:?} outside the search bar");
+            }
+        }
+    }
+}
+
 fn open_wheel(app: &mut App, kind: ferrocast_core::wheel::WheelKind, n_files: usize) {
     let files: Vec<std::path::PathBuf> = (0..n_files).map(|i| std::path::PathBuf::from(format!("/nonexistent/f{i}.png"))).collect();
     let segs = app.wheel_segments(kind, &files);
@@ -7192,7 +7234,7 @@ fn every_settings_text_field_and_combo_goes_through_the_field_helper() {
     use ferrocast_core::models::AiProvider as P;
     // (tab, chat provider, translate provider) -> expected (text fields, combos, drag fields)
     let cases: [(usize, P, Option<P>, usize, usize, usize); 13] = [
-        (0, P::OpenAiCompatible, None, 1, 2, 0),
+        (0, P::OpenAiCompatible, None, 1, 4, 0),
         (1, P::OpenAiCompatible, None, 0, 1, 0),
         (2, P::OpenAiCompatible, None, 0, 0, 0),
         (3, P::OpenAiCompatible, None, 2, 1, 0),
@@ -8090,6 +8132,8 @@ fn sd4_scrambled() -> Settings {
     use ferrocast_core::models::{Retention, Theme, TranslateOutput, UpdateInstall};
     let mut s = Settings::default();
     s.launcher_hotkey = "Ctrl+Shift+K".into();
+    s.launcher_font = "Georgia".into();
+    s.launcher_text_percent = 130;
     s.theme = Theme::Dark;
     s.custom_theme = Some("Ocean".into());
     s.compact_mode = true;

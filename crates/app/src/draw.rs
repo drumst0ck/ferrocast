@@ -1,11 +1,17 @@
 //! eframe::App implementation: event loop, keyboard handling and drawing.
 
 use super::*;
+use crate::fonts;
 use egui::TextureOptions;
 use egui::{Event, Frame as EFrame, RichText, TextEdit};
 use ferrocast_core::extensions::manifest::PrefInput;
 use global_hotkey::hotkey::HotKey;
 use std::str::FromStr;
+
+#[path = "font_picker.rs"]
+mod font_picker;
+
+const SEARCH_HEIGHT_ID: &str = "launcher-search-height";
 
 /// Right-hand pane content: the thing itself plus `(label, value)` facts about it.
 enum Detail {
@@ -188,7 +194,7 @@ impl eframe::App for App {
             }
             // compact mode
             let compact = self.settings.compact_mode && matches!(self.view(), View::Root) && self.query.is_empty() && self.panel.is_none();
-            let want = if compact { ui::COMPACT_HEIGHT } else { ui::HEIGHT };
+            let want = if compact { ctx.data(|d| d.get_temp(Id::new(SEARCH_HEIGHT_ID))).unwrap_or(ui::COMPACT_HEIGHT) } else { ui::HEIGHT };
             if (want - self.cur_height).abs() > 0.5 {
                 self.cur_height = want;
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(ui::WIDTH, want)));
@@ -997,6 +1003,7 @@ impl App {
         let footer_key = ctx.data_mut(|d| d.remove_temp::<String>(Id::new("footer-click")));
         let query_empty = self.query.is_empty();
         let panel = self.panel.is_some();
+        let settings_popup = matches!(view, View::Settings) && ctx.any_popup_open();
         // egui drops the focus of a text field at the start of the frame in which Escape arrives,
         // so "a field is being edited" must also look at the previous frame; otherwise the first
         // Escape would cancel the edit and close the view at once
@@ -1035,7 +1042,7 @@ impl App {
                 k.repeat = i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, repeat: true, .. }));
                 k.enter = i.consume_key(Modifiers::NONE, Key::Enter);
             }
-            if !typing {
+            if !typing && !settings_popup {
                 k.esc = i.consume_key(Modifiers::NONE, Key::Escape);
             }
             match footer_key.as_deref() {
@@ -1964,7 +1971,24 @@ impl App {
         // the editor draws its own top bar (back, project name, Export…, Full screen) inside its area
         let editor_view = matches!(self.view(), View::Editor { .. });
         let own_bar = tour_view || editor_view;
-        let search_rect = Rect::from_min_size(full.min, Vec2::new(full.width(), if own_bar { 0.0 } else { ui::SEARCH_H }));
+        let query_font = fonts::search_font(&self.settings, 18.0);
+        let search_height = if own_bar {
+            0.0
+        } else if shape == Shape::List {
+            let height = ui::SEARCH_H.max(ui.fonts_mut(|f| f.row_height(&query_font)) + 16.0);
+            let changed = ctx.data_mut(|d| {
+                let previous = d.get_temp::<f32>(Id::new(SEARCH_HEIGHT_ID)).unwrap_or(ui::COMPACT_HEIGHT);
+                d.insert_temp(Id::new(SEARCH_HEIGHT_ID), height);
+                previous != height
+            });
+            if compact && changed {
+                ctx.request_repaint();
+            }
+            height
+        } else {
+            ui::SEARCH_H
+        };
+        let search_rect = Rect::from_min_size(full.min, Vec2::new(full.width(), search_height));
         let footer_rect = Rect::from_min_max(Pos2::new(full.min.x, full.max.y - ui::FOOTER_H), full.max);
         let content = Rect::from_min_max(Pos2::new(full.min.x, search_rect.max.y), Pos2::new(full.max.x, footer_rect.min.y));
 
@@ -2012,7 +2036,7 @@ impl App {
                     if shape == Shape::List {
                         let te = TextEdit::singleline(&mut self.query)
                             .hint_text(RichText::new(tr(placeholder)).color(pal.sub))
-                            .font(FontId::proportional(18.0))
+                            .font(query_font.clone())
                             .frame(EFrame::NONE)
                             .text_color(pal.text)
                             .desired_width(f32::INFINITY)
@@ -2430,6 +2454,9 @@ impl App {
         let ctx = ui.ctx().clone();
         let moved = ctx.input(|i| i.pointer.delta() != Vec2::ZERO);
         let is_root = matches!(self.view(), View::Root);
+        let result_font = fonts::search_font(&self.settings, 14.0);
+        let detail_font = fonts::search_font(&self.settings, 12.5);
+        let row_height = ui::ROW_H.max(ui.fonts_mut(|f| f.row_height(&result_font)) + 8.0);
         let mut hover_sel = None;
         ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
             egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
@@ -2447,7 +2474,7 @@ impl App {
                     );
                     for item in &sec.items {
                         let is_calc = matches!(item.kind, Kind::Calc(_));
-                        let row_h = if is_calc { 86.0 } else { ui::ROW_H };
+                        let row_h = if is_calc { 86.0 } else { row_height };
                         let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::click());
                         let selected = idx == sel;
                         let painter = ui.painter().clone();
@@ -2549,8 +2576,8 @@ impl App {
                         let tx = r.min.x + 52.0;
                         let clip = Rect::from_min_max(Pos2::new(tx, r.min.y), Pos2::new((right - aw - 10.0).max(tx + 20.0), r.max.y));
                         let p = painter.with_clip_rect(clip);
-                        let title = elide(&p, &item.title, FontId::proportional(14.0), clip.width());
-                        let tg = p.layout_no_wrap(title, FontId::proportional(14.0), pal.text);
+                        let title = elide(&p, &item.title, result_font.clone(), clip.width());
+                        let tg = p.layout_no_wrap(title, result_font.clone(), pal.text);
                         let tw = tg.size().x;
                         p.galley(Pos2::new(tx, r.center().y - tg.size().y / 2.0), tg, pal.text);
                         if !item.subtitle.is_empty() {
@@ -2558,7 +2585,7 @@ impl App {
                                 Pos2::new(tx + tw + 8.0, r.center().y),
                                 Align2::LEFT_CENTER,
                                 &item.subtitle,
-                                FontId::proportional(12.5),
+                                detail_font.clone(),
                                 pal.sub,
                             );
                         }
@@ -7418,6 +7445,19 @@ impl App {
                                 }
                                 keycap(ui, pal, &services::hotkey_label(&s.launcher_hotkey));
                             });
+                            row(ui, pal, "Launcher font", "Font for search fields and result text.", |ui| {
+                                font_picker::draw(ui, pal, &mut s.launcher_font);
+                            });
+                            row(ui, pal, "Launcher text size", "Size of search fields and result text.", |ui| {
+                                let current = fonts::text_percent(&s);
+                                field_combo(ui, pal, "launcher_text_percent", &format!("{current}%"), 150.0, |ui| {
+                                    for percent in fonts::TEXT_PERCENTAGES {
+                                        if ui.selectable_label(percent == current, format!("{percent}%")).clicked() {
+                                            s.launcher_text_percent = percent;
+                                        }
+                                    }
+                                });
+                            });
                             row(ui, pal, "Compact mode", "Show only the search bar until you type.", |ui| toggle(ui, pal, &mut s.compact_mode));
                             row(ui, pal, "Launch at login", "Start Ferrocast when you sign in to your Mac.", |ui| toggle(ui, pal, &mut s.launch_at_login));
                             row(ui, pal, "Language", "The language of Ferrocast. System follows macOS; this Mac only, not synced. The Notes window changes after a restart.", |ui| {
@@ -9678,16 +9718,21 @@ fn field_combo(
     width: f32,
     add: impl FnOnce(&mut Ui),
 ) -> egui::Response {
-    let r = ui
+    combo_field(ui, pal, egui::ComboBox::from_id_salt(id).selected_text(RichText::new(shown).size(12.5)).width(width), add).response
+}
+
+fn combo_field(ui: &mut Ui, pal: &Palette, combo: egui::ComboBox, add: impl FnOnce(&mut Ui)) -> egui::InnerResponse<Option<()>> {
+    let result = ui
         .scope(|ui| {
             field_style(ui, pal);
-            egui::ComboBox::from_id_salt(id).selected_text(RichText::new(shown).size(12.5)).width(width).show_ui(ui, add).response
+            combo.show_ui(ui, add)
         })
         .inner;
+    let r = &result.response;
     record_field(ui.ctx(), "combo", r.rect);
     record_ctl(ui.ctx(), "combo", r.id, r.rect, ui.is_enabled());
-    focus_ring(ui, pal, &r, r.rect);
-    r
+    focus_ring(ui, pal, r, r.rect);
+    result
 }
 
 /// A number box (drag or type) in the Settings look.
@@ -10383,6 +10428,8 @@ const RESET_FIELDS: [(usize, &[&str]); 4] = [
         0,
         &[
             "launcher_hotkey",
+            "launcher_font",
+            "launcher_text_percent",
             "theme",
             "custom_theme",
             "compact_mode",

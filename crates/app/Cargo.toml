@@ -19,6 +19,7 @@ uuid.workspace = true
 dirs.workspace = true
 eframe = { version = "0.36", default-features = false, features = ["glow", "default_fonts"] }
 egui = "0.36"
+skrifa = "0.44"
 global-hotkey = "0.8"
 tray-icon = "0.26"
 image = { version = "0.25", default-features = false, features = ["png"] }

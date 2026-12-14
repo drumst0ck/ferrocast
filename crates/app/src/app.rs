@@ -1196,34 +1196,6 @@ pub struct App {
     intro: Option<intro::Intro>,
 }
 
-/// San Francisco (the system face) first, Apple Symbols for ⌘⌥⇧ glyphs. Arial Unicode, the
-/// 22 MB fallback for scripts San Francisco lacks (CJK, Arabic, Hebrew, Thai…), costs about
-/// 40 MB of memory, so it is only added once such text actually shows up (see `App::ensure_wide_font`).
-fn load_fonts(ctx: &Context, wide: bool) {
-    let mut fonts = egui::FontDefinitions::default();
-    if let Ok(bytes) = std::fs::read("/System/Library/Fonts/SFNS.ttf") {
-        fonts.font_data.insert("sf-pro".into(), Arc::new(egui::FontData::from_owned(bytes)));
-        fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "sf-pro".into());
-    }
-    if let Ok(bytes) = std::fs::read("/System/Library/Fonts/SFNSMono.ttf") {
-        fonts.font_data.insert("sf-mono".into(), Arc::new(egui::FontData::from_owned(bytes)));
-        fonts.families.entry(egui::FontFamily::Monospace).or_default().insert(0, "sf-mono".into());
-    }
-    let mut extra = vec![("apple-symbols", "/System/Library/Fonts/Apple Symbols.ttf")];
-    if wide {
-        extra.push(("arial-unicode", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"));
-    }
-    for (name, path) in extra {
-        if let Ok(bytes) = std::fs::read(path) {
-            fonts.font_data.insert(name.into(), Arc::new(egui::FontData::from_owned(bytes)));
-            for fam in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-                fonts.families.entry(fam).or_default().push(name.into());
-            }
-        }
-    }
-    ctx.set_fonts(fonts);
-}
-
 /// The language the `language` setting stands for on this Mac (`"system"` follows macOS).
 pub(crate) fn resolve_language(setting: &str) -> ferrocast_core::i18n::Lang {
     ferrocast_core::i18n::resolve(setting, &ferrocast_macos::apps::preferred_languages())
@@ -1282,11 +1254,6 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         let prof = std::env::var_os("FERROCAST_PROFILE").is_some();
         let t = Instant::now();
-        load_fonts(&ctx, false);
-        if prof {
-            eprintln!("fonts {:?}", t.elapsed());
-        }
-        let t = Instant::now();
         let store = Store::default_location();
         let calc_history = store.load("calc-history.json");
         let recent_emoji = store.load("recent-emoji.json");
@@ -1296,12 +1263,14 @@ impl App {
         let language = resolve_language(&data.settings.language);
         ferrocast_core::i18n::set_language(language);
         let wide_font = language.needs_wide_font();
-        if wide_font {
-            load_fonts(&ctx, true);
-        }
         let store_themes = ferrocast_core::themes::load_with_ids(&store);
         if prof {
             eprintln!("data {:?}", t.elapsed());
+        }
+        let t = Instant::now();
+        crate::fonts::load(&ctx, wide_font, &data.settings.launcher_font);
+        if prof {
+            eprintln!("fonts {:?}", t.elapsed());
         }
         let t = Instant::now();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1730,6 +1699,9 @@ impl App {
         self.sync.flag.store(self.settings.sync_enabled, Ordering::SeqCst);
         let prev = std::mem::replace(&mut *self.shared.settings.write().unwrap(), self.settings.clone());
         let s = &self.settings;
+        if s.launcher_font != prev.launcher_font {
+            self.reload_fonts();
+        }
         let index_changed = s.commands != prev.commands
             || s.language != prev.language
             || s.run_raycast_extensions != prev.run_raycast_extensions
@@ -2045,8 +2017,12 @@ impl App {
     pub(crate) fn ensure_wide_font(&mut self, text: &str) {
         if !self.wide_font && needs_wide_font(text) {
             self.wide_font = true;
-            load_fonts(&self.ctx, true);
+            self.reload_fonts();
         }
+    }
+
+    fn reload_fonts(&self) {
+        crate::fonts::load(&self.ctx, self.wide_font, &self.settings.launcher_font);
     }
 
     /// Switch the interface language now: strings are looked up each frame, so only what is cached
@@ -2059,7 +2035,7 @@ impl App {
         ferrocast_core::i18n::set_language(lang);
         if lang.needs_wide_font() && !self.wide_font {
             self.wide_font = true;
-            load_fonts(&self.ctx, true);
+            self.reload_fonts();
         }
         if let Some(tray) = self.tray() {
             services::refresh_tray_menu(tray, self.tray_rec_shown);
@@ -4817,7 +4793,7 @@ impl App {
         }
         if !self.wide_font && v.iter().flat_map(|s| s.items.iter()).any(|i| needs_wide_font(&i.title) || needs_wide_font(&i.subtitle)) {
             self.wide_font = true;
-            load_fonts(&self.ctx, true);
+            self.reload_fonts();
         }
         // Fetch the icons this list will show before the painter asks for them.
         let want: Vec<String> = v

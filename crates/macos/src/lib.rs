@@ -11,6 +11,7 @@ pub mod drag;
 pub mod expansion;
 pub mod files;
 pub mod finder_enter;
+pub mod fonts;
 pub mod glow;
 pub mod hud;
 pub mod keyboard;

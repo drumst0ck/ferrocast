@@ -31,6 +31,8 @@ pub const ENTRIES: &[Entry] = &[
         "Custom themes",
         &["theme", "colours", "colors", "accent", "background", "import", "export", "duplicate", "editor", "contrast", "palette"],
     ),
+    e(0, "Launcher font", &["typeface", "font family", "typography"]),
+    e(0, "Launcher text size", &["font size", "scale", "zoom", "readability"]),
     e(0, "Compact mode", &["minimal", "search bar", "small", "collapse"]),
     e(0, "Launch at login", &["startup", "start", "boot", "login item", "autostart"]),
     e(

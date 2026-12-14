@@ -279,6 +279,8 @@ pub struct Settings {
     /// Interface language: `"system"` (follow macOS) or a `crate::i18n::Lang` code. Local to this Mac.
     pub language: String,
     pub launcher_hotkey: String,
+    pub launcher_font: String,
+    pub launcher_text_percent: u16,
     pub theme: Theme,
     /// Name of the selected custom theme (see `themes.json`); `None` follows `theme`.
     pub custom_theme: Option<String>,
@@ -472,6 +474,8 @@ impl Default for Settings {
         Settings {
             language: "system".into(),
             launcher_hotkey: "Alt+Space".into(),
+            launcher_font: "System".into(),
+            launcher_text_percent: 100,
             theme: Theme::System,
             custom_theme: None,
             compact_mode: false,
