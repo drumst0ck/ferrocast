@@ -18,7 +18,7 @@ To choose one yourself, open Settings → General → **Language** and pick Syst
 
 - The launcher hotkey (default <kbd>⌥</kbd> <kbd>Space</kbd>) and per-command hotkeys. A hotkey needs <kbd>⌘</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd> (<kbd>⇧</kbd> alone is not enough, except on F keys), and one already used by another command is refused.
 - Appearance (Settings → General): System, Dark or Light, or your own colours with a live preview, contrast warnings and export/import as a file (see [Custom themes](/docs/launcher/themes/)).
-- Compact mode (Settings → General): keeps the launcher to a branded search bar with local widget cards underneath until you type. In Settings → General → **Launcher widgets** you can add, remove and reorder up to four cards; the selection and order are saved on this Mac. See [Launcher widgets](#launcher-widgets) below.
+- Compact mode (Settings → General): keeps the launcher inside a translucent Obsidian Glass shell with a branded two-row header, search bar and rich local widget cards underneath until you type. The header shows how many cards are active and an **Edit widgets** toggle. In Settings → General → **Launcher widgets** you can add, remove and reorder up to four cards; the selection and order are saved on this Mac. See [Launcher widgets](#launcher-widgets) below.
 - Launch at login through a LaunchAgent; it applies at the next login.
 - The drag-wheel keys and on/off in Settings → General (see [Drag wheel](/docs/files/drag-wheel/)).
 - Settings → General → Notch player turns on the now-playing pill at the notch for any app that reports to macOS Now Playing (off by default; see [Notch player](/docs/launcher/notch-player/)).
@@ -31,18 +31,24 @@ To choose one yourself, open Settings → General → **Language** and pick Syst
 
 ## Launcher widgets
 
-Compact mode shows one to three cards in a single equal-width row, or four cards in a 2×2 grid. The window grows with the rows, and typing in the search bar still shows normal results. **Up to four widgets** can be selected at once; once four are active, **Add** is disabled until you remove one. Each card has a menu for moving, removing or managing widgets, and clicking a card opens a detail panel with **Back** and <kbd>Esc</kbd>.
+Compact mode shows one to three cards in a single equal-width row, or four cards in a 2×2 grid inside a translucent, rounded **Obsidian Glass** shell. The window grows with the rows, and typing in the search bar still shows normal results. The two-row header holds the Ferrocast mark and wordmark, a usage pill (for example, **2 of 4**), the search box with Quick AI, and the **Edit widgets** toggle.
+
+Each card is a distinct translucent tile with a live preview of your local data. **Up to four widgets** can be selected at once; once four are active, **Add** is disabled until you remove one. Click a card to open its detail sheet with **Back** and <kbd>Esc</kbd>.
+
+**Editing and reordering.** Choose **Edit widgets** in the header to enter edit mode; the button becomes **Done**. Drag a tile onto another to reorder the cards, or use the left and right move buttons on each tile. Move buttons are the keyboard and accessibility alternative to dragging, and <kbd>Esc</kbd> or releasing outside a card cancels a drag without changing the order. The order is saved on this Mac and matches the rows in Settings → General → **Launcher widgets**. If you hide the last widget, edit mode closes and the header offers **Manage widgets…**.
+
+**Dots menu.** The … button on each tile opens its glass menu with **Open**, **Move left**, **Move right**, **Widget settings…** when that widget has settings (Weather, Now Playing, and calendar permissions for My Schedule or Next Event), **Hide widget**, and **Manage widgets…**. **Manage widgets…** opens Settings → General → Launcher widgets. Menus close with <kbd>Esc</kbd> or a click outside, returning focus to the … button.
 
 | Widget | What it shows |
 | --- | --- |
-| Recent command | Your last command, run only when you click it |
-| Activity | Days used in the last 7 days, with the progress ring |
-| Now Playing | Current track with previous, play/pause and next controls and progress |
-| Notes | Pinned and recent notes sorted by last edit time |
-| Recent chats | Recent Ask AI conversations, opening the existing chat |
-| Weather | Current temperature, city, condition and the next 24 hours |
-| My Schedule | Upcoming calendar events grouped by local day |
-| Next Event | Your next or ongoing event with local time and meeting action |
+| Recent command | Your last command and when it last ran, run only when you click it |
+| Activity | Days used in the last 7 days, with a progress ring and day dots |
+| Now Playing | Current track with artwork, progress, state, and previous, play/pause and next controls |
+| Notes | Pinned and recent notes sorted by last edit time, with their titles |
+| Recent chats | Recent Ask AI conversations with relative last-answer times, opening the existing chat |
+| Weather | Current temperature, city, condition, high and low, an hourly sparkline and the next 24 hours |
+| My Schedule | Upcoming calendar events on a 5-day strip and day timeline, with the following event |
+| Next Event | Your next or ongoing event with local time, location, countdown and meeting action |
 
 ### Weather and calendar setup
 

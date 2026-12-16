@@ -7926,7 +7926,7 @@ impl App {
                             }
                         });
                         ui.add_space(10.0);
-                        note(ui, pal, "Shown under the search bar while Compact mode is on. Add, remove or reorder the cards here. Up to four widgets are shown at once.");
+                        note(ui, pal, "Shown under the search bar while Compact mode is on. Add, remove or reorder the cards here. Use Edit widgets to drag tiles or move them with the move buttons; each tile's … menu holds its options. Up to four widgets are shown at once.");
                         ui.add_space(14.0);
                         section(ui, pal, "Weather");
                         {

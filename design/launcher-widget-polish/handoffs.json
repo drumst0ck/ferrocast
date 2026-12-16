@@ -3,13 +3,13 @@
   "chosen": "01-obsidian-glass.html",
   "handoffs": {
     "01-obsidian-glass.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-16T21:48:01.668Z",
       "startedAt": "2026-12-16T21:48:22.018Z",
-      "implementedAt": null,
+      "implementedAt": "2026-12-16T23:23:57.162Z",
       "feature": "odd/tasks/launcher-widget-polish.md",
-      "note": "Implementando Obsidian Glass en egui: barra translúcida, tarjetas con datos reales, menús y reordenación por arrastre."
+      "note": "Obsidian Glass implementado en la app nativa: barra translúcida de dos filas, tarjetas con gráficos reales, menús de cristal y arrastre persistente en modo edición. Verificado con capturas claras/oscuras y 63 pruebas de widgets."
     }
   }
 }

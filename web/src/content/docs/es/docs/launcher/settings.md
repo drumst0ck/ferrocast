@@ -18,7 +18,7 @@ Para elegirlo tú, abre Ajustes → General → **Idioma** y selecciona Sistema 
 
 - El atajo del lanzador (por defecto <kbd>⌥</kbd> <kbd>Space</kbd>) y atajos por comando. Un atajo necesita <kbd>⌘</kbd>, <kbd>⌥</kbd> o <kbd>⌃</kbd> (<kbd>⇧</kbd> solo no basta, salvo en las teclas F), y se rechaza el que ya usa otro comando.
 - Apariencia (Ajustes → General): System, Dark o Light, o tus propios colores con vista previa, avisos de contraste y exportación o importación como archivo (consulta [Temas personalizados](/es/docs/launcher/themes/)).
-- Modo compacto (Ajustes → General): deja el lanzador en una barra de búsqueda con marca y tarjetas de widgets locales debajo mientras no escribas. En Ajustes → General → **Widgets del lanzador** puedes añadir, quitar y reordenar hasta cuatro tarjetas; la selección y el orden se guardan en este Mac. Consulta [Widgets del lanzador](#widgets-del-lanzador) más abajo.
+- Modo compacto (Ajustes → General): deja el lanzador dentro de un contenedor translúcido Obsidian Glass con una cabecera de dos filas, barra de búsqueda y tarjetas de widgets locales con datos reales debajo mientras no escribas. La cabecera muestra cuántas tarjetas hay activas y el botón **Editar widgets**. En Ajustes → General → **Widgets del lanzador** puedes añadir, quitar y reordenar hasta cuatro tarjetas; la selección y el orden se guardan en este Mac. Consulta [Widgets del lanzador](#widgets-del-lanzador) más abajo.
 - Abrir al iniciar sesión mediante un LaunchAgent; se aplica en el siguiente inicio de sesión.
 - Las teclas de la rueda de arrastre y su activación en Ajustes → General (consulta [Rueda de arrastre](/es/docs/files/drag-wheel/)).
 - Ajustes → General → **Reproductor del notch** activa la píldora junto al notch con lo que suena en cualquier app que informe a «Ahora suena» de macOS (desactivada por defecto; consulta [Reproductor en el notch](/es/docs/launcher/notch-player/)).
@@ -31,18 +31,24 @@ Para elegirlo tú, abre Ajustes → General → **Idioma** y selecciona Sistema 
 
 ## Widgets del lanzador
 
-El modo compacto muestra de una a tres tarjetas en una fila de igual ancho, o cuatro tarjetas en una cuadrícula de 2×2. La ventana crece con las filas y, al escribir en la barra de búsqueda, siguen apareciendo los resultados normales. Se pueden seleccionar **hasta cuatro widgets** a la vez; cuando ya hay cuatro activos, **Añadir** queda desactivado hasta que quites uno. Cada tarjeta tiene un menú para moverla, quitarla o gestionar los widgets, y al hacer clic en una tarjeta se abre un panel de detalle con **Atrás** y <kbd>Esc</kbd>.
+El modo compacto muestra de una a tres tarjetas en una fila de igual ancho, o cuatro tarjetas en una cuadrícula de 2×2 dentro de un contenedor translúcido y redondeado Obsidian Glass. La ventana crece con las filas y, al escribir en la barra de búsqueda, siguen apareciendo los resultados normales. La cabecera de dos filas reúne la marca y el nombre de Ferrocast, una píldora de uso (por ejemplo, **2 de 4**), el cuadro de búsqueda con IA rápida y el botón **Editar widgets**.
+
+Cada tarjeta es un panel translúcido con una vista previa de tus datos locales. Se pueden seleccionar **hasta cuatro widgets** a la vez; cuando ya hay cuatro activos, **Añadir** queda desactivado hasta que quites uno. Al hacer clic en una tarjeta se abre su hoja de detalle con **Atrás** y <kbd>Esc</kbd>.
+
+**Edición y reordenación.** Elige **Editar widgets** en la cabecera para entrar en el modo de edición; el botón pasa a ser **Hecho**. Arrastra una tarjeta sobre otra para reordenar las tarjetas o usa los botones de mover a la izquierda y a la derecha de cada tarjeta. Los botones son la alternativa accesible y de teclado al arrastre, y <kbd>Esc</kbd> o soltar fuera de una tarjeta cancela el arrastre sin cambiar el orden. El orden se guarda en este Mac y coincide con las filas de Ajustes → General → **Widgets del lanzador**. Si ocultas el último widget, el modo de edición se cierra y la cabecera ofrece **Gestionar widgets…**.
+
+**Menú de puntos.** El botón … de cada tarjeta abre su menú con **Abrir**, **Mover a la izquierda**, **Mover a la derecha**, **Ajustes del widget…** cuando el widget tiene ajustes (Tiempo, Reproduciendo ahora y permisos de calendario para Mi agenda o Próximo evento), **Ocultar widget** y **Gestionar widgets…**. **Gestionar widgets…** abre Ajustes → General → Widgets del lanzador. Los menús se cierran con <kbd>Esc</kbd> o con un clic fuera y devuelven el foco al botón ….
 
 | Widget | Qué muestra |
 | --- | --- |
-| Comando reciente | Tu último comando, que solo se ejecuta al hacer clic |
-| Actividad | Días usados en los últimos 7 días, con el anillo de progreso |
-| Reproduciendo ahora | La pista actual con controles de anterior, reproducir/pausa y siguiente, y el progreso |
-| Notas | Notas fijadas y recientes ordenadas por la última edición |
-| Convos recientes | Conversaciones recientes de Ask AI, que abren el chat existente |
-| Tiempo | Temperatura actual, ciudad, estado y las próximas 24 horas |
-| Mi agenda | Próximos eventos del calendario agrupados por día local |
-| Próximo evento | Tu siguiente evento o el que está en curso, con hora local y acción de reunión |
+| Comando reciente | Tu último comando y cuándo se ejecutó por última vez; solo se ejecuta al hacer clic |
+| Actividad | Días usados en los últimos 7 días, con un anillo de progreso y puntos por día |
+| Reproduciendo ahora | La pista actual con carátula, progreso, estado y controles de anterior, reproducir/pausa y siguiente |
+| Notas | Notas fijadas y recientes ordenadas por la última edición, con sus títulos |
+| Convos recientes | Conversaciones recientes de Ask AI con la hora relativa de la última respuesta, que abren el chat existente |
+| Tiempo | Temperatura actual, ciudad, estado, máxima y mínima, una gráfica de líneas por horas y las próximas 24 horas |
+| Mi agenda | Próximos eventos del calendario en una franja de 5 días y una línea temporal del día, con el evento siguiente |
+| Próximo evento | Tu siguiente evento o el que está en curso, con hora local, ubicación, cuenta atrás y acción de reunión |
 
 ### Configurar el tiempo y el calendario
 
