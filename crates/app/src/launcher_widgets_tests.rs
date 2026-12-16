@@ -90,6 +90,65 @@ fn compact_app() -> App {
     app
 }
 
+fn tile_rect(app: &App, widget: Widget) -> Rect {
+    lw::hook(&app.ctx)
+        .unwrap()
+        .tiles
+        .iter()
+        .find(|(w, _)| *w == widget)
+        .map(|(_, r)| *r)
+        .unwrap_or_else(|| panic!("no tile for {widget:?}"))
+}
+
+fn dots_rect(app: &App, widget: Widget) -> Rect {
+    lw::hook(&app.ctx).unwrap().dots.iter().find(|(w, _)| *w == widget).map(|(_, r)| *r).unwrap_or_else(|| panic!("no dots for {widget:?}"))
+}
+
+fn pointer_pos(app: &mut App, pos: Pos2) {
+    let _ = render_compact(app, vec![Event::PointerMoved(pos)]);
+}
+
+fn pointer_button(app: &mut App, pos: Pos2, pressed: bool) {
+    let _ =
+        render_compact(app, vec![Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
+}
+
+fn begin_drag(app: &mut App, widget: Widget) -> (Pos2, Rect) {
+    frame(app);
+    let rect = tile_rect(app, widget);
+    let pos = rect.center();
+    pointer_pos(app, pos);
+    pointer_button(app, pos, true);
+    (pos, rect)
+}
+
+fn drag_release(app: &mut App, pos: Pos2) {
+    pointer_button(app, pos, false);
+    frame(app);
+}
+
+fn open_widget_menu(app: &mut App, widget: Widget) {
+    frame(app);
+    let dots = dots_rect(app, widget);
+    click_compact(app, dots.center());
+    let _ = compact_texts(app, vec![]);
+}
+
+fn menu_item(app: &App, key: &str) -> (Rect, bool) {
+    let hook = lw::hook(&app.ctx).expect("compact hook");
+    hook.menu_items
+        .iter()
+        .find(|(k, _, _)| k == key)
+        .map(|(_, r, enabled)| (*r, *enabled))
+        .unwrap_or_else(|| panic!("no `{key}` menu item: {:?}", hook.menu_items.iter().map(|(k, _, _)| k.as_str()).collect::<Vec<_>>()))
+}
+
+fn click_menu_item(app: &mut App, key: &str) {
+    let (rect, enabled) = menu_item(app, key);
+    assert!(enabled, "menu item `{key}` is disabled");
+    click_compact(app, rect.center());
+}
+
 fn has_text(texts: &[(String, Rect)], want: &str) -> bool {
     texts.iter().any(|(t, _)| t == want)
 }
@@ -402,16 +461,28 @@ fn dots_menu_reorders_removes_and_opens_widget_settings() {
     click_compact(&mut app, dots_for(&hook, Widget::RecentCommand).center());
     assert!(matches!(app.view(), View::Root), "dots only open their menu");
     let texts = compact_texts(&mut app, vec![]);
-    for label in ["Move right", "Remove from launcher", "Manage widgets…"] {
+    for label in ["Open", "Move left", "Move right", "Hide widget", "Manage widgets…"] {
         assert!(has_text(&texts, label), "missing `{label}`: {texts:?}");
     }
-    assert!(!has_text(&texts, "Move left"), "first tile cannot move left");
+    let menu_hook = lw::hook(&app.ctx).unwrap();
+    let item = |key: &str| {
+        menu_hook
+            .menu_items
+            .iter()
+            .find(|(k, _, _)| k == key)
+            .map(|(_, r, enabled)| (*r, *enabled))
+            .unwrap_or_else(|| panic!("no menu item `{key}`"))
+    };
+    assert!(item("open").1, "Open is enabled when the recent command runs");
+    assert!(!item("move_left").1, "first tile cannot move left");
+    assert!(item("move_right").1);
+    assert!(!menu_hook.menu_items.iter().any(|(k, _, _)| k == "widget_settings"), "Recent command has no widget settings");
 
     // remove Activity
     let hook = lw::hook(&app.ctx).unwrap();
     click_compact(&mut app, dots_for(&hook, Widget::Activity).center());
     let texts = compact_texts(&mut app, vec![]);
-    let remove = text_rect(&texts, "Remove from launcher");
+    let remove = text_rect(&texts, "Hide widget");
     click_compact(&mut app, remove.center());
     assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::NowPlaying]);
     let hooked = lw::hook(&app.ctx).unwrap();
@@ -555,10 +626,13 @@ fn every_new_widget_string_is_translated_in_every_language() {
         "Move left",
         "Move right",
         "Remove from launcher",
+        "Hide widget",
+        "Widget settings…",
         "Manage widgets…",
         "{count} of {max}",
         "Edit widgets",
         "Edit mode · use the move buttons to reorder widgets",
+        "Edit mode · drag a tile or use its move buttons to reorder",
         "Use … for options and Edit widgets to reorder",
         "Last run · {when}",
         "Repeat",
@@ -1644,7 +1718,7 @@ fn edit_toggle_shows_move_buttons_and_reorders_with_existing_move_action() {
     assert!(app.widget_runtime.edit, "toggle enters edit mode at runtime");
     let texts = compact_texts(&mut app, vec![]);
     assert!(has_text(&texts, "Done"), "active toggle says Done: {texts:?}");
-    assert!(has_text(&texts, "Edit mode · use the move buttons to reorder widgets"), "edit hint: {texts:?}");
+    assert!(has_text(&texts, "Edit mode · drag a tile or use its move buttons to reorder"), "edit hint: {texts:?}");
     let hook = lw::hook(&app.ctx).unwrap();
     assert!(hook.move_buttons.len() >= 4, "move buttons for each tile edge: {:?}", hook.move_buttons);
     assert!(
@@ -1991,6 +2065,375 @@ fn detail_sheets_are_restyled_acrylic_and_preserve_rows() {
     assert!(lw::hook(&app.ctx).unwrap().detail.is_none());
 }
 
+// ---- T3: polished widget menus and persisted pointer drag reorder
+
+#[test]
+fn drag_reorders_same_row_and_across_rows_with_threshold_and_persistence() {
+    // Same row: Recent command -> Now Playing.
+    let mut app = compact_app();
+    app.widget_runtime.edit = true;
+    frame(&mut app);
+    let (start, source) = begin_drag(&mut app, Widget::RecentCommand);
+    let target = tile_rect(&app, Widget::NowPlaying);
+    // Below the drag threshold: no lift, no ghost, no target.
+    pointer_pos(&mut app, start + Vec2::new(2.0, 0.0));
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert!(hook.drag_ghost.is_none() && hook.drag_lifted.is_none() && hook.drop_target.is_none(), "small jitter must not lift: {hook:?}");
+    pointer_pos(&mut app, target.center());
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(hook.drag_widget, Some(Widget::RecentCommand));
+    assert_eq!(hook.drag_ghost, Some(source), "the original slot shows the dashed placeholder");
+    let lifted = hook.drag_lifted.expect("dragged tile has a lifted clone");
+    assert!((lifted.center() - target.center()).length() < 0.6, "clone follows the pointer: {lifted:?} vs {:?}", target.center());
+    assert_eq!(hook.drop_target.map(|(w, _)| w), Some(Widget::NowPlaying), "hovered slot is highlighted");
+    drag_release(&mut app, target.center());
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::NowPlaying, Widget::RecentCommand]);
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.launcher_widgets.as_slice(), &[Widget::Activity, Widget::NowPlaying, Widget::RecentCommand]);
+    assert!(!lw::widget_interaction_active(&app.ctx), "drag state is cleaned up");
+
+    // 2x2 grid: top row -> bottom row, still capped at four unique widgets.
+    let mut app = widget_app(Widgets::new([Widget::RecentCommand, Widget::Activity, Widget::Weather, Widget::Notes]));
+    app.widget_runtime.edit = true;
+    frame(&mut app);
+    let (_, source) = begin_drag(&mut app, Widget::RecentCommand);
+    let target = tile_rect(&app, Widget::Weather);
+    pointer_pos(&mut app, target.center());
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(hook.drag_ghost, Some(source));
+    assert_eq!(hook.drop_target.map(|(w, _)| w), Some(Widget::Weather));
+    drag_release(&mut app, target.center());
+    assert_eq!(
+        app.settings.launcher_widgets.as_slice(),
+        &[Widget::Activity, Widget::Weather, Widget::RecentCommand, Widget::Notes],
+        "top row can drop onto the bottom row"
+    );
+    assert_eq!(app.settings.launcher_widgets.len(), 4, "the four-widget cap stays");
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.launcher_widgets.as_slice(), &[Widget::Activity, Widget::Weather, Widget::RecentCommand, Widget::Notes]);
+}
+
+#[test]
+fn drag_escape_and_release_outside_cancel_without_persisting() {
+    let mut app = compact_app();
+    app.widget_runtime.edit = true;
+    frame(&mut app);
+    let before = app.settings.launcher_widgets.clone();
+    let (_, _) = begin_drag(&mut app, Widget::RecentCommand);
+    let target = tile_rect(&app, Widget::NowPlaying);
+    pointer_pos(&mut app, target.center());
+    assert!(lw::hook(&app.ctx).unwrap().drag_lifted.is_some(), "drag is active");
+    let _ = render_compact(
+        &mut app,
+        vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }],
+    );
+    frame(&mut app);
+    assert_eq!(app.settings.launcher_widgets, before, "Escape cancels the drag");
+    assert!(!lw::widget_interaction_active(&app.ctx));
+    assert!(lw::hook(&app.ctx).unwrap().drag_lifted.is_none());
+    pointer_button(&mut app, target.center(), false);
+    frame(&mut app);
+    assert_eq!(app.settings.launcher_widgets, before, "releasing after Escape keeps the order");
+
+    // Release outside any slot does not reorder.
+    let mut app = compact_app();
+    app.widget_runtime.edit = true;
+    frame(&mut app);
+    let before = app.settings.launcher_widgets.clone();
+    begin_drag(&mut app, Widget::RecentCommand);
+    let target = tile_rect(&app, Widget::NowPlaying);
+    pointer_pos(&mut app, target.center());
+    assert!(lw::hook(&app.ctx).unwrap().drop_target.is_some());
+    let outside = Pos2::new(lw::hook(&app.ctx).unwrap().shell.center().x, 40.0);
+    pointer_pos(&mut app, outside);
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert!(hook.drop_target.is_none(), "leaving the slots clears the drop highlight");
+    drag_release(&mut app, outside);
+    assert_eq!(app.settings.launcher_widgets, before, "a release outside the slots changes nothing");
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.launcher_widgets, before, "nothing is persisted on cancel");
+}
+
+#[test]
+fn drag_does_nothing_outside_edit_mode() {
+    let mut app = compact_app();
+    assert!(!app.widget_runtime.edit);
+    frame(&mut app);
+    let before = app.settings.launcher_widgets.clone();
+    let source = tile_rect(&app, Widget::RecentCommand);
+    let target = tile_rect(&app, Widget::NowPlaying);
+    pointer_pos(&mut app, source.center());
+    pointer_button(&mut app, source.center(), true);
+    pointer_pos(&mut app, target.center());
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert!(hook.drag_ghost.is_none() && hook.drag_lifted.is_none() && hook.drop_target.is_none(), "no drag chrome outside edit mode");
+    drag_release(&mut app, target.center());
+    assert_eq!(app.settings.launcher_widgets, before);
+    assert!(app.widget_runtime.detail.is_none(), "the moved pointer cancels the body click");
+}
+
+#[test]
+fn drag_state_is_cleared_on_query_view_and_widget_removal() {
+    let mut app = compact_app();
+    app.widget_runtime.edit = true;
+    frame(&mut app);
+    begin_drag(&mut app, Widget::RecentCommand);
+    let target = tile_rect(&app, Widget::NowPlaying).center();
+    pointer_pos(&mut app, target);
+    assert!(lw::hook(&app.ctx).unwrap().drag_lifted.is_some());
+    let before = app.settings.launcher_widgets.clone();
+    app.query = "tim".into();
+    let _ = compact_texts(&mut app, vec![]);
+    assert!(!lw::widget_interaction_active(&app.ctx), "typing clears the drag state");
+    app.query.clear();
+    let _ = compact_texts(&mut app, vec![]);
+    assert!(lw::hook(&app.ctx).unwrap().drag_lifted.is_none(), "no stuck ghost after clearing the query");
+    assert_eq!(app.settings.launcher_widgets, before);
+
+    begin_drag(&mut app, Widget::RecentCommand);
+    let target = tile_rect(&app, Widget::NowPlaying).center();
+    pointer_pos(&mut app, target);
+    assert!(lw::widget_interaction_active(&app.ctx));
+    app.push(View::Settings);
+    assert!(!lw::widget_interaction_active(&app.ctx), "leaving to a view clears the drag state");
+    app.pop();
+    frame(&mut app);
+    assert!(lw::hook(&app.ctx).unwrap().drag_lifted.is_none());
+
+    begin_drag(&mut app, Widget::RecentCommand);
+    let target = tile_rect(&app, Widget::NowPlaying).center();
+    pointer_pos(&mut app, target);
+    assert!(lw::widget_interaction_active(&app.ctx));
+    app.apply_home_action(lw::HomeAction::RemoveWidget(Widget::Activity));
+    assert!(!lw::widget_interaction_active(&app.ctx), "removing a widget clears the drag state");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::NowPlaying]);
+}
+
+#[test]
+fn menu_rows_order_disabled_states_and_clamped_anchor() {
+    let mut app = rich_widget_app(Widgets::new([Widget::Weather, Widget::Activity, Widget::NowPlaying, Widget::MySchedule]), true);
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::NotDetermined);
+    frame(&mut app);
+    open_widget_menu(&mut app, Widget::MySchedule);
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(hook.menu, Some(Widget::MySchedule));
+    let keys: Vec<&str> = hook.menu_items.iter().map(|(k, _, _)| k.as_str()).collect();
+    assert_eq!(keys, vec!["open", "move_left", "move_right", "widget_settings", "hide", "manage"]);
+    let items: Vec<(&str, bool)> = hook.menu_items.iter().map(|(k, _, e)| (k.as_str(), *e)).collect();
+    assert_eq!(
+        items,
+        vec![("open", true), ("move_left", true), ("move_right", false), ("widget_settings", true), ("hide", true), ("manage", true),]
+    );
+    let menu_rect = hook.menu_rect.expect("menu rect hook");
+    let dots = dots_rect(&app, Widget::MySchedule);
+    let shell = hook.shell;
+    assert!(shell.contains_rect(menu_rect), "menu stays inside the shell: {menu_rect:?} in {shell:?}");
+    assert!(menu_rect.min.x >= shell.min.x + 8.0 && menu_rect.max.x <= shell.max.x - 8.0);
+    assert!(menu_rect.min.y >= shell.min.y + 8.0 && menu_rect.max.y <= shell.max.y - 8.0);
+    assert!(menu_rect.max.y <= dots.min.y - 8.0 + 0.01, "bottom-row dots flip the menu upward: {menu_rect:?} vs {dots:?}");
+
+    // Small 3-widget shell: the menu clamps inside the window instead of clipping.
+    let mut app = compact_app();
+    frame(&mut app);
+    open_widget_menu(&mut app, Widget::RecentCommand);
+    let hook = lw::hook(&app.ctx).unwrap();
+    let rect = hook.menu_rect.expect("menu rect");
+    assert!(hook.shell.contains_rect(rect), "clamped inside the shell: {rect:?} in {:?}", hook.shell);
+    assert!(rect.min.y >= hook.shell.min.y + 8.0 && rect.max.y <= hook.shell.max.y - 8.0);
+    assert!(rect.min.x >= hook.shell.min.x + 8.0 && rect.max.x <= hook.shell.max.x - 8.0);
+    let texts = compact_texts(&mut app, vec![]);
+    for label in ["Open", "Move left", "Move right", "Hide widget", "Manage widgets…"] {
+        assert!(has_text(&texts, label), "missing `{label}`: {texts:?}");
+    }
+}
+
+#[test]
+fn menu_open_matches_tile_body_actions_for_all_widgets() {
+    // Recent command with nothing to run: Open is disabled and does nothing.
+    let mut app = widget_app(Widgets::new([Widget::RecentCommand]));
+    open_widget_menu(&mut app, Widget::RecentCommand);
+    assert!(!menu_item(&app, "open").1, "Open is disabled without a recent command");
+    let (open_rect, _) = menu_item(&app, "open");
+    click_compact(&mut app, open_rect.center());
+    assert!(matches!(app.view(), View::Root));
+
+    // Recent command with an item runs it.
+    let mut app = compact_app();
+    app.frecency.record("builtin:timers", "", now_secs());
+    app.rebuild();
+    open_widget_menu(&mut app, Widget::RecentCommand);
+    click_menu_item(&mut app, "open");
+    assert!(matches!(app.view(), View::Timers), "Open runs the recent command: {:?}", app.view_title());
+
+    // Now Playing: disabled media opens Settings; enabled media opens the detail sheet.
+    let mut app = compact_app();
+    open_widget_menu(&mut app, Widget::NowPlaying);
+    click_menu_item(&mut app, "open");
+    assert!(matches!(app.view(), View::Settings));
+    assert_eq!(tab_of(&app), Some(0));
+    let mut app = playing_app(PlayState::Playing);
+    open_widget_menu(&mut app, Widget::NowPlaying);
+    click_menu_item(&mut app, "open");
+    assert_eq!(lw::hook(&app.ctx).unwrap().detail, Some(Widget::NowPlaying));
+
+    // Weather: unconfigured opens Settings; configured opens the detail sheet.
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    open_widget_menu(&mut app, Widget::Weather);
+    click_menu_item(&mut app, "open");
+    assert!(matches!(app.view(), View::Settings));
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+    app.widget_runtime.weather.weather = Some(weather_fixture(1_700_000_000, TemperatureUnit::Celsius));
+    open_widget_menu(&mut app, Widget::Weather);
+    click_menu_item(&mut app, "open");
+    assert_eq!(lw::hook(&app.ctx).unwrap().detail, Some(Widget::Weather));
+
+    // Every other widget opens its detail sheet.
+    for widget in [Widget::Activity, Widget::Notes, Widget::RecentChats, Widget::MySchedule, Widget::NextEvent] {
+        let mut app = widget_app(Widgets::new([widget]));
+        app.widget_runtime.calendar.started = true;
+        app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+        app.widget_runtime.calendar.events_loaded = true;
+        open_widget_menu(&mut app, widget);
+        click_menu_item(&mut app, "open");
+        assert_eq!(lw::hook(&app.ctx).unwrap().detail, Some(widget), "Open opens the detail for {widget:?}");
+    }
+}
+
+#[test]
+fn widget_settings_menu_item_is_context_specific() {
+    // Weather settings.
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+    app.widget_runtime.weather.weather = Some(weather_fixture(1_700_000_000, TemperatureUnit::Celsius));
+    open_widget_menu(&mut app, Widget::Weather);
+    assert!(menu_item(&app, "widget_settings").1);
+    click_menu_item(&mut app, "widget_settings");
+    assert!(matches!(app.view(), View::Settings));
+    assert_eq!(tab_of(&app), Some(0));
+
+    // Now Playing settings.
+    let mut app = compact_app();
+    open_widget_menu(&mut app, Widget::NowPlaying);
+    assert!(menu_item(&app, "widget_settings").1);
+    click_menu_item(&mut app, "widget_settings");
+    assert!(matches!(app.view(), View::Settings));
+    assert_eq!(tab_of(&app), Some(0));
+
+    // Calendar widgets offer settings only while calendar access is not authorized.
+    for widget in [Widget::MySchedule, Widget::NextEvent] {
+        let mut app = widget_app(Widgets::new([widget]));
+        app.widget_runtime.calendar.started = true;
+        app.widget_runtime.calendar.status = Some(AccessStatus::NotDetermined);
+        open_widget_menu(&mut app, widget);
+        assert!(lw::hook(&app.ctx).unwrap().menu_items.iter().any(|(k, _, e)| k == "widget_settings" && *e));
+        notion_io::take_opened();
+        click_menu_item(&mut app, "widget_settings");
+        assert_eq!(notion_io::take_opened(), vec!["x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars".to_string()]);
+
+        let mut app = widget_app(Widgets::new([widget]));
+        app.widget_runtime.calendar.started = true;
+        app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+        app.widget_runtime.calendar.events_loaded = true;
+        open_widget_menu(&mut app, widget);
+        assert!(
+            !lw::hook(&app.ctx).unwrap().menu_items.iter().any(|(k, _, _)| k == "widget_settings"),
+            "authorized calendar omits settings"
+        );
+    }
+
+    // Widgets without context-specific settings omit the row.
+    for widget in [Widget::RecentCommand, Widget::Activity, Widget::Notes, Widget::RecentChats] {
+        let mut app = widget_app(Widgets::new([widget]));
+        open_widget_menu(&mut app, widget);
+        assert!(!lw::hook(&app.ctx).unwrap().menu_items.iter().any(|(k, _, _)| k == "widget_settings"), "{widget:?} has no settings row");
+    }
+}
+
+#[test]
+fn menu_escape_and_outside_click_close_and_return_focus_to_dots() {
+    let mut app = compact_app();
+    frame(&mut app);
+    open_widget_menu(&mut app, Widget::Activity);
+    assert!(lw::hook(&app.ctx).unwrap().menu.is_some());
+    let _ = render_compact(
+        &mut app,
+        vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }],
+    );
+    frame(&mut app);
+    assert!(lw::hook(&app.ctx).unwrap().menu.is_none(), "Escape closes the menu");
+    let dots_id = Id::new(("widget-dots", 1usize, Widget::Activity));
+    assert!(app.ctx.memory(|m| m.has_focus(dots_id)), "focus returns to the dots button");
+
+    open_widget_menu(&mut app, Widget::Activity);
+    assert!(lw::hook(&app.ctx).unwrap().menu.is_some());
+    click_compact(&mut app, Pos2::new(400.0, 290.0));
+    frame(&mut app);
+    assert!(lw::hook(&app.ctx).unwrap().menu.is_none(), "clicking outside closes the menu");
+    assert!(
+        app.ctx.memory(|m| m.has_focus(dots_id)),
+        "focus returns to the dots button after outside click (focused={:?}, want={:?})",
+        app.ctx.memory(|m| m.focused()),
+        dots_id
+    );
+}
+
+#[test]
+fn hiding_the_last_widget_from_its_menu_leaves_edit_mode_and_offers_manage_widgets() {
+    let mut app = widget_app(Widgets::new([Widget::Notes]));
+    app.widget_runtime.edit = true;
+    frame(&mut app);
+    open_widget_menu(&mut app, Widget::Notes);
+    click_menu_item(&mut app, "hide");
+    assert!(app.settings.launcher_widgets.is_empty());
+    assert!(!app.widget_runtime.edit, "edit mode is turned off when no tiles remain");
+    let saved: Settings = app.store.load("settings.json");
+    assert!(saved.launcher_widgets.is_empty());
+    frame(&mut app);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Manage widgets…"), "empty shell offers the settings CTA: {texts:?}");
+    assert!(!has_text(&texts, "Done"), "no stale edit state: {texts:?}");
+    let toggle = lw::hook(&app.ctx).unwrap().edit_toggle;
+    click_compact(&mut app, toggle.center());
+    assert!(matches!(app.view(), View::Settings));
+    assert_eq!(tab_of(&app), Some(0));
+}
+
+#[test]
+fn menu_and_drag_copy_is_translated_in_every_language() {
+    use ferrocast_core::i18n::{take_misses, with_language, Lang};
+    for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
+        with_language(lang, || {
+            let mut app = widget_app(Widgets::new([Widget::Weather, Widget::Notes]));
+            app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+            app.widget_runtime.weather.weather = Some(weather_fixture(1_700_000_000, TemperatureUnit::Celsius));
+            app.widget_runtime.edit = true;
+            let _ = take_misses();
+            frame(&mut app);
+            open_widget_menu(&mut app, Widget::Weather);
+            let misses: Vec<String> = take_misses()
+                .into_iter()
+                .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian") && !m.starts_with("http"))
+                .collect();
+            assert!(misses.is_empty(), "{lang:?} widget menu/drag strings without translation: {misses:?}");
+        });
+    }
+    with_language(Lang::Es, || {
+        let mut app = widget_app(Widgets::new([Widget::Weather]));
+        app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+        app.widget_runtime.weather.weather = Some(weather_fixture(1_700_000_000, TemperatureUnit::Celsius));
+        app.widget_runtime.edit = true;
+        open_widget_menu(&mut app, Widget::Weather);
+        let texts = compact_texts(&mut app, vec![]);
+        for label in ["Abrir", "Ajustes del widget…", "Ocultar widget", "Gestionar widgets…", "Mover a la izquierda", "Mover a la derecha"]
+        {
+            assert!(has_text(&texts, label), "Spanish menu missing `{label}`: {texts:?}");
+        }
+        assert!(has_text(&texts, "Modo edición · arrastra una tarjeta o usa sus botones de mover para reordenar"), "{texts:?}");
+    });
+}
+
 fn save_widget_shot(dir: &std::path::Path, name: &str, app: &mut App, dark: bool, height: f32) {
     app.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
     app.ctx.set_pixels_per_point(2.0);
@@ -2017,6 +2460,23 @@ fn launcher_widget_shots() {
     let mut edit = rich_widget_app(widgets.clone(), true);
     edit.widget_runtime.edit = true;
     save_widget_shot(&dir, "launcher-edit", &mut edit, true, shell_h);
+    for dark in [true, false] {
+        let mut menu = rich_widget_app(widgets.clone(), dark);
+        frame(&mut menu);
+        lw::test_open_widget_menu(&menu.ctx, Widget::Weather);
+        save_widget_shot(&dir, "launcher-menu", &mut menu, dark, shell_h);
+
+        let mut drag = rich_widget_app(widgets.clone(), dark);
+        drag.widget_runtime.edit = true;
+        frame(&mut drag);
+        let hook = lw::hook(&drag.ctx).unwrap();
+        let source = hook.tiles.iter().find(|(w, _)| *w == Widget::RecentCommand).unwrap().1;
+        let target = hook.tiles.iter().find(|(w, _)| *w == Widget::Weather).unwrap().1;
+        let grab_offset = source.center() - source.min;
+        let target_index = widgets.iter().position(|w| *w == Widget::Weather).unwrap();
+        lw::test_drag_preview(&drag.ctx, Widget::RecentCommand, 0, grab_offset, target.center(), target_index);
+        save_widget_shot(&dir, "launcher-drag", &mut drag, dark, shell_h);
+    }
     for (name, widget) in [("detail-weather", Widget::Weather), ("detail-schedule", Widget::MySchedule)] {
         let mut app = rich_widget_app(widgets.clone(), true);
         app.widget_runtime.detail = Some(widget);

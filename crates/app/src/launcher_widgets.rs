@@ -30,6 +30,13 @@ pub const UTILITY_H: f32 = 28.0;
 pub const SEARCH_GAP: f32 = 10.0;
 pub const SEARCH_H: f32 = 44.0;
 const DOTS_SIZE: f32 = 26.0;
+const DRAG_THRESHOLD: f32 = 4.0;
+const MENU_W: f32 = 236.0;
+const MENU_PAD: f32 = 6.0;
+const MENU_ITEM_H: f32 = 33.0;
+const MENU_SEP_H: f32 = 11.0;
+const MENU_MARGIN: f32 = 8.0;
+const MENU_GAP: f32 = 8.0;
 const ART_SIZE: f32 = 46.0;
 const PLAY_SIZE: f32 = 24.0;
 const TILE_PAD_X: f32 = 13.0;
@@ -177,7 +184,140 @@ pub enum HomeAction {
     OpenChat(String),
     OpenNotes,
     MoveWidget(Widget, isize),
+    /// Absolute reorder from one visible slot to another (pointer drag).
+    MoveWidgetTo(usize, usize),
     RemoveWidget(Widget),
+}
+
+#[derive(Clone, Debug)]
+struct WidgetDragState {
+    widget: Widget,
+    from: usize,
+    start_pointer: Pos2,
+    grab_offset: Vec2,
+    pointer: Pos2,
+    active: bool,
+    target: Option<usize>,
+    /// Test/screenshot preview: keep the drag active without live pointer events.
+    preview: bool,
+}
+
+fn drag_state_id() -> Id {
+    Id::new("widget-drag-state")
+}
+fn menu_open_id() -> Id {
+    Id::new("widget-menu-open")
+}
+fn menu_focus_pending_id() -> Id {
+    Id::new("widget-menu-focus-pending")
+}
+fn menu_focus_return_id() -> Id {
+    Id::new("widget-menu-focus-return")
+}
+fn focus_owner_id() -> Id {
+    Id::new("widget-focus-owner")
+}
+
+fn take_widget_temp(ctx: &Context, id: Id) -> Option<Widget> {
+    let value = ctx.data(|d| d.get_temp::<Widget>(id));
+    if value.is_some() {
+        ctx.data_mut(|d| d.remove::<Widget>(id));
+    }
+    value
+}
+
+fn take_drag_temp(ctx: &Context) -> Option<WidgetDragState> {
+    let value = ctx.data(|d| d.get_temp::<WidgetDragState>(drag_state_id()));
+    if value.is_some() {
+        ctx.data_mut(|d| d.remove::<WidgetDragState>(drag_state_id()));
+    }
+    value
+}
+
+/// Remove transient widget-home interaction state (open menu, pending focus, active drag).
+/// Called whenever the launcher leaves the compact home, hides, changes query or changes widgets.
+pub fn clear_widget_interaction(ctx: &Context) {
+    ctx.data_mut(|d| {
+        d.remove::<WidgetDragState>(drag_state_id());
+        d.remove::<Widget>(menu_open_id());
+        d.remove::<bool>(menu_focus_pending_id());
+        d.remove::<Widget>(menu_focus_return_id());
+        d.remove::<bool>(focus_owner_id());
+    });
+}
+
+/// True while the widget dots/menu own keyboard focus so the background search field does not
+/// immediately steal it back every frame. Cleared when the search field itself gains focus.
+pub fn widget_focus_holds(ctx: &Context) -> bool {
+    ctx.data(|d| {
+        d.get_temp::<bool>(focus_owner_id()).unwrap_or(false)
+            || d.get_temp::<Widget>(menu_open_id()).is_some()
+            || d.get_temp::<Widget>(menu_focus_return_id()).is_some()
+    })
+}
+
+pub fn clear_widget_focus_owner(ctx: &Context) {
+    ctx.data_mut(|d| d.remove::<bool>(focus_owner_id()));
+}
+
+/// Clear only an active drag (for example when edit mode ends).
+pub fn clear_widget_drag(ctx: &Context) {
+    ctx.data_mut(|d| {
+        d.remove::<WidgetDragState>(drag_state_id());
+    });
+}
+
+/// Close an open widget menu if any and return focus to its dots button next frame.
+pub fn close_widget_menu(ctx: &Context) -> bool {
+    let open = take_widget_temp(ctx, menu_open_id());
+    if let Some(widget) = open {
+        ctx.data_mut(|d| {
+            d.remove_temp::<bool>(menu_focus_pending_id());
+            d.insert_temp(menu_focus_return_id(), widget);
+        });
+        true
+    } else {
+        false
+    }
+}
+
+/// Cancel an active drag without persisting any order change.
+pub fn cancel_widget_drag(ctx: &Context) -> bool {
+    take_drag_temp(ctx).is_some()
+}
+
+/// True while the widget menu is open or a drag gesture is in progress.
+#[cfg(test)]
+pub fn widget_interaction_active(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<Widget>(menu_open_id()).is_some() || d.get_temp::<WidgetDragState>(drag_state_id()).is_some())
+}
+
+#[cfg(test)]
+pub fn test_open_widget_menu(ctx: &Context, widget: Widget) {
+    ctx.data_mut(|d| {
+        d.insert_temp(menu_open_id(), widget);
+        d.insert_temp(menu_focus_pending_id(), true);
+        d.remove::<Widget>(menu_focus_return_id());
+    });
+}
+
+#[cfg(test)]
+pub fn test_drag_preview(ctx: &Context, widget: Widget, from: usize, grab_offset: Vec2, pointer: Pos2, target: usize) {
+    ctx.data_mut(|d| {
+        d.insert_temp(
+            drag_state_id(),
+            WidgetDragState {
+                widget,
+                from,
+                start_pointer: pointer,
+                grab_offset,
+                pointer,
+                active: true,
+                target: Some(target),
+                preview: true,
+            },
+        );
+    });
 }
 
 /// Number of tile rows: one for up to three widgets, two for the four-widget 2x2 grid.
@@ -457,6 +597,489 @@ fn content_rect(rect: Rect) -> Rect {
     )
 }
 
+fn tile_dots_rect(rect: Rect) -> Rect {
+    Rect::from_min_size(Pos2::new(rect.max.x - 35.0, rect.min.y + 8.0), Vec2::splat(DOTS_SIZE))
+}
+
+fn move_button_rects(rect: Rect) -> (Rect, Rect) {
+    let head_y = rect.min.y + TILE_PAD_TOP + TILE_HEAD_H / 2.0;
+    let right_rect = Rect::from_center_size(Pos2::new(rect.max.x - 35.0 - 2.0 - 12.0, head_y), Vec2::splat(24.0));
+    let left_rect = Rect::from_center_size(Pos2::new(right_rect.min.x - 2.0 - 12.0, head_y), Vec2::splat(24.0));
+    (left_rect, right_rect)
+}
+
+fn now_playing_play_rect(rect: Rect) -> Rect {
+    let c = content_rect(rect);
+    Rect::from_min_size(Pos2::new(c.min.x + ART_SIZE + 10.0, c.min.y + 40.0), Vec2::splat(PLAY_SIZE))
+}
+
+fn tile_control_rects(rect: Rect, widget: Widget, state: &HomeState) -> Vec<Rect> {
+    let mut controls = vec![tile_dots_rect(rect)];
+    if state.edit {
+        let (left, right) = move_button_rects(rect);
+        controls.push(left);
+        controls.push(right);
+    }
+    if widget == Widget::NowPlaying && state.media_enabled && state.media.is_some() {
+        controls.push(now_playing_play_rect(rect));
+    }
+    controls
+}
+
+fn clamp_rect_inside(rect: Rect, bounds: Rect) -> Rect {
+    let max_x = (bounds.max.x - rect.width()).max(bounds.min.x);
+    let max_y = (bounds.max.y - rect.height()).max(bounds.min.y);
+    let x = rect.min.x.clamp(bounds.min.x, max_x);
+    let y = rect.min.y.clamp(bounds.min.y, max_y);
+    Rect::from_min_size(Pos2::new(x, y), rect.size())
+}
+
+/// Slot under the pointer that can receive a drag release; the source slot and gaps cancel.
+pub fn drag_target_index(slots: &[TileSlot], pointer: Pos2, from: usize, bounds: Rect) -> Option<usize> {
+    if !bounds.contains(pointer) {
+        return None;
+    }
+    slots.iter().enumerate().find(|(i, slot)| *i != from && slot.rect.contains(pointer)).map(|(i, _)| i)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuAction {
+    Open,
+    MoveLeft,
+    MoveRight,
+    WidgetSettings,
+    Hide,
+    Manage,
+}
+
+impl MenuAction {
+    fn key(self) -> &'static str {
+        match self {
+            MenuAction::Open => "open",
+            MenuAction::MoveLeft => "move_left",
+            MenuAction::MoveRight => "move_right",
+            MenuAction::WidgetSettings => "widget_settings",
+            MenuAction::Hide => "hide",
+            MenuAction::Manage => "manage",
+        }
+    }
+}
+
+enum MenuEntry {
+    Item { action: MenuAction, label: String, enabled: bool, home: Option<HomeAction> },
+    Separator,
+}
+
+fn widget_settings_action(widget: Widget, state: &HomeState) -> Option<HomeAction> {
+    match widget {
+        Widget::Weather => Some(HomeAction::OpenWeatherSettings),
+        Widget::NowPlaying => Some(HomeAction::OpenMediaSettings),
+        Widget::MySchedule | Widget::NextEvent if state.calendar.status != Some(AccessStatus::Authorized) => {
+            Some(HomeAction::OpenCalendarSettings)
+        }
+        _ => None,
+    }
+}
+
+fn widget_menu_entries(index: usize, slot: &TileSlot, state: &HomeState) -> Vec<MenuEntry> {
+    let widget = slot.widget;
+    let open = body_action(widget, state);
+    let mut entries =
+        vec![MenuEntry::Item { action: MenuAction::Open, label: tr("Open").into_owned(), enabled: open.is_some(), home: open }];
+    entries.push(MenuEntry::Separator);
+    entries.push(MenuEntry::Item {
+        action: MenuAction::MoveLeft,
+        label: tr("Move left").into_owned(),
+        enabled: index > 0,
+        home: Some(HomeAction::MoveWidget(widget, -1)),
+    });
+    entries.push(MenuEntry::Item {
+        action: MenuAction::MoveRight,
+        label: tr("Move right").into_owned(),
+        enabled: index + 1 < state.widgets.len(),
+        home: Some(HomeAction::MoveWidget(widget, 1)),
+    });
+    if let Some(home) = widget_settings_action(widget, state) {
+        entries.push(MenuEntry::Item {
+            action: MenuAction::WidgetSettings,
+            label: tr("Widget settings…").into_owned(),
+            enabled: true,
+            home: Some(home),
+        });
+    }
+    entries.push(MenuEntry::Separator);
+    entries.push(MenuEntry::Item {
+        action: MenuAction::Hide,
+        label: tr("Hide widget").into_owned(),
+        enabled: true,
+        home: Some(HomeAction::RemoveWidget(widget)),
+    });
+    entries.push(MenuEntry::Item {
+        action: MenuAction::Manage,
+        label: tr("Manage widgets…").into_owned(),
+        enabled: true,
+        home: Some(HomeAction::OpenWidgetsSettings),
+    });
+    entries
+}
+
+fn menu_size(entries: &[MenuEntry]) -> Vec2 {
+    let height = MENU_PAD * 2.0
+        + entries
+            .iter()
+            .map(|e| match e {
+                MenuEntry::Item { .. } => MENU_ITEM_H,
+                MenuEntry::Separator => MENU_SEP_H,
+            })
+            .sum::<f32>();
+    Vec2::new(MENU_W, height)
+}
+
+fn menu_rect_for(dots: Rect, bounds: Rect, entries: &[MenuEntry]) -> Rect {
+    let size = menu_size(entries);
+    let max_left = (bounds.max.x - MENU_MARGIN - size.x).max(bounds.min.x + MENU_MARGIN);
+    let left = (dots.max.x - size.x).clamp(bounds.min.x + MENU_MARGIN, max_left);
+    let mut top = dots.max.y + MENU_GAP;
+    if top + size.y > bounds.max.y - MENU_MARGIN {
+        top = dots.min.y - MENU_GAP - size.y;
+    }
+    let max_top = (bounds.max.y - MENU_MARGIN - size.y).max(bounds.min.y + MENU_MARGIN);
+    let top = top.clamp(bounds.min.y + MENU_MARGIN, max_top);
+    Rect::from_min_size(Pos2::new(left, top), size)
+}
+
+fn paint_menu_icon(p: &egui::Painter, action: MenuAction, c: Pos2, color: Color32) {
+    let s = Stroke::new(1.4, color);
+    match action {
+        MenuAction::Open => {
+            let r = Rect::from_min_max(Pos2::new(c.x - 5.0, c.y - 4.5), Pos2::new(c.x + 5.0, c.y + 5.5));
+            p.add(egui::Shape::line(
+                vec![
+                    Pos2::new(c.x - 0.5, c.y - 3.0),
+                    Pos2::new(c.x - 4.0, c.y - 3.0),
+                    Pos2::new(c.x - 4.0, c.y + 4.0),
+                    Pos2::new(c.x + 3.5, c.y + 4.0),
+                    Pos2::new(c.x + 3.5, c.y + 0.5),
+                ],
+                s,
+            ));
+            p.line_segment([Pos2::new(c.x + 0.5, c.y - 0.5), Pos2::new(c.x + 5.0, c.y - 5.0)], s);
+            p.add(egui::Shape::line(
+                vec![Pos2::new(c.x + 1.5, c.y - 5.0), Pos2::new(c.x + 5.0, c.y - 5.0), Pos2::new(c.x + 5.0, c.y - 1.5)],
+                s,
+            ));
+            let _ = r;
+        }
+        MenuAction::MoveLeft | MenuAction::MoveRight => {
+            let dir = if action == MenuAction::MoveLeft { -1.0 } else { 1.0 };
+            p.add(egui::Shape::line(
+                vec![Pos2::new(c.x + 2.5 * dir, c.y - 4.5), Pos2::new(c.x - 2.0 * dir, c.y), Pos2::new(c.x + 2.5 * dir, c.y + 4.5)],
+                s,
+            ));
+        }
+        MenuAction::WidgetSettings => {
+            for dy in [-4.0f32, 0.0, 4.0] {
+                let y = c.y + dy;
+                p.line_segment([Pos2::new(c.x - 5.0, y), Pos2::new(c.x + 5.0, y)], s);
+                let knob_x = c.x
+                    + if dy < 0.0 {
+                        2.0
+                    } else if dy > 0.0 {
+                        -2.0
+                    } else {
+                        0.5
+                    };
+                p.circle_filled(Pos2::new(knob_x, y), 1.6, color);
+            }
+        }
+        MenuAction::Hide => {
+            let eye = vec![
+                Pos2::new(c.x - 5.5, c.y),
+                Pos2::new(c.x - 2.4, c.y - 2.8),
+                Pos2::new(c.x + 2.4, c.y - 2.8),
+                Pos2::new(c.x + 5.5, c.y),
+                Pos2::new(c.x + 2.4, c.y + 2.8),
+                Pos2::new(c.x - 2.4, c.y + 2.8),
+                Pos2::new(c.x - 5.5, c.y),
+            ];
+            p.add(egui::Shape::line(eye, s));
+            p.circle_stroke(c, 1.6, s);
+            p.line_segment([Pos2::new(c.x - 4.5, c.y + 4.5), Pos2::new(c.x + 4.5, c.y - 4.5)], s);
+        }
+        MenuAction::Manage => {
+            for dx in [-4.8f32, 0.8] {
+                for dy in [-4.8f32, 0.8] {
+                    p.rect_stroke(Rect::from_min_size(Pos2::new(c.x + dx, c.y + dy), Vec2::splat(4.0)), 1.0, s, StrokeKind::Inside);
+                }
+            }
+        }
+    }
+}
+
+fn paint_dashed_round_rect(p: &egui::Painter, rect: Rect, radius: f32, color: Color32, dashed: (f32, f32), width: f32) {
+    let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0).max(0.0);
+    let mut pts: Vec<Pos2> = Vec::new();
+    let corners = [
+        (Pos2::new(rect.min.x + r, rect.min.y + r), std::f32::consts::PI),
+        (Pos2::new(rect.max.x - r, rect.min.y + r), -std::f32::consts::FRAC_PI_2),
+        (Pos2::new(rect.max.x - r, rect.max.y - r), 0.0),
+        (Pos2::new(rect.min.x + r, rect.max.y - r), std::f32::consts::FRAC_PI_2),
+    ];
+    let segs = 6;
+    for (center, start) in corners.iter() {
+        for k in 0..=segs {
+            let a = start + std::f32::consts::FRAC_PI_2 * (k as f32 / segs as f32);
+            pts.push(Pos2::new(center.x + r * a.cos(), center.y + r * a.sin()));
+        }
+    }
+    let (dash, gap) = dashed;
+    let period = (dash + gap).max(0.1);
+    let mut carry = 0.0f32;
+    for pair in pts.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let len = a.distance(b);
+        if len <= 0.001 {
+            continue;
+        }
+        let dir = (b - a) / len;
+        let mut t = 0.0;
+        while t < len {
+            let phase = (carry + t) % period;
+            if phase < dash {
+                let end = (t + (dash - phase)).min(len);
+                p.line_segment([a + dir * t, a + dir * end], Stroke::new(width, color));
+                t = end;
+            } else {
+                t = (t + (period - phase)).min(len);
+            }
+        }
+        carry = (carry + len) % period;
+    }
+}
+
+fn paint_drag_placeholder(p: &egui::Painter, rect: Rect, g: &Glass) {
+    p.rect_filled(rect, TILE_RADIUS, g.accent_soft.gamma_multiply(0.45));
+    paint_dashed_round_rect(p, rect.shrink(0.75), TILE_RADIUS - 0.75, g.accent, (6.0, 4.0), 1.5);
+    p.rect_stroke(rect.shrink(2.0), (TILE_RADIUS - 2.0).max(0.0), Stroke::new(1.0, g.accent_line.gamma_multiply(0.45)), StrokeKind::Inside);
+}
+
+fn paint_drop_target(p: &egui::Painter, rect: Rect, g: &Glass) {
+    p.rect_stroke(rect.expand(2.0), TILE_RADIUS + 2.0, Stroke::new(2.0, g.accent_soft), StrokeKind::Outside);
+    p.rect_stroke(rect, TILE_RADIUS, Stroke::new(2.0, g.accent), StrokeKind::Inside);
+}
+
+fn paint_tile_header_base(p: &egui::Painter, g: &Glass, rect: Rect, widget: Widget, index: usize, state: &HomeState) {
+    let head_y = rect.min.y + TILE_PAD_TOP + TILE_HEAD_H / 2.0;
+    let title_x = if state.edit { rect.min.x + TILE_PAD_X + 14.0 } else { rect.min.x + TILE_PAD_X };
+    let actions_left = if state.edit {
+        let (_, right) = move_button_rects(rect);
+        right.min.x - 2.0 - 24.0
+    } else {
+        tile_dots_rect(rect).min.x
+    };
+    if state.edit {
+        paint_grip(p, Pos2::new(rect.min.x + TILE_PAD_X + 4.0, head_y), g.text3);
+    }
+    paint_tile_icon(p, widget, Pos2::new(title_x + 6.0, head_y), g.text3);
+    let title = tile_title(widget, state);
+    let title_max = (actions_left - 8.0 - (title_x + 16.0)).max(20.0);
+    let font = FontId::proportional(11.0);
+    let shown = elide_text(p, &title, font.clone(), title_max);
+    p.text(Pos2::new(title_x + 16.0, head_y), Align2::LEFT_CENTER, shown, font, g.text2);
+    if state.edit {
+        let count = state.widgets.len();
+        let (left_rect, right_rect) = move_button_rects(rect);
+        for (delta, r, enabled) in [(-1isize, left_rect, index > 0), (1isize, right_rect, index + 1 < count)] {
+            let color = if enabled { g.text2 } else { g.text3.gamma_multiply(0.45) };
+            let c = r.center();
+            let pts = if delta < 0 {
+                vec![Pos2::new(c.x + 3.0, c.y - 4.5), Pos2::new(c.x - 2.0, c.y), Pos2::new(c.x + 3.0, c.y + 4.5)]
+            } else {
+                vec![Pos2::new(c.x - 3.0, c.y - 4.5), Pos2::new(c.x + 2.0, c.y), Pos2::new(c.x - 3.0, c.y + 4.5)]
+            };
+            p.add(egui::Shape::line(pts, Stroke::new(1.6, color)));
+        }
+    }
+    let dots = tile_dots_rect(rect);
+    let c = dots.center();
+    for dx in [-4.0f32, 0.0, 4.0] {
+        p.circle_filled(Pos2::new(c.x + dx, c.y), 1.5, g.text3);
+    }
+}
+
+fn paint_tile_content(
+    ui: &mut Ui,
+    g: &Glass,
+    index: usize,
+    rect: Rect,
+    widget: Widget,
+    state: &HomeState,
+    rec: &mut TileRecords,
+    interactive: bool,
+) -> Option<HomeAction> {
+    match widget {
+        Widget::RecentCommand => {
+            draw_recent_tile(ui, g, rect, state);
+            None
+        }
+        Widget::Activity => {
+            draw_activity_tile(ui, g, rect, state, rec);
+            None
+        }
+        Widget::NowPlaying => draw_now_playing_tile(ui, g, index, rect, state, rec, interactive),
+        Widget::Weather => {
+            draw_weather_tile(ui, g, rect, state, rec);
+            None
+        }
+        Widget::MySchedule => {
+            draw_schedule_tile(ui, g, rect, state, rec);
+            None
+        }
+        Widget::NextEvent => {
+            draw_next_event_tile(ui, g, rect, state, rec);
+            None
+        }
+        Widget::Notes => {
+            draw_notes_tile(ui, g, rect, state);
+            None
+        }
+        Widget::RecentChats => {
+            draw_recent_chats_tile(ui, g, rect, state);
+            None
+        }
+    }
+}
+
+fn paint_lifted_tile(ui: &mut Ui, g: &Glass, rect: Rect, widget: Widget, index: usize, state: &HomeState) {
+    {
+        let p = ui.painter();
+        let shadow = RectShape::filled(
+            rect.translate(Vec2::new(0.0, 10.0)).expand(2.0),
+            TILE_RADIUS,
+            Color32::from_black_alpha(if g.dark { 150 } else { 60 }),
+        )
+        .with_blur_width(if g.dark { 30.0 } else { 24.0 });
+        p.add(shadow);
+        p.rect_stroke(rect.expand(3.0), TILE_RADIUS + 3.0, Stroke::new(2.0, g.accent_soft), StrokeKind::Outside);
+        p.rect_filled(rect, TILE_RADIUS, g.panel);
+        draw_tile_surface(p, rect, g, true);
+        p.rect_stroke(rect, TILE_RADIUS, Stroke::new(2.0, g.accent), StrokeKind::Inside);
+        paint_tile_header_base(p, g, rect, widget, index, state);
+    }
+    let mut dummy = TileRecords::default();
+    let _ = paint_tile_content(ui, g, index, rect, widget, state, &mut dummy, false);
+}
+
+fn draw_widget_menu(
+    ui: &mut Ui,
+    g: &Glass,
+    shell: Rect,
+    open_widget: Widget,
+    index: usize,
+    slot: &TileSlot,
+    state: &HomeState,
+    rec: &mut TileRecords,
+) -> Option<HomeAction> {
+    let entries = widget_menu_entries(index, slot, state);
+    let menu_rect = menu_rect_for(slot.dots, shell, &entries);
+    {
+        let p = ui.painter();
+        let shadow = RectShape::filled(
+            menu_rect.translate(Vec2::new(0.0, 12.0)).expand(2.0),
+            14.0,
+            Color32::from_black_alpha(if g.dark { 150 } else { 52 }),
+        )
+        .with_blur_width(if g.dark { 38.0 } else { 30.0 });
+        p.add(shadow);
+        p.rect_filled(menu_rect, 14.0, g.panel);
+        let sheen = Rect::from_min_max(menu_rect.min, Pos2::new(menu_rect.max.x, menu_rect.min.y + menu_rect.height() * 0.55));
+        paint_gradient_rect(
+            p,
+            sheen,
+            14.0,
+            if g.dark { Color32::from_white_alpha(14) } else { Color32::from_white_alpha(120) },
+            Color32::TRANSPARENT,
+        );
+        p.rect_stroke(menu_rect, 14.0, Stroke::new(1.0, g.panel_border), StrokeKind::Inside);
+    }
+    let mut chosen = None;
+    let mut y = menu_rect.min.y + MENU_PAD;
+    let focus_pending = ui.ctx().data(|d| d.get_temp::<bool>(menu_focus_pending_id())).unwrap_or(false);
+    let mut focus_target = None;
+    for (entry_index, entry) in entries.iter().enumerate() {
+        match entry {
+            MenuEntry::Separator => {
+                let ly = y + MENU_SEP_H / 2.0;
+                ui.painter().hline((menu_rect.min.x + 10.0)..=(menu_rect.max.x - 10.0), ly, Stroke::new(1.0, g.tile_border));
+                y += MENU_SEP_H;
+            }
+            MenuEntry::Item { action, label, enabled, home } => {
+                let row = Rect::from_min_size(
+                    Pos2::new(menu_rect.min.x + MENU_PAD, y),
+                    Vec2::new(menu_rect.width() - 2.0 * MENU_PAD, MENU_ITEM_H),
+                );
+                let id = Id::new(("widget-menu-item", open_widget, entry_index, action.key()));
+                let resp = ui.interact(row, id, if *enabled { Sense::click() } else { Sense::hover() });
+                let resp = if *enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
+                let focused = resp.has_focus();
+                let hot = *enabled && (resp.hovered() || resp.is_pointer_button_down_on() || focused);
+                {
+                    let p = ui.painter();
+                    if hot {
+                        p.rect_filled(row, 8.0, g.row_hover);
+                    }
+                    if focused && *enabled {
+                        p.rect_stroke(row, 8.0, Stroke::new(1.0, g.accent_line), StrokeKind::Inside);
+                    }
+                    let icon_color = if *enabled {
+                        if hot {
+                            g.text
+                        } else {
+                            g.text3
+                        }
+                    } else {
+                        g.text3.gamma_multiply(0.55)
+                    };
+                    paint_menu_icon(p, *action, Pos2::new(row.min.x + 9.0 + 7.0, row.center().y), icon_color);
+                    let text_color = if *enabled { g.text } else { g.text3.gamma_multiply(0.55) };
+                    p.text(
+                        Pos2::new(row.min.x + 9.0 + 14.0 + 9.0, row.center().y),
+                        Align2::LEFT_CENTER,
+                        label.as_str(),
+                        FontId::proportional(12.5),
+                        text_color,
+                    );
+                }
+                rec.menu_items.push((action.key().to_string(), row, *enabled));
+                if focus_pending && *enabled && focus_target.is_none() {
+                    focus_target = Some(id);
+                }
+                if *enabled && resp.clicked() && chosen.is_none() {
+                    chosen = home.clone();
+                }
+                y += MENU_ITEM_H;
+            }
+        }
+    }
+    if focus_pending {
+        if let Some(id) = focus_target {
+            ui.memory_mut(|m| m.request_focus(id));
+            ui.ctx().data_mut(|d| d.insert_temp(focus_owner_id(), true));
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(menu_focus_pending_id(), false));
+    }
+    rec.menu = Some(open_widget);
+    rec.menu_rect = Some(menu_rect);
+    if chosen.is_some() {
+        ui.ctx().data_mut(|d| {
+            d.remove::<Widget>(menu_open_id());
+            d.remove_temp::<bool>(menu_focus_pending_id());
+            d.insert_temp(menu_focus_return_id(), open_widget);
+        });
+    }
+    chosen
+}
+
 pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> Option<HomeAction> {
     let layout = layout(shell, &state.widgets);
     let g = glass(pal, state.dark);
@@ -465,13 +1088,109 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
     let mut dots = Vec::new();
     let mut rec = TileRecords::default();
     let mut detail_panel = None;
+    let ctx = ui.ctx().clone();
+
+    let mut drag: Option<WidgetDragState> = ctx.data(|d| d.get_temp::<WidgetDragState>(drag_state_id()));
+    if !state.edit || state.detail.is_some() || state.widgets.is_empty() {
+        if drag.is_some() {
+            ctx.data_mut(|d| d.remove::<WidgetDragState>(drag_state_id()));
+        }
+        drag = None;
+    }
+    if let Some(d) = drag.as_mut() {
+        if !state.widgets.contains(&d.widget) {
+            ctx.data_mut(|d| d.remove::<WidgetDragState>(drag_state_id()));
+            drag = None;
+        } else if let Some(pos) = layout.tiles.iter().position(|s| s.widget == d.widget) {
+            d.from = pos;
+        }
+    }
+    let mut drag_action = None;
+    if let Some(d) = drag.as_mut() {
+        if !d.preview {
+            let pointer = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(d.pointer);
+            d.pointer = pointer;
+            if !d.active && pointer.distance(d.start_pointer) >= DRAG_THRESHOLD {
+                d.active = true;
+            }
+            d.target = if d.active { drag_target_index(&layout.tiles, pointer, d.from, shell) } else { None };
+            let released = ctx.input(|i| i.pointer.button_released(egui::PointerButton::Primary) || i.pointer.any_released());
+            let down = ctx.input(|i| i.pointer.primary_down());
+            if released || !down {
+                let finished = drag.take().unwrap();
+                ctx.data_mut(|d| d.remove::<WidgetDragState>(drag_state_id()));
+                if finished.active && released {
+                    if let Some(to) = drag_target_index(&layout.tiles, finished.pointer, finished.from, shell) {
+                        if to != finished.from {
+                            drag_action = Some(HomeAction::MoveWidgetTo(finished.from, to));
+                        }
+                    }
+                }
+            } else {
+                ctx.data_mut(|data| data.insert_temp(drag_state_id(), d.clone()));
+            }
+        }
+    }
+
+    let mut open_menu: Option<Widget> = ctx.data(|d| d.get_temp::<Widget>(menu_open_id())).filter(|w| state.widgets.contains(w));
+    if state.detail.is_some() || state.widgets.is_empty() {
+        if open_menu.is_some() {
+            ctx.data_mut(|d| d.remove::<Widget>(menu_open_id()));
+        }
+        open_menu = None;
+    }
+    if let Some(open) = open_menu {
+        if let Some((index, slot)) = layout.tiles.iter().enumerate().find(|(_, s)| s.widget == open) {
+            let entries = widget_menu_entries(index, slot, state);
+            let rect = menu_rect_for(slot.dots, shell, &entries);
+            let pressed = ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Primary));
+            if pressed {
+                if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
+                    let over_menu = rect.contains(pos);
+                    let over_dots = layout.tiles.iter().any(|s| s.dots.contains(pos));
+                    if !over_menu && !over_dots {
+                        ctx.data_mut(|d| {
+                            d.remove::<Widget>(menu_open_id());
+                            d.remove_temp::<bool>(menu_focus_pending_id());
+                            d.insert_temp(menu_focus_return_id(), open);
+                        });
+                        open_menu = None;
+                    }
+                }
+            }
+        } else {
+            ctx.data_mut(|d| d.remove::<Widget>(menu_open_id()));
+            open_menu = None;
+        }
+    }
+
     if let Some(detail) = state.detail {
         action = draw_detail(ui, pal, state.dark, shell, state, detail, &mut rec.detail_rows, &mut detail_panel);
     } else {
+        let active_drag = drag.as_ref().filter(|d| d.active).cloned();
+        if active_drag.is_some() {
+            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
         for (index, slot) in layout.tiles.iter().enumerate() {
+            if let Some(d) = &active_drag {
+                if d.widget == slot.widget {
+                    paint_drag_placeholder(ui.painter(), slot.rect, &g);
+                    rec.drag_widget = Some(d.widget);
+                    rec.drag_ghost = Some(slot.rect);
+                    tiles.push((slot.widget, slot.rect));
+                    dots.push((slot.widget, slot.dots));
+                    continue;
+                }
+            }
             if let Some(next) = draw_tile(ui, &g, index, slot, state, &mut rec) {
                 if action.is_none() {
                     action = Some(next);
+                }
+            }
+            if let Some(d) = &active_drag {
+                if d.target == Some(index) {
+                    paint_drop_target(ui.painter(), slot.rect, &g);
+                    rec.drop_target = Some((slot.widget, slot.rect));
                 }
             }
             tiles.push((slot.widget, slot.rect));
@@ -479,6 +1198,31 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
         }
         if !state.widgets.is_empty() {
             rec.hint = draw_hint(ui, &g, shell, &layout, state);
+        }
+        if let Some(open) = open_menu {
+            if let Some((index, slot)) = layout.tiles.iter().enumerate().find(|(_, s)| s.widget == open) {
+                if let Some(next) = draw_widget_menu(ui, &g, shell, open, index, slot, state, &mut rec) {
+                    if action.is_none() {
+                        action = Some(next);
+                    }
+                }
+            }
+        }
+        if let Some(d) = &active_drag {
+            if let Some(slot) = layout.tiles.get(d.from).filter(|s| s.widget == d.widget) {
+                let lifted = clamp_rect_inside(Rect::from_min_size(d.pointer - d.grab_offset, slot.rect.size()), shell);
+                paint_lifted_tile(ui, &g, lifted, d.widget, d.from, state);
+                rec.drag_widget = Some(d.widget);
+                rec.drag_lifted = Some(lifted);
+            }
+        }
+    }
+    if action.is_none() {
+        action = drag_action;
+    }
+    if let Some(want) = ctx.data(|d| d.get_temp::<Widget>(menu_focus_return_id())) {
+        if !state.widgets.contains(&want) {
+            ctx.data_mut(|d| d.remove::<Widget>(menu_focus_return_id()));
         }
     }
     #[cfg(test)]
@@ -508,6 +1252,13 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
             detail: None,
             detail_panel: None,
             detail_rows: vec![],
+            menu: None,
+            menu_rect: None,
+            menu_items: vec![],
+            drag_widget: None,
+            drag_ghost: None,
+            drag_lifted: None,
+            drop_target: None,
         });
         hook.shell = shell;
         hook.header = layout.header;
@@ -527,6 +1278,13 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
         hook.detail = state.detail;
         hook.detail_panel = detail_panel;
         hook.detail_rows = rec.detail_rows;
+        hook.menu = rec.menu;
+        hook.menu_rect = rec.menu_rect;
+        hook.menu_items = rec.menu_items;
+        hook.drag_widget = rec.drag_widget;
+        hook.drag_ghost = rec.drag_ghost;
+        hook.drag_lifted = rec.drag_lifted;
+        hook.drop_target = rec.drop_target;
         ui.ctx().data_mut(|d| d.insert_temp(Id::new("widget-home-hook"), hook));
     }
     #[cfg(not(test))]
@@ -548,6 +1306,13 @@ struct TileRecords {
     schedule_now: Option<f32>,
     strip: Vec<Rect>,
     detail_rows: Vec<(String, Rect)>,
+    menu: Option<Widget>,
+    menu_rect: Option<Rect>,
+    menu_items: Vec<(String, Rect, bool)>,
+    drag_widget: Option<Widget>,
+    drag_ghost: Option<Rect>,
+    drag_lifted: Option<Rect>,
+    drop_target: Option<(Widget, Rect)>,
 }
 
 fn draw_hint(ui: &Ui, g: &Glass, shell: Rect, layout: &HomeLayout, state: &HomeState) -> Option<Rect> {
@@ -557,7 +1322,7 @@ fn draw_hint(ui: &Ui, g: &Glass, shell: Rect, layout: &HomeLayout, state: &HomeS
     }
     let rect = Rect::from_min_size(Pos2::new(shell.min.x, bottom + HINT_GAP), Vec2::new(shell.width(), HINT_H));
     let text = if state.edit {
-        tr("Edit mode · use the move buttons to reorder widgets")
+        tr("Edit mode · drag a tile or use its move buttons to reorder")
     } else {
         tr("Use … for options and Edit widgets to reorder")
     };
@@ -584,43 +1349,22 @@ fn tile_title(widget: Widget, state: &HomeState) -> String {
 fn draw_tile(ui: &mut Ui, g: &Glass, index: usize, slot: &TileSlot, state: &HomeState, rec: &mut TileRecords) -> Option<HomeAction> {
     let rect = slot.rect;
     let mut action = None;
+    let ctx = ui.ctx().clone();
+    let controls = tile_control_rects(rect, slot.widget, state);
 
-    let tile_resp =
-        ui.interact(rect, Id::new(("widget-tile", index, slot.widget)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let tile_resp = ui
+        .interact(rect, Id::new(("widget-tile", index, slot.widget)), if state.edit { Sense::click_and_drag() } else { Sense::click() })
+        .on_hover_cursor(if state.edit { egui::CursorIcon::Grab } else { egui::CursorIcon::PointingHand });
     let tile_resp =
         if slot.widget == Widget::NowPlaying && !state.media_enabled { tile_resp.on_hover_text(tr("Open Settings")) } else { tile_resp };
     let hot = tile_resp.hovered() || tile_resp.is_pointer_button_down_on();
     draw_tile_surface(ui.painter(), rect, g, hot);
+    paint_tile_header_base(ui.painter(), g, rect, slot.widget, index, state);
 
-    // ---- tile header: grip (edit mode), vector icon, title, move buttons (edit mode) and dots
-    let head_y = rect.min.y + TILE_PAD_TOP + TILE_HEAD_H / 2.0;
-    let title_x = if state.edit { rect.min.x + TILE_PAD_X + 14.0 } else { rect.min.x + TILE_PAD_X };
-    let actions_left = if state.edit {
-        let right_rect = Rect::from_center_size(Pos2::new(slot.dots.min.x - 2.0 - 12.0, head_y), Vec2::splat(24.0));
-        right_rect.min.x - 2.0 - 24.0
-    } else {
-        slot.dots.min.x
-    };
-    {
-        let p = ui.painter();
-        if state.edit {
-            paint_grip(p, Pos2::new(rect.min.x + TILE_PAD_X + 4.0, head_y), g.text3);
-        }
-        let icon_center = Pos2::new(title_x + 6.0, head_y);
-        paint_tile_icon(p, slot.widget, icon_center, g.text3);
-        let title = tile_title(slot.widget, state);
-        let title_max = (actions_left - 8.0 - (title_x + 16.0)).max(20.0);
-        let font = FontId::proportional(11.0);
-        let shown = elide_text(p, &title, font.clone(), title_max);
-        p.text(Pos2::new(title_x + 16.0, head_y), Align2::LEFT_CENTER, shown, font, g.text2);
-    }
     if state.edit {
         let count = state.widgets.len();
-        let right_rect = Rect::from_center_size(Pos2::new(slot.dots.min.x - 2.0 - 12.0, head_y), Vec2::splat(24.0));
-        let left_rect = Rect::from_center_size(Pos2::new(right_rect.min.x - 2.0 - 12.0, head_y), Vec2::splat(24.0));
-        let can_left = index > 0;
-        let can_right = index + 1 < count;
-        for (delta, r, enabled) in [(-1isize, left_rect, can_left), (1isize, right_rect, can_right)] {
+        let (left_rect, right_rect) = move_button_rects(rect);
+        for (delta, r, enabled) in [(-1isize, left_rect, index > 0), (1isize, right_rect, index + 1 < count)] {
             let resp =
                 ui.interact(r, Id::new(("widget-move", index, slot.widget, delta)), if enabled { Sense::click() } else { Sense::hover() });
             let resp = resp.on_hover_cursor(if enabled { egui::CursorIcon::PointingHand } else { egui::CursorIcon::Default });
@@ -645,22 +1389,10 @@ fn draw_tile(ui: &mut Ui, g: &Glass, index: usize, slot: &TileSlot, state: &Home
         }
     }
 
-    // ---- content
-    match slot.widget {
-        Widget::RecentCommand => draw_recent_tile(ui, g, rect, state),
-        Widget::Activity => draw_activity_tile(ui, g, rect, state, rec),
-        Widget::NowPlaying => {
-            if let Some(next) = draw_now_playing_tile(ui, g, index, rect, state, rec) {
-                if action.is_none() {
-                    action = Some(next);
-                }
-            }
+    if let Some(next) = paint_tile_content(ui, g, index, rect, slot.widget, state, rec, true) {
+        if action.is_none() {
+            action = Some(next);
         }
-        Widget::Weather => draw_weather_tile(ui, g, rect, state, rec),
-        Widget::MySchedule => draw_schedule_tile(ui, g, rect, state, rec),
-        Widget::NextEvent => draw_next_event_tile(ui, g, rect, state, rec),
-        Widget::Notes => draw_notes_tile(ui, g, rect, state),
-        Widget::RecentChats => draw_recent_chats_tile(ui, g, rect, state),
     }
 
     // body click (disabled in edit mode)
@@ -668,43 +1400,69 @@ fn draw_tile(ui: &mut Ui, g: &Glass, index: usize, slot: &TileSlot, state: &Home
         action = body_action(slot.widget, state);
     }
 
+    if state.edit && ctx.data(|d| d.get_temp::<WidgetDragState>(drag_state_id())).is_none() {
+        let pressed = ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Primary));
+        if pressed {
+            let press = ctx
+                .input(|i| i.pointer.press_origin().or_else(|| i.pointer.latest_pos()))
+                .or_else(|| ctx.input(|i| i.pointer.latest_pos()));
+            if let Some(pos) = press {
+                if rect.contains(pos) && !controls.iter().any(|c| c.contains(pos)) {
+                    ctx.data_mut(|d| {
+                        d.insert_temp(
+                            drag_state_id(),
+                            WidgetDragState {
+                                widget: slot.widget,
+                                from: index,
+                                start_pointer: pos,
+                                grab_offset: pos - rect.min,
+                                pointer: pos,
+                                active: false,
+                                target: None,
+                                preview: false,
+                            },
+                        );
+                    });
+                }
+            }
+        }
+    }
+
     // Management dots sit above the tile's own click area so they never run the tile.
+    let dots_rect = tile_dots_rect(rect);
     let dots_resp = ui
-        .interact(slot.dots, Id::new(("widget-dots", index, slot.widget)), Sense::click())
+        .interact(dots_rect, Id::new(("widget-dots", index, slot.widget)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tr("Widget options"));
+    if ctx.data(|d| d.get_temp::<Widget>(menu_focus_return_id())) == Some(slot.widget) && !ctx.input(|i| i.pointer.primary_down()) {
+        ctx.data_mut(|d| d.remove::<Widget>(menu_focus_return_id()));
+        ctx.data_mut(|d| d.insert_temp(focus_owner_id(), true));
+        dots_resp.request_focus();
+    }
+    let menu_open = ctx.data(|d| d.get_temp::<Widget>(menu_open_id())) == Some(slot.widget);
     {
         let p = ui.painter();
-        if dots_resp.hovered() || dots_resp.is_pointer_button_down_on() {
-            p.rect_filled(slot.dots, 8.0, g.chrome_hover);
+        if dots_resp.hovered() || dots_resp.is_pointer_button_down_on() || menu_open {
+            p.rect_filled(dots_rect, 8.0, g.chrome_hover);
         }
-        let c = slot.dots.center();
+        let c = dots_rect.center();
         for dx in [-4.0f32, 0.0, 4.0] {
             p.circle_filled(Pos2::new(c.x + dx, c.y), 1.5, g.text3);
         }
     }
-    let mut chosen = None;
-    egui::Popup::menu(&dots_resp).show(|ui| {
-        if index > 0 && ui.selectable_label(false, tr("Move left")).clicked() {
-            chosen = Some(HomeAction::MoveWidget(slot.widget, -1));
-            ui.close();
+    if dots_resp.clicked() {
+        if menu_open {
+            ctx.data_mut(|d| {
+                d.remove::<Widget>(menu_open_id());
+                d.remove_temp::<bool>(menu_focus_pending_id());
+            });
+        } else {
+            ctx.data_mut(|d| {
+                d.insert_temp(menu_open_id(), slot.widget);
+                d.insert_temp(menu_focus_pending_id(), true);
+                d.remove::<Widget>(menu_focus_return_id());
+            });
         }
-        if index + 1 < state.widgets.len() && ui.selectable_label(false, tr("Move right")).clicked() {
-            chosen = Some(HomeAction::MoveWidget(slot.widget, 1));
-            ui.close();
-        }
-        if ui.selectable_label(false, tr("Remove from launcher")).clicked() {
-            chosen = Some(HomeAction::RemoveWidget(slot.widget));
-            ui.close();
-        }
-        ui.separator();
-        if ui.selectable_label(false, tr("Manage widgets…")).clicked() {
-            chosen = Some(HomeAction::OpenWidgetsSettings);
-            ui.close();
-        }
-    });
-    if action.is_none() {
-        action = chosen;
     }
     action
 }
@@ -933,7 +1691,16 @@ fn artwork_shape(p: &egui::Painter, rect: Rect, tex: &egui::TextureHandle) {
     p.add(shape);
 }
 
-fn draw_now_playing_tile(ui: &mut Ui, g: &Glass, index: usize, rect: Rect, state: &HomeState, rec: &mut TileRecords) -> Option<HomeAction> {
+#[allow(clippy::too_many_arguments)]
+fn draw_now_playing_tile(
+    ui: &mut Ui,
+    g: &Glass,
+    index: usize,
+    rect: Rect,
+    state: &HomeState,
+    rec: &mut TileRecords,
+    interactive: bool,
+) -> Option<HomeAction> {
     let c = content_rect(rect);
     let disabled = !state.media_enabled;
     let media = state.media.as_ref();
@@ -1022,16 +1789,22 @@ fn draw_now_playing_tile(ui: &mut Ui, g: &Glass, index: usize, rect: Rect, state
     let is_playing = m.state == PlayState::Playing;
     rec.playing = Some(is_playing);
     let play_rect = Rect::from_min_size(Pos2::new(meta_x, c.min.y + 40.0), Vec2::splat(PLAY_SIZE));
-    let resp = ui
-        .interact(play_rect, Id::new(("widget-play", index)), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(tr(if is_playing { "Pause" } else { "Play" }));
+    let resp = if interactive {
+        Some(
+            ui.interact(play_rect, Id::new(("widget-play", index)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(tr(if is_playing { "Pause" } else { "Play" })),
+        )
+    } else {
+        None
+    };
+    let play_hot = resp.as_ref().is_some_and(|r| r.hovered() || r.is_pointer_button_down_on());
     {
         let p = ui.painter();
         let center = play_rect.center();
         let radius = PLAY_SIZE / 2.0;
-        let fill = if resp.hovered() || resp.is_pointer_button_down_on() { g.accent } else { g.play_fill };
-        let icon = if resp.hovered() || resp.is_pointer_button_down_on() { Color32::WHITE } else { g.play_icon };
+        let fill = if play_hot { g.accent } else { g.play_fill };
+        let icon = if play_hot { Color32::WHITE } else { g.play_icon };
         p.circle_filled(center, radius, fill);
         if is_playing {
             for dx in [-2.4, 0.9] {
@@ -1073,7 +1846,7 @@ fn draw_now_playing_tile(ui: &mut Ui, g: &Glass, index: usize, rect: Rect, state
             p.text(Pos2::new(c.max.x, c.min.y + 90.0), Align2::RIGHT_CENTER, clock(m.duration), tf, g.text3);
         }
     }
-    resp.clicked().then_some(HomeAction::PlayPause)
+    resp.is_some_and(|r| r.clicked()).then_some(HomeAction::PlayPause)
 }
 
 fn weather_range(weather: &Weather) -> (f64, f64) {
@@ -2254,6 +3027,13 @@ pub fn record_chrome(ctx: &Context, chrome: ChromeRects) {
                 detail: None,
                 detail_panel: None,
                 detail_rows: vec![],
+                menu: None,
+                menu_rect: None,
+                menu_items: vec![],
+                drag_widget: None,
+                drag_ghost: None,
+                drag_lifted: None,
+                drop_target: None,
             },
         )
     });
@@ -2295,6 +3075,16 @@ pub struct HomeHook {
     pub detail: Option<Widget>,
     pub detail_panel: Option<Rect>,
     pub detail_rows: Vec<(String, Rect)>,
+    pub menu: Option<Widget>,
+    pub menu_rect: Option<Rect>,
+    /// Menu rows as `(action key, row rect, enabled)` in visual order.
+    pub menu_items: Vec<(String, Rect, bool)>,
+    pub drag_widget: Option<Widget>,
+    /// Original slot rect showing the dashed placeholder.
+    pub drag_ghost: Option<Rect>,
+    /// Lifted clone tile rect following the pointer.
+    pub drag_lifted: Option<Rect>,
+    pub drop_target: Option<(Widget, Rect)>,
 }
 
 #[cfg(test)]

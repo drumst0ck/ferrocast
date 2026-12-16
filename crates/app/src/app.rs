@@ -2258,12 +2258,16 @@ impl App {
                 }
             }
             HomeAction::OpenDetail(widget) => {
+                launcher_widgets::clear_widget_interaction(&self.ctx);
                 self.widget_runtime.detail = Some(widget);
                 if matches!(widget, ferrocast_core::widgets::Widget::MySchedule | ferrocast_core::widgets::Widget::NextEvent) {
                     self.widget_tick(Instant::now());
                 }
             }
-            HomeAction::CloseDetail => self.widget_runtime.detail = None,
+            HomeAction::CloseDetail => {
+                launcher_widgets::clear_widget_interaction(&self.ctx);
+                self.widget_runtime.detail = None;
+            }
             HomeAction::PlayPause | HomeAction::PreviousTrack | HomeAction::NextTrack => {
                 // The widget acts on the same media snapshot the card draws; no notch state changes.
                 // Never gate on the notch pill's visibility: the local snapshot is the source.
@@ -2278,6 +2282,7 @@ impl App {
             }
             HomeAction::OpenMediaSettings | HomeAction::OpenWidgetsSettings | HomeAction::OpenWeatherSettings => {
                 // Media and widget management and weather configuration all live on General.
+                launcher_widgets::clear_widget_interaction(&self.ctx);
                 self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 0usize));
                 self.widget_runtime.detail = None;
                 self.push(View::Settings);
@@ -2325,6 +2330,14 @@ impl App {
             HomeAction::MoveWidget(widget, delta) => {
                 let mut s = self.settings.clone();
                 if s.launcher_widgets.move_by(widget, delta) {
+                    launcher_widgets::clear_widget_drag(&self.ctx);
+                    self.commit_settings(s);
+                }
+            }
+            HomeAction::MoveWidgetTo(from, to) => {
+                let mut s = self.settings.clone();
+                if s.launcher_widgets.move_to(from, to) {
+                    launcher_widgets::clear_widget_drag(&self.ctx);
                     self.commit_settings(s);
                 }
             }
@@ -2334,6 +2347,10 @@ impl App {
                     if self.widget_runtime.detail == Some(widget) {
                         self.widget_runtime.detail = None;
                     }
+                    if s.launcher_widgets.is_empty() {
+                        self.widget_runtime.edit = false;
+                    }
+                    launcher_widgets::clear_widget_interaction(&self.ctx);
                     self.commit_settings(s);
                 }
             }
@@ -2580,6 +2597,7 @@ impl App {
         self.show_t = Some(Instant::now());
         self.panel = None;
         self.widget_runtime.detail = None;
+        launcher_widgets::clear_widget_interaction(&self.ctx);
         self.shared.visible.store(true, Ordering::Relaxed);
         if let Some(p) = launcher_origin() {
             self.ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(p));
@@ -2622,6 +2640,7 @@ impl App {
     fn hide_restoring(&mut self, restore: bool) {
         self.editor_flush();
         self.flush_saves_now();
+        launcher_widgets::clear_widget_interaction(&self.ctx);
         // a maximised editor goes back to the launcher's size before the window disappears
         self.leave_fullscreen();
         self.visible = false;
@@ -3713,6 +3732,7 @@ impl App {
         }
         self.stack.push(v);
         self.widget_runtime.detail = None;
+        launcher_widgets::clear_widget_interaction(&self.ctx);
         self.query.clear();
         self.prev_query.clear();
         self.selected = 0;
@@ -3782,6 +3802,7 @@ impl App {
         if self.stack.len() > 1 {
             self.stack.pop();
             self.widget_runtime.detail = None;
+            launcher_widgets::clear_widget_interaction(&self.ctx);
             self.query.clear();
             self.prev_query.clear();
             self.selected = 0;
@@ -4013,6 +4034,7 @@ impl App {
         self.nav_at = Instant::now();
         self.stack = vec![View::Root];
         self.widget_runtime.detail = None;
+        launcher_widgets::clear_widget_interaction(&self.ctx);
         self.query.clear();
         self.selected = 0;
         self.scroll_to_sel = true;

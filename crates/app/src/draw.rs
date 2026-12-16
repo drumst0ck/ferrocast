@@ -1220,9 +1220,22 @@ impl App {
             self.run_builtin(Builtin::AskAi);
             return true;
         }
-        if self.compact_home() && self.widget_runtime.detail.is_some() && k.esc {
-            self.widget_runtime.detail = None;
-            return true;
+        if self.compact_home() && k.esc {
+            if launcher_widgets::close_widget_menu(ctx) {
+                return true;
+            }
+            if launcher_widgets::cancel_widget_drag(ctx) {
+                return true;
+            }
+            if self.widget_runtime.detail.is_some() {
+                self.widget_runtime.detail = None;
+                return true;
+            }
+            if self.widget_runtime.edit {
+                self.widget_runtime.edit = false;
+                launcher_widgets::clear_widget_interaction(ctx);
+                return true;
+            }
         }
         if self.compact_home() && self.widget_runtime.detail.is_some() && k.backspace && self.query.is_empty() {
             self.widget_runtime.detail = None;
@@ -2092,6 +2105,7 @@ impl App {
             self.selected = 0;
             self.scroll_to_sel = true;
             self.query_changed_at = Instant::now();
+            launcher_widgets::clear_widget_interaction(&ctx);
         }
         // Files dropped on the launcher open the converter.
         let dropped: Vec<std::path::PathBuf> =
@@ -2188,7 +2202,15 @@ impl App {
             let search_bg = if gd { Color32::from_white_alpha(18) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 205) };
 
             // ---- utility row: vector mark + wordmark, usage pill and edit toggle
-            let edit_label = if self.widget_runtime.edit { tr("Done").into_owned() } else { tr("Edit widgets").into_owned() };
+            let no_widgets = self.settings.launcher_widgets.is_empty();
+            let edit_on = self.widget_runtime.edit && !no_widgets;
+            let edit_label = if no_widgets {
+                tr("Manage widgets…").into_owned()
+            } else if self.widget_runtime.edit {
+                tr("Done").into_owned()
+            } else {
+                tr("Edit widgets").into_owned()
+            };
             let edit_font = FontId::proportional(12.0);
             let edit_label_w = ui.painter().layout_no_wrap(edit_label.clone(), edit_font.clone(), text).size().x;
             let edit_w = 10.0 + 13.0 + 6.0 + edit_label_w + 10.0;
@@ -2225,15 +2247,29 @@ impl App {
                 p.rect_stroke(usage_rect, 11.0, Stroke::new(1.0, border), StrokeKind::Inside);
                 p.text(usage_rect.center(), Align2::CENTER_CENTER, usage_text.as_str(), usage_font.clone(), text3);
                 let hot = edit_resp.hovered() || edit_resp.is_pointer_button_down_on();
-                if self.widget_runtime.edit {
+                if edit_on {
                     p.rect_filled(edit_rect, 9.0, accent);
                     p.rect_stroke(edit_rect, 9.0, Stroke::new(1.0, Color32::from_white_alpha(40)), StrokeKind::Inside);
                 } else {
                     p.rect_filled(edit_rect, 9.0, if hot { chrome_hot } else { chrome });
                     p.rect_stroke(edit_rect, 9.0, Stroke::new(1.0, if hot { border_hot } else { border }), StrokeKind::Inside);
                 }
-                let ink = if self.widget_runtime.edit { Color32::from_rgb(24, 6, 9) } else { text };
-                paint_pencil(p, Pos2::new(edit_rect.min.x + 10.0 + 6.5, edit_rect.center().y), 13.0, ink);
+                let ink = if edit_on { Color32::from_rgb(24, 6, 9) } else { text };
+                if no_widgets {
+                    let c = Pos2::new(edit_rect.min.x + 10.0 + 6.5, edit_rect.center().y);
+                    for dx in [-3.2f32, 1.6] {
+                        for dy in [-3.2f32, 1.6] {
+                            p.rect_stroke(
+                                Rect::from_min_size(Pos2::new(c.x + dx - 1.5, c.y + dy - 1.5), Vec2::splat(3.0)),
+                                0.8,
+                                Stroke::new(1.1, ink),
+                                StrokeKind::Inside,
+                            );
+                        }
+                    }
+                } else {
+                    paint_pencil(p, Pos2::new(edit_rect.min.x + 10.0 + 6.5, edit_rect.center().y), 13.0, ink);
+                }
                 p.text(
                     Pos2::new(edit_rect.min.x + 10.0 + 13.0 + 6.0, edit_rect.center().y),
                     Align2::LEFT_CENTER,
@@ -2243,7 +2279,14 @@ impl App {
                 );
             }
             if edit_resp.clicked() {
-                self.widget_runtime.edit = !self.widget_runtime.edit;
+                if no_widgets {
+                    launcher_widgets::clear_widget_interaction(&ctx);
+                    self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 0usize));
+                    self.push(View::Settings);
+                } else {
+                    self.widget_runtime.edit = !self.widget_runtime.edit;
+                    launcher_widgets::clear_widget_interaction(&ctx);
+                }
                 ctx.request_repaint();
             }
 
@@ -2295,7 +2338,10 @@ impl App {
                         .desired_width(f32::INFINITY)
                         .id(Id::new("search"));
                     let r = ui.add(te);
-                    if self.panel.is_none() {
+                    if ctx.memory(|m| m.has_focus(Id::new("search"))) {
+                        launcher_widgets::clear_widget_focus_owner(&ctx);
+                    }
+                    if self.panel.is_none() && !launcher_widgets::widget_focus_holds(&ctx) {
                         r.request_focus();
                     }
                 });
