@@ -37,6 +37,13 @@ jobs:
         run: |
           test -x dist/Ferrocast.app/Contents/MacOS/ferrocast-capture
           scripts/capture-smoke.sh dist/Ferrocast.app/Contents/MacOS/ferrocast-capture
+      - name: Calendar helper is bundled, signed and reports status without prompting
+        run: |
+          helper=dist/Ferrocast.app/Contents/MacOS/ferrocast-calendar
+          test -x "$helper"
+          codesign --verify --strict "$helper"
+          status=$(printf '%s' '{"cmd":"status"}' | "$helper")
+          echo "$status" | grep -Eq '^\{"status":"(authorized|denied|restricted|not_determined|unavailable|error)"\}$'
       - name: Install dmgbuild (designed DMG window)
         run: |
           python3 -m venv "$RUNNER_TEMP/dmgvenv"
@@ -47,7 +54,7 @@ jobs:
           REQUIRE_DESIGNED_DMG: "1"
         run: scripts/dmg.sh
       - name: Release scripts
-        run: bash scripts/tests/release_dry_run.sh && bash scripts/tests/bundle_arch.sh && bash scripts/tests/check_universal.sh
+        run: bash scripts/tests/release_dry_run.sh && bash scripts/tests/bundle_arch.sh && bash scripts/tests/check_universal.sh && bash scripts/tests/bundle_calendar.sh && bash scripts/tests/bundle_plist.sh
   extensions-runtime:
     runs-on: ubuntu-latest
     defaults:

@@ -171,9 +171,19 @@ fi
 fw_flags=(--force --sign "$identity" -i com.vandenbe.MediaRemoteAdapter)
 [ "$identity" != "-" ] && fw_flags+=(--options runtime --timestamp)
 codesign "${fw_flags[@]}" "$app/Contents/Frameworks/MediaRemoteAdapter.framework"
-# Helpers first, with the app's flags but their own identifier, then the bundle.
+# Helpers first, each with its own identifier, then the bundle. Only the capture helper needs the
+# app's Automation/audio/camera entitlements; the calendar helper only uses EventKit.
 for h in ${helper_built[@]+"${helper_built[@]}"}; do
-  codesign "${flags[@]/dev.ferrocast.launcher/dev.ferrocast.launcher.${h#ferrocast-}}" "$app/Contents/MacOS/$h"
+  hflags=(--force --sign "$identity" -i "dev.ferrocast.launcher.${h#ferrocast-}")
+  if [ "$identity" != "-" ]; then
+    hflags+=(--options runtime --timestamp)
+  else
+    hflags+=(--requirements "=designated => identifier \"dev.ferrocast.launcher.${h#ferrocast-}\"")
+  fi
+  if [ "$h" = "ferrocast-capture" ]; then
+    hflags+=(--entitlements resources/Ferrocast.entitlements)
+  fi
+  codesign "${hflags[@]}" "$app/Contents/MacOS/$h"
 done
 codesign "${flags[@]}" "$app"
 codesign --verify --deep --strict --verbose=1 "$app"

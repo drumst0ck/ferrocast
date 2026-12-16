@@ -48,7 +48,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      - run: bash scripts/tests/release_dry_run.sh && bash scripts/tests/bundle_arch.sh && bash scripts/tests/check_universal.sh
+      - run: bash scripts/tests/release_dry_run.sh && bash scripts/tests/bundle_arch.sh && bash scripts/tests/check_universal.sh && bash scripts/tests/bundle_calendar.sh && bash scripts/tests/bundle_plist.sh
 
       # Optional signing. Secrets: APPLE_CERT_P12 (base64 of the Developer ID Application .p12),
       # APPLE_CERT_PASSWORD, APPLE_SIGN_IDENTITY ("Developer ID Application: Name (TEAMID)").
