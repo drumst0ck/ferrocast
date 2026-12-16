@@ -122,6 +122,15 @@ impl Frecency {
     pub fn last_used(&self, id: &str) -> Option<i64> {
         self.items.get(id).and_then(|u| u.recent.last().copied())
     }
+
+    /// Recorded uses, most recently used first: `(id, last_used)`. Ties break by id so the order
+    /// is deterministic. Read-only: it changes no counts, timestamps, choices or scores.
+    pub fn recent_used(&self) -> Vec<(&str, i64)> {
+        let mut used: Vec<(&str, i64)> =
+            self.items.iter().filter_map(|(id, u)| u.recent.last().map(|&t| (id.as_str(), t))).collect();
+        used.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        used
+    }
 }
 
 /// Score an item for a query, or `None` if it does not match.
@@ -233,6 +242,22 @@ mod tests {
         // the most recent query is always kept
         let last = MAX_CHOICE_KEYS * 2 - 1;
         assert_eq!(f.choice_count(&format!("q{last}zz"), &format!("item{last}")), 1);
+    }
+
+    #[test]
+    fn recent_used_orders_latest_first_and_leaves_usage_untouched() {
+        let mut f = Frecency::default();
+        f.record("a", "", 100);
+        f.record("b", "", 300);
+        f.record("a", "", 200);
+        assert_eq!(f.recent_used(), vec![("b", 300), ("a", 200)]);
+        assert_eq!(f.last_used("a"), Some(200));
+        assert_eq!(f.items["a"].count, 2);
+        assert_eq!(f.items["a"].recent, vec![100, 200]);
+        f.record("z", "", 50);
+        f.record("y", "", 50);
+        let cursor = Frecency { choices: Default::default(), items: f.items.into_iter().filter(|(k, _)| k == "z" || k == "y").collect() };
+        assert_eq!(cursor.recent_used(), vec![("y", 50), ("z", 50)], "ties break deterministically by id");
     }
 
     #[test]

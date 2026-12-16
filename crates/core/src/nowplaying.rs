@@ -51,6 +51,20 @@ pub struct Snapshot {
     pub artwork: Option<Arc<Vec<u8>>>,
 }
 
+/// Read-only view of what the system last reported, for local media widgets.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Media {
+    pub bundle_id: String,
+    pub state: PlayState,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration: f64,
+    /// Position advanced to the `now` passed to [`Ctl::media`].
+    pub position: f64,
+    pub artwork: Option<Arc<Vec<u8>>>,
+}
+
 /// Position `elapsed` seconds after the snapshot was taken: advances only while playing and never
 /// passes a known duration.
 pub fn position_at(s: &Snapshot, elapsed: f64) -> f64 {
@@ -269,6 +283,23 @@ impl Ctl {
         Some((secs, Out { render: Some(next), unavailable: false }))
     }
 
+    /// Read-only media data at `now` ([`mono_secs`] clock) for local widgets. It changes nothing
+    /// in the state machine and still reads the last reported track while the pill is hidden;
+    /// `None` when nothing plays or the controller is off.
+    pub fn media(&self, now: f64) -> Option<Media> {
+        let s = self.snap.as_ref()?;
+        Some(Media {
+            bundle_id: s.bundle_id.clone(),
+            state: s.state,
+            title: s.title.clone(),
+            artist: s.artist.clone(),
+            album: s.album.clone(),
+            duration: s.duration,
+            position: position_at(s, now - self.sampled_at),
+            artwork: s.artwork.clone(),
+        })
+    }
+
     /// Bundle id of the app whose track is on screen (what a click on the title opens).
     pub fn source_bundle(&self) -> Option<String> {
         if !self.shown.visible {
@@ -366,3 +397,76 @@ impl Ctl {
 #[cfg(test)]
 #[path = "nowplaying_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+
+    fn snap(state: PlayState, title: &str) -> Snapshot {
+        Snapshot {
+            bundle_id: "com.example.player".into(),
+            state,
+            title: title.into(),
+            artist: "Artist".into(),
+            album: "Album".into(),
+            duration: 200.0,
+            position: 10.0,
+            artwork: None,
+        }
+    }
+
+    #[test]
+    fn media_returns_none_until_a_track_is_reported_and_after_nothing_plays() {
+        let mut c = Ctl::new();
+        assert_eq!(c.media(0.0), None);
+        c.set_enabled(true, 0.0);
+        assert_eq!(c.media(0.0), None);
+        c.on_media(10.0, Some(snap(PlayState::Playing, "Song")));
+        assert_eq!(c.media(12.0).unwrap().title, "Song");
+        c.on_media(13.0, None);
+        assert_eq!(c.media(13.0), None);
+    }
+
+    #[test]
+    fn media_is_read_only_advances_playing_position_and_clamps_or_holds_paused() {
+        let mut c = Ctl::new();
+        c.set_enabled(true, 0.0);
+        let track = snap(PlayState::Playing, "Song");
+        c.on_media(10.0, Some(track.clone()));
+        let deadline = c.hide_deadline();
+        let source = c.source_bundle();
+        let can = c.can_command();
+        assert_eq!(c.media(15.0).unwrap().position, 15.0);
+        assert_eq!(c.media(13.0).unwrap().position, 13.0);
+        assert_eq!(c.hide_deadline(), deadline);
+        assert_eq!(c.source_bundle(), source);
+        assert_eq!(c.can_command(), can);
+        assert_eq!(c.on_media(10.0, Some(track)).render, None, "calling media() does not move the controller");
+
+        c.on_media(20.0, Some(snap(PlayState::Paused, "Paused")));
+        assert_eq!(c.media(100.0).unwrap().position, 10.0);
+        let mut ending = snap(PlayState::Playing, "Ending");
+        ending.duration = 12.0;
+        ending.artwork = Some(Arc::new(vec![1, 2, 3]));
+        c.on_media(30.0, Some(ending));
+        let m = c.media(100.0).unwrap();
+        assert_eq!(m.position, 12.0);
+        assert_eq!(m.artwork.as_deref().map(|b| b.as_slice()), Some(&[1u8, 2, 3][..]));
+        c.set_enabled(false, 120.0);
+        assert_eq!(c.media(120.0), None);
+    }
+
+    #[test]
+    fn media_still_reads_the_last_track_while_the_pill_is_hidden() {
+        let mut c = Ctl::new();
+        c.set_enabled(true, 0.0);
+        c.on_media(1.0, Some(snap(PlayState::Playing, "Song")));
+        c.set_fullscreen(2.0, true);
+        assert_eq!(c.media(2.0).unwrap().title, "Song");
+        c.set_fullscreen(3.0, false);
+        c.on_media(4.0, Some(snap(PlayState::Paused, "Paused")));
+        let out = c.tick(4.0 + IDLE_HIDE_SECS + 1.0);
+        assert!(out.render.is_some_and(|m| !m.visible));
+        assert_eq!(c.media(50.0).unwrap().title, "Paused");
+    }
+}

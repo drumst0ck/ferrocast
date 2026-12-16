@@ -1737,6 +1737,36 @@ mod tests {
     }
 
     #[test]
+    fn launcher_widgets_round_trip_through_settings_sync_items_including_empty_and_custom_order() {
+        let mut local = Settings::default();
+        let empty = Settings { launcher_widgets: crate::widgets::Widgets::empty(), ..Settings::default() };
+        let items = settings_items(&empty);
+        assert!(
+            items.iter().any(|(k, v)| k == "launcher_widgets" && v == &json!([])),
+            "empty selection is a synced settings item"
+        );
+        assert!(settings_from_items(&items, &local).unwrap().launcher_widgets.is_empty());
+
+        let mut wanted = crate::widgets::Widgets::empty();
+        wanted.add(crate::widgets::Widget::Music);
+        wanted.add(crate::widgets::Widget::Activity);
+        local.launcher_widgets = wanted.clone();
+        let items = settings_items(&local);
+        let merged = settings_from_items(&items, &Settings::default()).unwrap();
+        assert_eq!(merged.launcher_widgets.as_slice(), &[crate::widgets::Widget::Music, crate::widgets::Widget::Activity]);
+
+        let mut bad = settings_items(&Settings::default());
+        bad.retain(|(k, _)| k != "launcher_widgets");
+        bad.push(("launcher_widgets".into(), json!("music")));
+        let merged = settings_from_items(&bad, &local).unwrap();
+        assert_eq!(
+            merged.launcher_widgets.as_slice(),
+            &[crate::widgets::Widget::Music, crate::widgets::Widget::Activity],
+            "a value this build cannot read keeps the local selection"
+        );
+    }
+
+    #[test]
     fn an_unknown_capture_value_from_another_mac_keeps_local_folders_and_the_other_capture_fields() {
         let mut local = Settings::default();
         local.capture.folder = "/mine/shots".into();

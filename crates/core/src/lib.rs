@@ -66,6 +66,7 @@ pub mod update;
 pub mod videoplan;
 pub mod waveform;
 pub mod wheel;
+pub mod widgets;
 pub mod xlsx;
 
 #[cfg(test)]

@@ -314,6 +314,8 @@ pub struct Settings {
     pub tiling_border_color: String,
     pub fallback_search_url: String,
     pub favorites: Vec<String>,
+    /// Launcher widget cards in display order: all three by default, an explicit empty list allowed.
+    pub launcher_widgets: crate::widgets::Widgets,
     #[serde(deserialize_with = "lenient_map")]
     pub commands: HashMap<String, CommandConfig>,
     pub show_menu_bar_icon: bool,
@@ -500,6 +502,7 @@ impl Default for Settings {
             tiling_border_color: "#59d499".into(),
             fallback_search_url: "https://www.google.com/search?q={argument name=\"query\"}".into(),
             favorites: vec![],
+            launcher_widgets: crate::widgets::Widgets::all(),
             commands: HashMap::new(),
             show_menu_bar_icon: true,
             now_playing: false,
@@ -655,6 +658,44 @@ mod tests {
         assert!(json.contains(r#""obsidian_vault":"/Users/me/Notes Vault""#), "{json}");
         let back: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(back.obsidian_vault, Some(PathBuf::from("/Users/me/Notes Vault")));
+    }
+
+    #[test]
+    fn launcher_widgets_default_all_three_allow_empty_and_load_from_old_files() {
+        let d = Settings::default();
+        assert_eq!(d.launcher_widgets, crate::widgets::Widgets::all());
+        let old: Settings = serde_json::from_str(r#"{"launcher_hotkey":"Alt+Space","compact_mode":true}"#).unwrap();
+        assert!(old.compact_mode);
+        assert_eq!(old.launcher_widgets, crate::widgets::Widgets::all(), "an old settings.json selects all three");
+
+        let empty: Settings = serde_json::from_str(r#"{"launcher_widgets":[]}"#).unwrap();
+        assert!(empty.launcher_widgets.is_empty());
+        let round: Settings = serde_json::from_str(&serde_json::to_string(&empty).unwrap()).unwrap();
+        assert!(round.launcher_widgets.is_empty(), "an explicit empty selection survives a round trip");
+
+        let json = serde_json::to_string(&d).unwrap();
+        assert!(json.contains(r#""launcher_widgets":["recent_command","activity","music"]"#), "{json}");
+        let custom: Settings = serde_json::from_str(r#"{"launcher_widgets":["music","recent_command"]}"#).unwrap();
+        assert_eq!(
+            custom.launcher_widgets.as_slice(),
+            &[crate::widgets::Widget::Music, crate::widgets::Widget::RecentCommand],
+            "custom order is kept"
+        );
+        let dup: Settings =
+            serde_json::from_str(r#"{"launcher_widgets":["music","music","future_card","activity"],"compact_mode":true}"#).unwrap();
+        assert_eq!(dup.launcher_widgets.as_slice(), &[crate::widgets::Widget::Music, crate::widgets::Widget::Activity]);
+        assert!(dup.compact_mode, "one odd card does not reset other fields");
+        let wrong: Settings = serde_json::from_str(r#"{"launcher_widgets":"music","compact_mode":true}"#).unwrap();
+        assert_eq!(wrong.launcher_widgets, crate::widgets::Widgets::all(), "a wrong type resets only this field");
+        assert!(wrong.compact_mode);
+    }
+
+    #[test]
+    fn widgets_field_keeps_existing_lenient_settings_reads() {
+        let s: Settings = serde_json::from_str(r#"{"theme":"Sepia","launcher_widgets":["music"],"compact_mode":true}"#).unwrap();
+        assert!(s.compact_mode);
+        assert_eq!(s.theme, Theme::System);
+        assert_eq!(s.launcher_widgets.as_slice(), &[crate::widgets::Widget::Music]);
     }
 
     #[test]

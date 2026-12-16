@@ -1,0 +1,16 @@
+# Launcher widgets
+Status: pending
+
+## Specs
+- S1 «raycast ha sacado la funcionalidad de añadir widgets en la barra de busqueda, quiero añadir lo mismo en nuestra app [Image #1] debe quedar como en la imagen, tambien ya de paso vamos a mejorar el diseño de la barra de busqueda para que quede mas estilizada con nuestro logo y esas cosas como hace raycast»
+- S2 «Widgets locales personalizables (recomendado)» «Mismo diseño de la captura, con comando reciente, actividad de los últimos 7 días y música. Podrás añadir, quitar y reordenar tarjetas.»
+
+## Tasks
+- T1 S2 Persisted selection/order and local data — gentle-ai-worker, commit pending
+- T2 S1-S2 Compact branded search and functional tiles — gentle-ai-worker, commit pending
+- T3 S2 Widget management UI, localization and docs — gentle-ai-worker, commit pending
+
+## Log
+- L1 Original S1 verbatim: «raycast ha sacado la funcionalidad de añadir widgets en la barra de busqueda, quiero añadir lo mismo en nuestra app [Image #1] debe quedar como en la imagen, tambien ya de paso vamos a mejorar el diseño de la barra de busqueda para que quede mas estilizada con nuestro logo y esas cosas como hace raycast»
+- L2 Decision S2 verbatim: «Widgets locales personalizables (recomendado)» «Mismo diseño de la captura, con comando reciente, actividad de los últimos 7 días y música. Podrás añadir, quitar y reordenar tarjetas.»
+- L3 Reference visual evidence: 750-ish wide translucent dark rounded rectangle thin border, ~60 high header left logo and search, right Quick AI and keycap, three equal softly lighter ~65 high rounded cards, 8px gaps, two lines, vertical dots, progress ring in middle, media pause and cover right.
