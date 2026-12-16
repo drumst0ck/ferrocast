@@ -26,6 +26,8 @@ done
 echo "$plist" | grep -q "<key>CFBundleLocalizations</key>" || fail "no CFBundleLocalizations key"
 echo "$plist" | grep -q "<key>CFBundleDevelopmentRegion</key><string>en</string>" || fail "development region is not en"
 echo "$plist" | grep -q "<string>9.9.9</string>" || fail "the version is not in the plist"
+grep -Eq '<key>NSCalendarsFullAccessUsageDescription</key><string>[^<]+</string>' <<<"$plist" || fail "no NSCalendarsFullAccessUsageDescription"
+grep -Eq '<key>NSCalendarsUsageDescription</key><string>[^<]+</string>' <<<"$plist" || fail "no legacy NSCalendarsUsageDescription"
 # no locale beyond the seven
 count=$(echo "$plist" | awk '/CFBundleLocalizations/{print}' | grep -o '<string>[^<]*</string>' | wc -l | tr -d ' ')
 [ "$count" = "7" ] || fail "expected 7 localizations, found $count"

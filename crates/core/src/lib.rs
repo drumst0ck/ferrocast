@@ -6,6 +6,7 @@ pub mod annotate;
 pub mod apple_translate;
 pub mod attachments;
 pub mod calc;
+pub mod calendar;
 pub mod capture;
 pub mod chatgpt;
 pub mod clipping;

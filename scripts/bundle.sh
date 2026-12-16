@@ -86,6 +86,7 @@ build_swift_helper() {
 }
 
 build_swift_helper ferrocast-capture crates/macos/swift/capture ScreenCaptureKit
+build_swift_helper ferrocast-calendar crates/macos/swift/calendar EventKit
 
 # MediaRemoteAdapter.framework (third_party/mediaremote-adapter, BSD-3) for the notch player: compiled
 # with clang for the archs of the Ferrocast binary (one -arch flag per entry in archs), no cmake. It is
@@ -141,6 +142,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleURLSchemes</key><array><string>ferrocast</string></array>
   </dict></array>
   <key>NSAppleEventsUsageDescription</key><string>Ferrocast uses Automation for system commands you explicitly run.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Ferrocast shows your calendar events in the My Schedule and Next Event widgets.</string>
+  <key>NSCalendarsUsageDescription</key><string>Ferrocast shows your calendar events in the My Schedule and Next Event widgets.</string>
   <key>NSMicrophoneUsageDescription</key><string>Ferrocast listens to your microphone only while you dictate into a note or when you turn it on in a recording.</string>
   <key>NSCameraUsageDescription</key><string>Ferrocast records your camera only when you turn it on in a recording.</string>
   <key>NSScreenCaptureUsageDescription</key><string>Ferrocast captures your screen only when you run a capture or recording command.</string>
