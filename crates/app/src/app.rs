@@ -2166,6 +2166,78 @@ impl App {
         self.base = v;
     }
 
+    /// The compact branded home: Root with an empty query, no panel and the compact-mode setting on.
+    /// Typing, the actions panel and every nested view leave it and keep the normal expanded window.
+    pub(crate) fn compact_home(&self) -> bool {
+        self.settings.compact_mode && matches!(self.view(), View::Root) && self.query.is_empty() && self.panel.is_none()
+    }
+
+    /// Height of the launcher window for the current state: the compact shell (header + selected
+    /// widget row) or the normal expanded height. Used by the window logic every frame.
+    pub(crate) fn window_height(&self) -> f32 {
+        if self.compact_home() {
+            launcher_widgets::shell_height(self.settings.launcher_widgets.len())
+        } else {
+            ui::HEIGHT
+        }
+    }
+
+    fn home_state(&self) -> launcher_widgets::HomeState {
+        let recent = ferrocast_core::widgets::recent_command(&self.frecency, |id| {
+            self.base.iter().find(|i| i.id == id).map(|i| i.title.clone())
+        });
+        let now = now_secs();
+        let activity = ferrocast_core::widgets::activity(&self.frecency, now);
+        let media = if self.settings.now_playing {
+            ferrocast_core::widgets::media(&self.now_playing, ferrocast_core::nowplaying::mono_secs())
+        } else {
+            None
+        };
+        launcher_widgets::HomeState {
+            widgets: self.settings.launcher_widgets.as_slice().to_vec(),
+            recent_id: recent.as_ref().map(|r| r.id.clone()),
+            recent_title: recent.map(|r| r.title),
+            activity,
+            media_enabled: self.settings.now_playing,
+            media,
+            dark: self.dark,
+        }
+    }
+
+    fn apply_home_action(&mut self, action: launcher_widgets::HomeAction) {
+        use launcher_widgets::HomeAction;
+        match action {
+            HomeAction::RunRecent(id) => {
+                if let Some(item) = self.base.iter().find(|i| i.id == id).cloned() {
+                    self.do_action(item, Act::Run);
+                }
+            }
+            HomeAction::PlayPause => {
+                // The widget acts on the same media snapshot the card draws; no notch state changes.
+                if ferrocast_core::widgets::media(&self.now_playing, ferrocast_core::nowplaying::mono_secs()).is_some() {
+                    (self.fx.np_command)(ferrocast_core::nowplaying::Command::PlayPause);
+                }
+            }
+            HomeAction::OpenMediaSettings | HomeAction::OpenWidgetsSettings => {
+                // Both the Now Playing switch (media) and the widget management section (T3) live on General.
+                self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 0usize));
+                self.push(View::Settings);
+            }
+            HomeAction::MoveWidget(widget, delta) => {
+                let mut s = self.settings.clone();
+                if s.launcher_widgets.move_by(widget, delta) {
+                    self.commit_settings(s);
+                }
+            }
+            HomeAction::RemoveWidget(widget) => {
+                let mut s = self.settings.clone();
+                if s.launcher_widgets.remove(widget) {
+                    self.commit_settings(s);
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------- full screen
 
     /// The editor's Full screen button and ⌃⌘F. Not `ViewportCommand::Fullscreen`: the window is a borderless,
@@ -8748,6 +8820,8 @@ pub(crate) struct PendingSaves {
 
 #[path = "draw.rs"]
 mod draw;
+#[path = "launcher_widgets.rs"]
+pub(crate) mod launcher_widgets;
 #[path = "ext_glue.rs"]
 mod ext_glue;
 #[path = "intro.rs"]

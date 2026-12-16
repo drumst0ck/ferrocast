@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 pub const WIDTH: f32 = 750.0;
 pub const HEIGHT: f32 = 475.0;
-pub const COMPACT_HEIGHT: f32 = 58.0;
+pub const COMPACT_HEIGHT: f32 = 62.0;
 pub const SEARCH_H: f32 = 58.0;
 pub const FOOTER_H: f32 = 38.0;
 pub const ROW_H: f32 = 42.0;

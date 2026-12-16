@@ -4,6 +4,8 @@ use super::*;
 mod ext_host_tests;
 #[path = "flows_tests.rs"]
 mod flows_tests;
+#[path = "launcher_widgets_tests.rs"]
+mod launcher_widgets_tests;
 #[path = "np_tick_tests.rs"]
 mod np_tick_tests;
 #[path = "record_recovery_tests.rs"]

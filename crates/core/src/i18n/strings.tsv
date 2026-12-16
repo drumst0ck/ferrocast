@@ -50,6 +50,7 @@ Actions wheel key	Tecla de la rueda de acciones	Taste für das Aktionsrad	Touche
 Actions…	Acciones…	Aktionen …	Actions…	Ações…	アクション…	操作…
 Activate windows on hover	Activar ventanas al pasar el ratón	Fenster bei Mauszeiger-Hover aktivieren	Activer les fenêtres au survol	Ativar janelas ao passar o mouse	ホバーでウインドウをアクティブにする	悬停时激活窗口
 Activities	Actividades	Aktivitäten	Activités	Atividades	アクティビティ	活动
+Activity	Actividad	Aktivität	Activité	Atividade	アクティビティ	活动
 Actual Size	Tamaño real	Originalgröße	Taille réelle	Tamanho real	実際のサイズ	实际大小
 Add	Añadir	Hinzufügen	Ajouter	Adicionar	追加	添加
 Add Background	Añadir fondo	Hintergrund hinzufügen	Ajouter un arrière-plan	Adicionar fundo	背景を追加	添加背景
@@ -477,6 +478,7 @@ Emoji	Emojis	Emoji	Émojis	Emojis	絵文字	表情
 Emoji & Symbols	Emojis y símbolos	Emoji & Sonderzeichen	Émojis et symboles	Emojis e símbolos	絵文字と記号	表情与符号
 Empty Trash	Vaciar la papelera	Papierkorb entleeren	Vider la corbeille	Esvaziar a Lixeira	ゴミ箱を空にする	清倒废纸篓
 Enable	Activar	Aktivieren	Activer	Ativar	有効にする	启用
+Enable in Settings	Actívalo en Ajustes	In Einstellungen aktivieren	Activer dans Réglages	Ative em Ajustes	設定で有効にする	在设置中开启
 End	Fin	Ende	Fin	Fim	終了	结束
 End s	Fin (s)	Ende (s)	Fin (s)	Fim (s)	終了(秒)	结束(秒)
 Engine	Motor	Engine	Moteur	Mecanismo	エンジン	引擎
@@ -705,6 +707,7 @@ Make a Collage	Crear un collage	Collage erstellen	Créer un collage	Criar uma co
 Make video	Crear vídeo	Video erstellen	Créer la vidéo	Criar vídeo	ビデオを作成	生成视频
 Making the video…	Creando el vídeo…	Video wird erstellt …	Création de la vidéo…	Criando o vídeo…	ビデオを作成中…	正在生成视频…
 Manage	Gestionar	Verwalten	Gérer	Gerenciar	管理	管理
+Manage widgets…	Gestionar widgets…	Widgets verwalten…	Gérer les widgets…	Gerenciar widgets…	ウィジェットを管理…	管理小组件…
 Manual	Manual	Manuell	Manuel	Manual	手動	手动
 Margin and gap between tiled windows.	Margen y separación entre ventanas en mosaico.	Rand und Abstand zwischen gekachelten Fenstern.	Marge et espacement entre les fenêtres en mosaïque.	Margem e espaço entre janelas em mosaico.	タイル表示されたウインドウ間の余白と間隔。	平铺窗口之间的边距和间隙。
 Markdown as you type, and the / menu.	Markdown mientras escribes y el menú /.	Markdown beim Tippen und das /-Menü.	Du Markdown en tapant, et le menu /.	Markdown ao digitar e o menu /.	入力しながらMarkdown、そして/メニュー。	边输入边渲染 Markdown,以及 / 菜单。
@@ -744,6 +747,8 @@ Move Window Right	Mover ventana a la derecha	Fenster nach rechts bewegen	Déplac
 Move Window Up	Mover ventana hacia arriba	Fenster nach oben bewegen	Déplacer la fenêtre vers le haut	Mover janela para cima	ウインドウを上へ移動	窗口上移
 Move Window to Next Display (Tiling)	Mover ventana a la pantalla siguiente (mosaico)	Fenster auf nächsten Bildschirm bewegen (Kacheln)	Déplacer la fenêtre vers l’écran suivant (mosaïque)	Mover janela para a próxima tela (mosaico)	ウインドウを次のディスプレイへ移動(タイル表示)	将窗口移到下一个显示器(平铺)
 Move failed: {e}	Falló el movimiento: {e}	Bewegen fehlgeschlagen: {e}	Échec du déplacement : {e}	Falha ao mover: {e}	移動に失敗しました:{e}	移动失败:{e}
+Move left	Mover a la izquierda	Nach links verschieben	Déplacer à gauche	Mover para a esquerda	左へ移動	向左移动
+Move right	Mover a la derecha	Nach rechts verschieben	Déplacer à droite	Mover para a direita	右へ移動	向右移动
 Move the playhead inside a segment, away from its ends, to split it.	Mueve el cabezal dentro de un segmento, lejos de sus extremos, para dividirlo.	Bewege die Abspielposition in ein Segment, weg von dessen Enden, um es zu teilen.	Placez la tête de lecture à l’intérieur d’un segment, loin de ses extrémités, pour le diviser.	Mova a posição de reprodução para dentro de um segmento, longe das extremidades, para dividi-lo.	セグメントを分割するには、再生ヘッドを端から離れたセグメント内に移動してください。	要拆分片段,请将播放头移到片段内部、远离两端的位置。
 Move the selection	Mover la selección	Auswahl bewegen	Déplacer la sélection	Mover a seleção	選択を移動	移动选择
 Move this file to the Trash?	¿Mover este archivo a la papelera?	Diese Datei in den Papierkorb legen?	Placer ce fichier dans la corbeille ?	Mover este arquivo para a Lixeira?	このファイルをゴミ箱に入れますか?	要将此文件移到废纸篓吗?
@@ -755,6 +760,7 @@ Moved to Recently Deleted	Movida a Eliminadas recientemente	In „Zuletzt gelös
 Moved to Trash	Movido a la papelera	In den Papierkorb gelegt	Placé dans la corbeille	Movido para a Lixeira	ゴミ箱に入れました	已移到废纸篓
 Moved {n} item	Se movió {n} elemento	{n} Objekt bewegt	{n} élément déplacé	{n} item movido	{n}個の項目を移動しました	已移动 {n} 个项目
 Moved {n} items	Se movieron {n} elementos	{n} Objekte bewegt	{n} éléments déplacés	{n} itens movidos	{n}個の項目を移動しました	已移动 {n} 个项目
+Music	Música	Musik	Musique	Música	音楽	音乐
 Name	Nombre	Name	Nom	Nome	名前	名称
 Name and link are required	Hacen falta el nombre y el enlace	Name und Link sind erforderlich	Le nom et le lien sont obligatoires	Nome e link são obrigatórios	名前とリンクは必須です	名称和链接为必填项
 Name and text are required	Hacen falta el nombre y el texto	Name und Text sind erforderlich	Le nom et le texte sont obligatoires	Nome e texto são obrigatórios	名前とテキストは必須です	名称和文本为必填项
@@ -797,6 +803,7 @@ No key set	Sin tecla asignada	Keine Taste festgelegt	Aucune touche définie	Nenh
 No long pauses to tighten.	No hay pausas largas que acortar.	Keine langen Pausen zum Straffen.	Aucune longue pause à réduire.	Nenhuma pausa longa para encurtar.	短縮する長い間はありません。	没有需要缩短的长停顿。
 No loupes. Add one at the playhead to magnify part of the screen.	Sin lupas. Añade una en el cabezal para ampliar parte de la pantalla.	Keine Lupen. Füge eine an der Abspielposition hinzu, um einen Teil des Bildschirms zu vergrößern.	Aucune loupe. Ajoutez-en une à la tête de lecture pour agrandir une partie de l’écran.	Sem lupas. Adicione uma na posição de reprodução para ampliar parte da tela.	拡大鏡はありません。再生ヘッドに追加すると、画面の一部を拡大できます。	没有放大镜。在播放头处添加一个,即可放大屏幕的一部分。
 No notes found	No se encontraron notas	Keine Notizen gefunden	Aucune note trouvée	Nenhuma nota encontrada	ノートが見つかりません	未找到笔记
+No recent command	Sin comandos recientes	Kein letzter Befehl	Aucune commande récente	Nenhum comando recente	最近のコマンドなし	没有最近的命令
 No recordings yet	Aún no hay grabaciones	Noch keine Aufnahmen	Aucun enregistrement pour l’instant	Ainda não há gravações	録画はまだありません	还没有录制内容
 No release notes.	Sin notas de la versión.	Keine Versionshinweise.	Aucune note de version.	Sem notas da versão.	リリースノートはありません。	没有发行说明。
 No results	Sin resultados	Keine Ergebnisse	Aucun résultat	Sem resultados	結果なし	无结果
@@ -844,6 +851,7 @@ Nothing changed: reorder, rotate, duplicate or remove a page first	Nada ha cambi
 Nothing drawn yet	Aún no hay nada dibujado	Noch nichts gezeichnet	Rien n’est encore dessiné	Nada desenhado ainda	まだ何も描かれていません	尚未绘制任何内容
 Nothing found. Share the page with your integration: ••• → Connections.	No se encontró nada. Comparte la página con tu integración: ••• → Conexiones.	Nichts gefunden. Teile die Seite mit deiner Integration: ••• → Verbindungen.	Rien trouvé. Partagez la page avec votre intégration : ••• → Connexions.	Nada encontrado. Compartilhe a página com a sua integração: ••• → Conexões.	見つかりませんでした。ページをインテグレーションと共有してください:••• → コネクション。	未找到任何内容。请把页面共享给你的集成:••• → 连接。
 Nothing is selected in Finder	No hay nada seleccionado en el Finder	Im Finder ist nichts ausgewählt	Rien n’est sélectionné dans le Finder	Nada está selecionado no Finder	Finderで何も選択されていません	访达中未选择任何内容
+Nothing playing	No se reproduce nada	Nichts wird abgespielt	Aucune lecture en cours	Nada tocando	再生中の曲はありません	没有正在播放的内容
 Nothing to change: pick a speed other than 1×	Nada que cambiar: elige una velocidad distinta de 1×	Nichts zu ändern: Wähle eine andere Geschwindigkeit als 1×	Rien à modifier : choisissez une vitesse autre que 1×	Nada para alterar: escolha uma velocidade diferente de 1×	変更なし:1×以外の速度を選んでください	无需更改:请选择 1× 以外的速度
 Nothing to crop: drag the rectangle first	Nada que recortar: arrastra primero el rectángulo	Nichts zuzuschneiden: Ziehe zuerst das Rechteck auf	Rien à recadrer : tracez d’abord le rectangle	Nada para recortar: arraste primeiro o retângulo	切り抜く範囲がありません。先に四角形をドラッグしてください	没有可裁剪的内容:请先拖出矩形
 Nothing to redact: drag a rectangle on the picture first	Nada que ocultar: arrastra primero un rectángulo sobre la imagen	Nichts zu schwärzen: Ziehe zuerst ein Rechteck auf das Bild	Rien à masquer : tracez d’abord un rectangle sur l’image	Nada para ocultar: arraste primeiro um retângulo sobre a imagem	墨消しする範囲がありません。先に画像上で四角形をドラッグしてください	没有可涂黑的内容:请先在图片上拖出矩形
@@ -854,6 +862,7 @@ Nothing was deleted	No se eliminó nada	Es wurde nichts gelöscht	Rien n’a ét
 Notion token	Token de Notion	Notion-Token	Jeton Notion	Token do Notion	Notionトークン	Notion 令牌
 Notion token removed	Token de Notion eliminado	Notion-Token entfernt	Jeton Notion supprimé	Token do Notion removido	Notionトークンを削除しました	Notion 令牌已移除
 Notion token saved to Keychain	Token de Notion guardado en el Llavero	Notion-Token im Schlüsselbund gesichert	Jeton Notion enregistré dans le Trousseau	Token do Notion salvo no Chaveiro	Notionトークンをキーチェーンに保存しました	Notion 令牌已存入钥匙串
+Now playing	Reproduciendo ahora	Aktuelle Wiedergabe	Lecture en cours	Reproduzindo agora	再生中	正在播放
 Objects	Objetos	Objekte	Objets	Objetos	物	物品
 Obsidian app	App de Obsidian	Obsidian-App	App Obsidian	App do Obsidian	Obsidianアプリ	Obsidian App
 Obsidian is installed	Obsidian está instalado	Obsidian ist installiert	Obsidian est installé	O Obsidian está instalado	Obsidianはインストールされています	已安装 Obsidian
@@ -974,6 +983,7 @@ Professional	Profesional	Professionell	Professionnel	Profissional	プロフェ�
 Provider	Proveedor	Anbieter	Fournisseur	Provedor	プロバイダ	提供商
 Provider default	Predeterminado del proveedor	Anbieter-Standard	Par défaut du fournisseur	Padrão do provedor	プロバイダのデフォルト	提供商默认
 Provider default uses the model set for it in the AI tab. Or pick one, or Custom… to type a name.	«Predeterminado del proveedor» usa el modelo fijado en la pestaña IA. O elige uno, o «Personalizado…» para escribir un nombre.	„Anbieter-Standard“ nutzt das im Tab „KI“ dafür eingestellte Modell. Oder wähle eines, oder „Eigenes …“, um einen Namen einzugeben.	« Par défaut du fournisseur » utilise le modèle défini dans l’onglet IA. Ou choisissez-en un, ou « Personnalisé… » pour saisir un nom.	“Padrão do provedor” usa o modelo definido na aba IA. Ou escolha um, ou “Personalizado…” para digitar um nome.	「プロバイダのデフォルト」は「AI」タブで設定したモデルを使用します。または、モデルを選ぶか、「カスタム…」で名前を入力します。	“提供商默认”使用在“AI”标签页中为其设置的模型。也可选取一个,或选“自定…”输入名称。
+Quick AI	IA rápida	KI schnell	IA rapide	IA rápida	クイック AI	快速 AI
 Quick Look	Vista rápida	Übersicht	Coup d’œil	Visualização Rápida	クイックルック	快速查看
 Quick Look the selected file	Vista rápida del archivo seleccionado	Ausgewählte Datei in der Übersicht zeigen	Coup d’œil sur le fichier sélectionné	Visualização Rápida do arquivo selecionado	選択したファイルをクイックルック	快速查看所选文件
 Quick actions above windows	Acciones rápidas sobre las ventanas	Schnellaktionen über Fenstern	Actions rapides au-dessus des fenêtres	Ações rápidas acima das janelas	ウインドウ上のクイックアクション	窗口上方的快速操作
@@ -1000,6 +1010,7 @@ Reading the video…	Leyendo el vídeo…	Video wird gelesen …	Lecture de la v
 Ready	Lista	Bereit	Prêt	Pronto	準備完了	已就绪
 Reasonable Size	Tamaño razonable	Angemessene Größe	Taille raisonnable	Tamanho razoável	適度なサイズ	合理尺寸
 Recent	Recientes	Zuletzt	Récents	Recentes	最近使った項目	最近
+Recent command	Comando reciente	Letzter Befehl	Commande récente	Comando recente	最近のコマンド	最近的命令
 Recently Deleted	Eliminadas recientemente	Zuletzt gelöscht	Supprimées récemment	Apagados Recentemente	最近削除した項目	最近删除
 Recently deleted…	Eliminadas recientemente…	Zuletzt gelöscht …	Supprimées récemment…	Apagados recentemente…	最近削除した項目…	最近删除…
 Recently edited	Editados recientemente	Zuletzt bearbeitet	Modifiés récemment	Editados recentemente	最近編集した項目	最近编辑
@@ -1040,6 +1051,7 @@ Remove all metadata	Eliminar todos los metadatos	Alle Metadaten entfernen	Suppri
 Remove fillers	Quitar muletillas	Füllwörter entfernen	Supprimer les mots de remplissage	Remover palavras de preenchimento	フィラー語を削除	移除口头禅
 Remove from Favorites	Quitar de favoritos	Aus Favoriten entfernen	Retirer des favoris	Remover dos favoritos	お気に入りから削除	从个人收藏移除
 Remove from Shelf	Quitar del estante	Aus der Ablage entfernen	Retirer de l’étagère	Remover da prateleira	シェルフから削除	从搁架移除
+Remove from launcher	Quitar del lanzador	Aus Launcher entfernen	Retirer du lanceur	Remover do iniciador	ランチャーから削除	从启动器移除
 Remove last	Quitar el último	Letzten entfernen	Retirer le dernier	Remover o último	最後を削除	移除最后一个
 Removing metadata…	Eliminando metadatos…	Metadaten werden entfernt …	Suppression des métadonnées…	Removendo metadados…	メタデータを削除中…	正在移除元数据…
 Rendering preview…	Generando vista previa…	Vorschau wird berechnet …	Création de l’aperçu…	Renderizando pré-visualização…	プレビューを生成中…	正在渲染预览…
@@ -1515,6 +1527,7 @@ Where screenshots are saved. Empty uses the default.	Dónde se guardan las captu
 Which camera to record. Default uses the one macOS picks.	Qué cámara grabar. «Predeterminada» usa la que elige macOS.	Welche Kamera aufgenommen wird. „Standard“ verwendet die von macOS gewählte.	Quelle caméra enregistrer. « Par défaut » utilise celle choisie par macOS.	Qual câmera gravar. “Padrão” usa a que o macOS escolher.	録画するカメラ。「デフォルト」はmacOSが選ぶカメラを使用します。	要录制的摄像头。“默认”表示使用 macOS 选择的那个。
 Which microphone to record. Default uses the one macOS picks.	Qué micrófono grabar. «Predeterminado» usa el que elige macOS.	Welches Mikrofon aufgenommen wird. „Standard“ verwendet das von macOS gewählte.	Quel microphone enregistrer. « Par défaut » utilise celui choisi par macOS.	Qual microfone gravar. “Padrão” usa o que o macOS escolher.	録音するマイク。「デフォルト」はmacOSが選ぶマイクを使用します。	要录制的麦克风。“默认”表示使用 macOS 选择的那个。
 While dragging files, tap a key to open a wheel of conversions or actions.	Mientras arrastras archivos, pulsa una tecla para abrir una rueda de conversiones o acciones.	Tippe beim Ziehen von Dateien eine Taste, um ein Rad mit Konvertierungen oder Aktionen zu öffnen.	Pendant le glisser de fichiers, appuyez sur une touche pour ouvrir une roue de conversions ou d’actions.	Ao arrastar arquivos, toque em uma tecla para abrir uma roda de conversões ou ações.	ファイルのドラッグ中にキーを押すと、変換やアクションのホイールが開きます。	拖移文件时按下某个键,可打开包含转换或操作的轮盘。
+Widget options	Opciones del widget	Widget-Optionen	Options du widget	Opções do widget	ウィジェットのオプション	小组件选项
 Width	Ancho	Breite	Largeur	Largura	幅	宽度
 Will launch at login	Se abrirá al iniciar sesión	Wird beim Anmelden gestartet	S’ouvrira à l’ouverture de session	Será aberto ao iniciar sessão	ログイン時に開きます	将在登录时打开
 Window	Ventana	Fenster	Fenêtre	Janela	ウインドウ	窗口
@@ -1662,6 +1675,7 @@ window	ventana	Fenster	fenêtre	janela	ウインドウ	窗口
 {n} loupe	{n} lupa	{n} Lupe	{n} loupe	{n} lupa	拡大鏡{n}個	{n} 个放大镜
 {n} loupes	{n} lupas	{n} Lupen	{n} loupes	{n} lupas	拡大鏡{n}個	{n} 个放大镜
 {n} min ago	hace {n} min	vor {n} Min.	il y a {n} min	há {n} min	{n}分前	{n} 分钟前
+{n} of 7 days	{n} de 7 días	{n} von 7 Tagen	{n} jours sur 7	{n} de 7 dias	7日間のうち{n}日	7 天中的 {n} 天
 {n} pictures · the preview is a reduced copy	{n} imágenes · la vista previa es una copia reducida	{n} Bilder · die Vorschau ist eine verkleinerte Kopie	{n} images · l’aperçu est une copie réduite	{n} imagens · a pré-visualização é uma cópia reduzida	{n}枚の画像 · プレビューは縮小コピーです	{n} 张图片 · 预览是缩小的副本
 {n} script command loaded	{n} comando de script cargado	{n} Skriptbefehl geladen	{n} commande de script chargée	{n} comando de script carregado	{n}個のスクリプトコマンドを読み込みました	已载入 {n} 个脚本命令
 {n} script commands loaded	{n} comandos de script cargados	{n} Skriptbefehle geladen	{n} commandes de script chargées	{n} comandos de script carregados	{n}個のスクリプトコマンドを読み込みました	已载入 {n} 个脚本命令

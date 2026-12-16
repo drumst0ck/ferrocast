@@ -186,9 +186,8 @@ impl eframe::App for App {
             } else if self.had_focus && !self.onboarding && self.shown_at.elapsed() > Duration::from_millis(400) {
                 self.hide();
             }
-            // compact mode
-            let compact = self.settings.compact_mode && matches!(self.view(), View::Root) && self.query.is_empty() && self.panel.is_none();
-            let want = if compact { ui::COMPACT_HEIGHT } else { ui::HEIGHT };
+            // compact home: header plus the selected widget row, or the normal expanded height
+            let want = self.window_height();
             if (want - self.cur_height).abs() > 0.5 {
                 self.cur_height = want;
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(ui::WIDTH, want)));
@@ -732,6 +731,41 @@ fn dev_screenshot(ctx: &Context, app: &mut App) {
                     app.push(View::PdfOrganize { file, n, plan });
                 }
             }
+            // isolated fixture for the compact branded home and the three widget tiles
+            Ok("widgets") => {
+                app.settings.compact_mode = true;
+                app.settings.launcher_widgets = ferrocast_core::widgets::Widgets::all();
+                let now = services::now_secs();
+                let day = 86_400i64;
+                let mut f = Frecency::default();
+                f.record("builtin:timers", "", now);
+                for ago in [1, 2, 4, 6] {
+                    f.record("builtin:settings", "", now - ago * day);
+                }
+                app.frecency = f;
+                app.rebuild();
+                app.settings.now_playing = true;
+                let mt = ferrocast_core::nowplaying::mono_secs();
+                app.now_playing.set_enabled(true, mt);
+                let mut art = Vec::new();
+                let img = image::RgbaImage::from_fn(64, 64, |x, y| {
+                    let (fx, fy) = (x as f32 / 63.0, y as f32 / 63.0);
+                    image::Rgba([(238.0 * (1.0 - fx) + 240.0 * fx) as u8, (60.0 + 90.0 * fy) as u8, (96.0 + 120.0 * fx) as u8, 255])
+                });
+                let _ = image::DynamicImage::ImageRgba8(img)
+                    .write_to(&mut std::io::Cursor::new(&mut art), image::ImageFormat::Png);
+                let snap = ferrocast_core::nowplaying::Snapshot {
+                    bundle_id: "com.example.player".into(),
+                    state: ferrocast_core::nowplaying::PlayState::Playing,
+                    title: "Midnight City".into(),
+                    artist: "M83".into(),
+                    album: "Hurry Up, We're Dreaming".into(),
+                    duration: 244.0,
+                    position: 87.0,
+                    artwork: (!art.is_empty()).then(|| Arc::new(art)),
+                };
+                app.now_playing.on_media(mt, Some(snap));
+            }
             Ok("welcome") => {
                 app.push(View::Welcome);
                 // dev aid: FERROCAST_TOUR_SLIDE=<0..8> renders that slide
@@ -1067,6 +1101,10 @@ impl App {
         }
         if self.panel.is_some() {
             return self.panel_keys(k);
+        }
+        if self.compact_home() && k.cmd_enter {
+            self.run_builtin(Builtin::AskAi);
+            return true;
         }
         let shape = self.view().shape();
         if shape == Shape::List {
@@ -1552,7 +1590,7 @@ impl App {
         false
     }
 
-    fn do_action(&mut self, item: Item, act: Act) {
+    pub(crate) fn do_action(&mut self, item: Item, act: Act) {
         self.invalidate_sections();
         self.act_item = Some(item.clone());
         match act {
@@ -1804,6 +1842,7 @@ impl App {
     fn draw_main(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.icons.new_frame();
+        launcher_widgets::clear_records(&ctx);
         let custom = self.active_theme().map(|t| (crate::ui::palette_custom(t), t.base == ferrocast_core::themes::ThemeBase::Dark));
         self.dark = custom.as_ref().map_or_else(|| ctx.theme() == egui::Theme::Dark, |c| c.1);
         let pal = custom.map_or_else(|| palette(self.dark), |c| c.0);
@@ -1907,9 +1946,22 @@ impl App {
         // Fade the launcher in when it appears (opacity only; one multiply per shape).
         let appear = ctx.animate_bool_with_time(Id::new("appear"), self.visible && self.shown_at.elapsed() > Duration::ZERO, 0.14);
         ui.set_opacity(appear);
-        let full = ui.max_rect();
-        // a window maximised to the screen has square corners
-        let radius = if self.win.is_maximised() { 0.0 } else { ui::RADIUS };
+        // the compact home is sized by its selected widgets even before the native window catches up
+        let home_shell = self.compact_home();
+        let max_rect = ui.max_rect();
+        let full = if home_shell {
+            Rect::from_min_size(max_rect.min, Vec2::new(max_rect.width(), self.window_height()))
+        } else {
+            max_rect
+        };
+        // a window maximised to the screen has square corners; the compact home uses the larger shell radius
+        let radius = if self.win.is_maximised() {
+            0.0
+        } else if home_shell {
+            launcher_widgets::SHELL_RADIUS
+        } else {
+            ui::RADIUS
+        };
         ui.painter().rect_filled(full, radius, pal.bg);
         ui.painter().rect_stroke(full, radius, Stroke::new(1.0, pal.border), StrokeKind::Inside);
 
@@ -1957,14 +2009,15 @@ impl App {
             return;
         }
 
-        let compact = self.settings.compact_mode && matches!(self.view(), View::Root) && self.query.is_empty() && self.panel.is_none();
+        let compact = self.compact_home();
         // the tour is a full-bleed deck: it has no search bar
         let tour_view = matches!(self.view(), View::Welcome);
         // the editor's title bar is slimmer than the launcher's search bar: its height goes to the preview
         // the editor draws its own top bar (back, project name, Export…, Full screen) inside its area
         let editor_view = matches!(self.view(), View::Editor { .. });
         let own_bar = tour_view || editor_view;
-        let search_rect = Rect::from_min_size(full.min, Vec2::new(full.width(), if own_bar { 0.0 } else { ui::SEARCH_H }));
+        let bar_h = if compact { launcher_widgets::HEADER_H } else { ui::SEARCH_H };
+        let search_rect = Rect::from_min_size(full.min, Vec2::new(full.width(), if own_bar { 0.0 } else { bar_h }));
         let footer_rect = Rect::from_min_max(Pos2::new(full.min.x, full.max.y - ui::FOOTER_H), full.max);
         let content = Rect::from_min_max(Pos2::new(full.min.x, search_rect.max.y), Pos2::new(full.max.x, footer_rect.min.y));
 
@@ -1988,7 +2041,83 @@ impl App {
             p.rect_stroke(search_rect.shrink(2.0), 8.0, Stroke::new(1.5, pal.accent.gamma_multiply(0.55)), StrokeKind::Inside);
         }
         let bar_right_pad = badge_geo.as_ref().map_or(0.0, |(_, r)| search_rect.max.x - r.min.x);
-        if !own_bar {
+        let mut quick_ai = false;
+        if !own_bar && compact {
+            let header_center_y = search_rect.center().y;
+            let quick_label = tr("Quick AI").into_owned();
+            let key_label = "⌘↵";
+            let quick_w = {
+                let label_w = ui.painter().layout_no_wrap(quick_label.clone(), FontId::proportional(12.5), pal.text).size().x;
+                let key_w = (ui.painter().layout_no_wrap(key_label.to_string(), FontId::proportional(11.0), pal.text).size().x + 10.0).max(22.0);
+                10.0 + label_w + 7.0 + key_w + 8.0
+            };
+            let right = badge_geo.as_ref().map_or(search_rect.max.x - 16.0, |(_, r)| r.min.x - 8.0);
+            let quick_rect =
+                Rect::from_min_max(Pos2::new(right - quick_w, header_center_y - 13.0), Pos2::new(right, header_center_y + 13.0));
+            let bar = Rect::from_min_max(
+                Pos2::new(search_rect.min.x + 18.0, search_rect.min.y),
+                Pos2::new((quick_rect.min.x - 10.0).max(search_rect.min.x + 160.0), search_rect.max.y),
+            );
+            let logo_tex = self
+                .app_icon
+                .get_or_insert_with(|| {
+                    let img = services::decode_png(include_bytes!("../../../resources/icon-1024.png"))
+                        .unwrap_or_else(|| egui::ColorImage::filled([1, 1], Color32::TRANSPARENT));
+                    ctx.load_texture("app-icon", img, TextureOptions::LINEAR)
+                })
+                .clone();
+            let mut logo_rect = Rect::NOTHING;
+            ui.scope_builder(UiBuilder::new().max_rect(bar), |ui| {
+                // egui paints TextEdit hints with weak_text_color: make the compact hint readable
+                ui.visuals_mut().weak_text_color = Some(pal.sub_strong);
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let (lr, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+                    logo_rect = lr;
+                    ui.painter().image(logo_tex.id(), lr, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                    ui.add_space(12.0);
+                    let te = TextEdit::singleline(&mut self.query)
+                        .hint_text(RichText::new(tr(placeholder)).color(pal.sub_strong))
+                        .font(FontId::proportional(18.0))
+                        .frame(EFrame::NONE)
+                        .margin(egui::Margin::ZERO)
+                        .text_color(pal.text)
+                        .desired_width(f32::INFINITY)
+                        .id(Id::new("search"));
+                    let r = ui.add(te);
+                    if self.panel.is_none() {
+                        r.request_focus();
+                    }
+                });
+            });
+            let resp = ui
+                .interact(quick_rect, Id::new("widget-quick-ai"), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            {
+                let p = ui.painter();
+                let fill = if resp.hovered() || resp.is_pointer_button_down_on() { pal.sel } else { pal.field };
+                p.rect_filled(quick_rect, 10.0, fill);
+                p.text(
+                    Pos2::new(quick_rect.min.x + 10.0, quick_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    quick_label.as_str(),
+                    FontId::proportional(12.5),
+                    pal.text,
+                );
+                let key_w = (p.layout_no_wrap(key_label.to_string(), FontId::proportional(11.0), pal.text).size().x + 10.0).max(22.0);
+                let kr = Rect::from_min_size(
+                    Pos2::new(quick_rect.max.x - 8.0 - key_w, quick_rect.center().y - 9.0),
+                    Vec2::new(key_w, 18.0),
+                );
+                p.rect_filled(kr, 5.0, pal.lift(1.6));
+                p.text(kr.center(), Align2::CENTER_CENTER, key_label, FontId::proportional(11.0), pal.text);
+            }
+            record_ctl(&ctx, "widget-quick-ai", resp.id, quick_rect, true);
+            if resp.clicked() {
+                quick_ai = true;
+            }
+            launcher_widgets::record_chrome(&ctx, full, search_rect, logo_rect, quick_rect);
+        } else if !own_bar {
             let bar = search_rect.shrink2(Vec2::new(18.0, 0.0)).translate(Vec2::new(0.0, 3.0));
             let bar = Rect::from_min_max(bar.min, Pos2::new((bar.max.x - bar_right_pad).max(bar.min.x + 100.0), bar.max.y));
             ui.scope_builder(UiBuilder::new().max_rect(bar), |ui| {
@@ -2086,7 +2215,18 @@ impl App {
             ctx.request_repaint();
             return;
         }
+        if quick_ai {
+            self.run_builtin(Builtin::AskAi);
+            ctx.request_repaint();
+            return;
+        }
         if compact {
+            let state = self.home_state();
+            let action = launcher_widgets::draw_home(ui, &pal, full, &state);
+            if let Some(action) = action {
+                self.apply_home_action(action);
+                ctx.request_repaint();
+            }
             return;
         }
         let line = |y: f32| {
