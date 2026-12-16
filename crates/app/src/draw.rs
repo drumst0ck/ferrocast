@@ -2080,8 +2080,12 @@ impl App {
         } else {
             ui::RADIUS
         };
-        ui.painter().rect_filled(full, radius, pal.bg);
-        ui.painter().rect_stroke(full, radius, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+        if home_shell {
+            launcher_widgets::paint_shell(ui, &pal, full, radius, self.dark);
+        } else {
+            ui.painter().rect_filled(full, radius, pal.bg);
+            ui.painter().rect_stroke(full, radius, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+        }
 
         if self.query != self.prev_query {
             self.prev_query = self.query.clone();
@@ -2138,6 +2142,7 @@ impl App {
         let search_rect = Rect::from_min_size(full.min, Vec2::new(full.width(), if own_bar { 0.0 } else { bar_h }));
         let footer_rect = Rect::from_min_max(Pos2::new(full.min.x, full.max.y - ui::FOOTER_H), full.max);
         let content = Rect::from_min_max(Pos2::new(full.min.x, search_rect.max.y), Pos2::new(full.max.x, footer_rect.min.y));
+        let home_header = compact.then(|| launcher_widgets::header_layout(full));
 
         // ---- search bar
         let title = self.view_title();
@@ -2150,10 +2155,14 @@ impl App {
             let label = if b.installing { tr("Updating…").into_owned() } else { trf("Update to {version}", &[("version", &b.version)]) };
             let text_w = ui.painter().layout_no_wrap(label.clone(), FontId::proportional(12.0), Color32::WHITE).size().x;
             let w = 8.0 + 18.0 + 6.0 + text_w + 10.0;
-            let r = Rect::from_min_size(Pos2::new(search_rect.max.x - 14.0 - w, search_rect.center().y + 3.0 - 14.0), Vec2::new(w, 28.0));
+            let r = if let Some(h) = home_header {
+                Rect::from_min_size(Pos2::new(h.search.max.x - 7.0 - w, h.search.center().y - 14.0), Vec2::new(w, 28.0))
+            } else {
+                Rect::from_min_size(Pos2::new(search_rect.max.x - 14.0 - w, search_rect.center().y + 3.0 - 14.0), Vec2::new(w, 28.0))
+            };
             (label, r)
         });
-        if badge_geo.is_some() {
+        if badge_geo.is_some() && !compact {
             let p = ui.painter();
             p.rect_filled(search_rect.shrink(2.0), 8.0, pal.accent.gamma_multiply(0.07));
             p.rect_stroke(search_rect.shrink(2.0), 8.0, Stroke::new(1.5, pal.accent.gamma_multiply(0.55)), StrokeKind::Inside);
@@ -2161,46 +2170,128 @@ impl App {
         let bar_right_pad = badge_geo.as_ref().map_or(0.0, |(_, r)| search_rect.max.x - r.min.x);
         let mut quick_ai = false;
         if !own_bar && compact {
-            let header_center_y = search_rect.center().y;
+            let h = home_header.expect("home header geometry");
+            let gd = self.dark;
+            let accent = pal.accent;
+            let text = if gd { Color32::from_rgb(243, 244, 247) } else { Color32::from_rgb(23, 24, 28) };
+            let text2 = if gd { Color32::from_rgb(184, 188, 199) } else { Color32::from_rgb(74, 77, 86) };
+            let text3 = if gd { Color32::from_rgb(144, 150, 164) } else { Color32::from_rgb(104, 108, 118) };
+            let border = if gd { Color32::from_white_alpha(22) } else { Color32::from_black_alpha(22) };
+            let border_hot = if gd { Color32::from_white_alpha(48) } else { Color32::from_black_alpha(48) };
+            let chrome = if gd { Color32::from_white_alpha(20) } else { Color32::from_black_alpha(14) };
+            let chrome_hot = if gd { Color32::from_white_alpha(34) } else { Color32::from_black_alpha(24) };
+            let accent_text = if gd { Color32::from_rgb(255, 201, 205) } else { Color32::from_rgb(163, 36, 48) };
+            let accent_soft =
+                if gd { Color32::from_rgba_unmultiplied(240, 83, 95, 38) } else { Color32::from_rgba_unmultiplied(240, 83, 95, 30) };
+            let accent_line =
+                if gd { Color32::from_rgba_unmultiplied(240, 83, 95, 98) } else { Color32::from_rgba_unmultiplied(216, 58, 72, 90) };
+            let search_bg = if gd { Color32::from_white_alpha(18) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 205) };
+
+            // ---- utility row: vector mark + wordmark, usage pill and edit toggle
+            let edit_label = if self.widget_runtime.edit { tr("Done").into_owned() } else { tr("Edit widgets").into_owned() };
+            let edit_font = FontId::proportional(12.0);
+            let edit_label_w = ui.painter().layout_no_wrap(edit_label.clone(), edit_font.clone(), text).size().x;
+            let edit_w = 10.0 + 13.0 + 6.0 + edit_label_w + 10.0;
+            let edit_rect = Rect::from_min_max(
+                Pos2::new(h.utility.max.x - edit_w, h.utility.center().y - 14.0),
+                Pos2::new(h.utility.max.x, h.utility.center().y + 14.0),
+            );
+            let usage_text = trf(
+                "{count} of {max}",
+                &[
+                    ("count", &self.settings.launcher_widgets.len().to_string()),
+                    ("max", &ferrocast_core::widgets::Widgets::MAX.to_string()),
+                ],
+            );
+            let usage_font = FontId::proportional(11.0);
+            let usage_text_w = ui.painter().layout_no_wrap(usage_text.clone(), usage_font.clone(), text3).size().x;
+            let usage_w = usage_text_w + 16.0;
+            let usage_rect =
+                Rect::from_min_size(Pos2::new(edit_rect.min.x - 10.0 - usage_w, h.utility.center().y - 11.0), Vec2::new(usage_w, 22.0));
+            let edit_resp =
+                ui.interact(edit_rect, Id::new("widget-edit-toggle"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            record_ctl(&ctx, "widget-edit-toggle", edit_resp.id, edit_rect, true);
+            {
+                let p = ui.painter();
+                paint_ferrocast_mark(p, h.mark);
+                p.text(
+                    Pos2::new(h.mark.max.x + 8.0, h.utility.center().y),
+                    Align2::LEFT_CENTER,
+                    "Ferrocast",
+                    FontId::proportional(14.0),
+                    text,
+                );
+                p.rect_filled(usage_rect, 11.0, chrome);
+                p.rect_stroke(usage_rect, 11.0, Stroke::new(1.0, border), StrokeKind::Inside);
+                p.text(usage_rect.center(), Align2::CENTER_CENTER, usage_text.as_str(), usage_font.clone(), text3);
+                let hot = edit_resp.hovered() || edit_resp.is_pointer_button_down_on();
+                if self.widget_runtime.edit {
+                    p.rect_filled(edit_rect, 9.0, accent);
+                    p.rect_stroke(edit_rect, 9.0, Stroke::new(1.0, Color32::from_white_alpha(40)), StrokeKind::Inside);
+                } else {
+                    p.rect_filled(edit_rect, 9.0, if hot { chrome_hot } else { chrome });
+                    p.rect_stroke(edit_rect, 9.0, Stroke::new(1.0, if hot { border_hot } else { border }), StrokeKind::Inside);
+                }
+                let ink = if self.widget_runtime.edit { Color32::from_rgb(24, 6, 9) } else { text };
+                paint_pencil(p, Pos2::new(edit_rect.min.x + 10.0 + 6.5, edit_rect.center().y), 13.0, ink);
+                p.text(
+                    Pos2::new(edit_rect.min.x + 10.0 + 13.0 + 6.0, edit_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    edit_label.as_str(),
+                    edit_font,
+                    ink,
+                );
+            }
+            if edit_resp.clicked() {
+                self.widget_runtime.edit = !self.widget_runtime.edit;
+                ctx.request_repaint();
+            }
+
+            // ---- search row: icon, existing focused search TextEdit, accent-tinted Quick AI
             let quick_label = tr("Quick AI").into_owned();
             let key_label = "⌘↵";
+            let quick_font = FontId::proportional(11.5);
+            let key_font = FontId::proportional(10.5);
             let quick_w = {
-                let label_w = ui.painter().layout_no_wrap(quick_label.clone(), FontId::proportional(12.5), pal.text).size().x;
-                let key_w =
-                    (ui.painter().layout_no_wrap(key_label.to_string(), FontId::proportional(11.0), pal.text).size().x + 10.0).max(22.0);
-                10.0 + label_w + 7.0 + key_w + 8.0
+                let label_w = ui.painter().layout_no_wrap(quick_label.clone(), quick_font.clone(), accent_text).size().x;
+                let key_w = (ui.painter().layout_no_wrap(key_label.to_string(), key_font.clone(), accent_text).size().x + 10.0).max(22.0);
+                9.0 + 14.0 + 6.0 + label_w + 6.0 + key_w + 8.0
             };
-            let right = badge_geo.as_ref().map_or(search_rect.max.x - 16.0, |(_, r)| r.min.x - 8.0);
-            let quick_rect =
-                Rect::from_min_max(Pos2::new(right - quick_w, header_center_y - 13.0), Pos2::new(right, header_center_y + 13.0));
-            let bar = Rect::from_min_max(
-                Pos2::new(search_rect.min.x + 18.0, search_rect.min.y),
-                Pos2::new((quick_rect.min.x - 10.0).max(search_rect.min.x + 160.0), search_rect.max.y),
+            let right_edge = badge_geo.as_ref().map_or(h.search.max.x - 7.0, |(_, r)| r.min.x - 8.0);
+            let quick_rect = Rect::from_min_size(Pos2::new(right_edge - quick_w, h.search.center().y - 15.0), Vec2::new(quick_w, 30.0));
+            let search_icon_rect = Rect::from_center_size(Pos2::new(h.search.min.x + 13.0 + 8.0, h.search.center().y), Vec2::splat(16.0));
+            let input_rect = Rect::from_min_max(
+                Pos2::new(search_icon_rect.max.x + 9.0, h.search.min.y + 8.0),
+                Pos2::new((quick_rect.min.x - 8.0).max(search_icon_rect.max.x + 60.0), h.search.max.y - 8.0),
             );
-            let logo_tex = self
-                .app_icon
-                .get_or_insert_with(|| {
-                    let img = services::decode_png(include_bytes!("../../../resources/icon-1024.png"))
-                        .unwrap_or_else(|| egui::ColorImage::filled([1, 1], Color32::TRANSPARENT));
-                    ctx.load_texture("app-icon", img, TextureOptions::LINEAR)
-                })
-                .clone();
-            let mut logo_rect = Rect::NOTHING;
-            ui.scope_builder(UiBuilder::new().max_rect(bar), |ui| {
+            let search_focused = ctx.memory(|m| m.has_focus(Id::new("search")));
+            {
+                let p = ui.painter();
+                p.rect_filled(h.search, 14.0, search_bg);
+                p.rect_stroke(h.search, 14.0, Stroke::new(1.0, border), StrokeKind::Inside);
+                p.rect_stroke(
+                    h.search.shrink(1.0),
+                    13.0,
+                    Stroke::new(1.0, if gd { Color32::from_white_alpha(18) } else { Color32::from_white_alpha(180) }),
+                    StrokeKind::Inside,
+                );
+                if search_focused || badge_geo.is_some() {
+                    let width = if badge_geo.is_some() { 1.5 } else { 1.0 };
+                    p.rect_stroke(h.search, 14.0, Stroke::new(width, accent.gamma_multiply(0.55)), StrokeKind::Inside);
+                }
+                paint_magnifier(p, search_icon_rect.center(), text3);
+            }
+            ui.scope_builder(UiBuilder::new().max_rect(input_rect), |ui| {
                 // egui paints TextEdit hints with weak_text_color: make the compact hint readable
-                ui.visuals_mut().weak_text_color = Some(pal.sub_strong);
+                ui.visuals_mut().weak_text_color = Some(text2);
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    let (lr, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
-                    logo_rect = lr;
-                    ui.painter().image(logo_tex.id(), lr, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-                    ui.add_space(12.0);
                     let te = TextEdit::singleline(&mut self.query)
-                        .hint_text(RichText::new(tr(placeholder)).color(pal.sub_strong))
-                        .font(FontId::proportional(18.0))
+                        .hint_text(RichText::new(tr(placeholder)).color(text2))
+                        .font(FontId::proportional(14.5))
                         .frame(EFrame::NONE)
                         .margin(egui::Margin::ZERO)
-                        .text_color(pal.text)
+                        .text_color(text)
                         .desired_width(f32::INFINITY)
                         .id(Id::new("search"));
                     let r = ui.add(te);
@@ -2212,26 +2303,47 @@ impl App {
             let resp = ui.interact(quick_rect, Id::new("widget-quick-ai"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             {
                 let p = ui.painter();
-                let fill = if resp.hovered() || resp.is_pointer_button_down_on() { pal.sel } else { pal.field };
-                p.rect_filled(quick_rect, 10.0, fill);
+                let hot = resp.hovered() || resp.is_pointer_button_down_on();
+                p.rect_filled(quick_rect, 9.0, if hot { accent_soft.gamma_multiply(1.5) } else { accent_soft });
+                p.rect_stroke(
+                    quick_rect,
+                    9.0,
+                    Stroke::new(1.0, if hot { accent.gamma_multiply(0.55) } else { accent_line }),
+                    StrokeKind::Inside,
+                );
+                paint_sparkle(p, Pos2::new(quick_rect.min.x + 9.0 + 7.0, quick_rect.center().y), 14.0, accent_text);
+                let label_x = quick_rect.min.x + 9.0 + 14.0 + 6.0;
                 p.text(
-                    Pos2::new(quick_rect.min.x + 10.0, quick_rect.center().y),
+                    Pos2::new(label_x, quick_rect.center().y),
                     Align2::LEFT_CENTER,
                     quick_label.as_str(),
-                    FontId::proportional(12.5),
-                    pal.text,
+                    quick_font.clone(),
+                    accent_text,
                 );
-                let key_w = (p.layout_no_wrap(key_label.to_string(), FontId::proportional(11.0), pal.text).size().x + 10.0).max(22.0);
+                let key_w = (p.layout_no_wrap(key_label.to_string(), key_font.clone(), accent_text).size().x + 10.0).max(22.0);
                 let kr =
                     Rect::from_min_size(Pos2::new(quick_rect.max.x - 8.0 - key_w, quick_rect.center().y - 9.0), Vec2::new(key_w, 18.0));
-                p.rect_filled(kr, 5.0, pal.lift(1.6));
-                p.text(kr.center(), Align2::CENTER_CENTER, key_label, FontId::proportional(11.0), pal.text);
+                p.rect_filled(kr, 5.0, accent.gamma_multiply(0.18));
+                p.rect_stroke(kr, 5.0, Stroke::new(1.0, accent.gamma_multiply(0.35)), StrokeKind::Inside);
+                p.text(kr.center(), Align2::CENTER_CENTER, key_label, key_font, accent_text);
             }
             record_ctl(&ctx, "widget-quick-ai", resp.id, quick_rect, true);
             if resp.clicked() {
                 quick_ai = true;
             }
-            launcher_widgets::record_chrome(&ctx, full, search_rect, logo_rect, quick_rect);
+            launcher_widgets::record_chrome(
+                &ctx,
+                launcher_widgets::ChromeRects {
+                    shell: full,
+                    header: search_rect,
+                    logo: h.mark,
+                    quick_ai: quick_rect,
+                    search: h.search,
+                    search_icon: search_icon_rect,
+                    usage: usage_rect,
+                    edit_toggle: edit_rect,
+                },
+            );
         } else if !own_bar {
             let bar = search_rect.shrink2(Vec2::new(18.0, 0.0)).translate(Vec2::new(0.0, 3.0));
             let bar = Rect::from_min_max(bar.min, Pos2::new((bar.max.x - bar_right_pad).max(bar.min.x + 100.0), bar.max.y));
@@ -9989,6 +10101,69 @@ fn focus_ring(ui: &Ui, pal: &Palette, resp: &egui::Response, rect: Rect) {
         #[cfg(test)]
         ui.ctx().data_mut(|d| d.get_temp_mut_or_default::<Vec<Id>>(Id::new("focus-rings")).push(resp.id));
     }
+}
+
+/// Vector Ferrocast mark: accent rounded square with the white F and dot.
+fn paint_ferrocast_mark(p: &egui::Painter, rect: Rect) {
+    let scale = rect.width() / 28.0;
+    p.rect_filled(rect, 8.0 * scale, Color32::from_rgb(230, 72, 86));
+    let top = Rect::from_min_size(rect.min, Vec2::new(rect.width(), rect.height() * 0.52));
+    p.rect_filled(top, 8.0 * scale, Color32::from_rgba_unmultiplied(255, 122, 132, 190));
+    let white = Color32::from_white_alpha(242);
+    let sr = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        Rect::from_min_max(
+            Pos2::new(rect.min.x + x0 * scale, rect.min.y + y0 * scale),
+            Pos2::new(rect.min.x + x1 * scale, rect.min.y + y1 * scale),
+        )
+    };
+    p.rect_filled(sr(9.0, 8.5, 12.4, 19.5), 0.0, white);
+    p.rect_filled(sr(9.0, 8.5, 19.0, 11.5), 0.0, white);
+    p.rect_filled(sr(12.4, 13.7, 17.6, 16.5), 0.0, white);
+    p.circle_filled(Pos2::new(rect.min.x + 19.4 * scale, rect.min.y + 19.1 * scale), 1.5 * scale, Color32::from_white_alpha(230));
+}
+
+fn paint_magnifier(p: &egui::Painter, center: Pos2, color: Color32) {
+    let s = 16.0 / 20.0;
+    p.circle_stroke(Pos2::new(center.x - 1.4 * s, center.y - 1.4 * s), 5.4 * s, Stroke::new(1.6, color));
+    p.line_segment(
+        [Pos2::new(center.x + 2.7 * s, center.y + 2.7 * s), Pos2::new(center.x + 7.0 * s, center.y + 7.0 * s)],
+        Stroke::new(1.6, color),
+    );
+}
+
+fn paint_sparkle(p: &egui::Painter, center: Pos2, size: f32, color: Color32) {
+    let r = size / 2.0;
+    let star = |cx: f32, cy: f32, radius: f32| {
+        let pts = vec![
+            Pos2::new(cx, cy - radius),
+            Pos2::new(cx + radius * 0.28, cy - radius * 0.28),
+            Pos2::new(cx + radius, cy),
+            Pos2::new(cx + radius * 0.28, cy + radius * 0.28),
+            Pos2::new(cx, cy + radius),
+            Pos2::new(cx - radius * 0.28, cy + radius * 0.28),
+            Pos2::new(cx - radius, cy),
+            Pos2::new(cx - radius * 0.28, cy - radius * 0.28),
+        ];
+        p.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
+    };
+    star(center.x - r * 0.2, center.y - r * 0.15, r * 0.78);
+    star(center.x + r * 0.55, center.y + r * 0.55, r * 0.34);
+}
+
+fn paint_pencil(p: &egui::Painter, center: Pos2, size: f32, color: Color32) {
+    let s = size / 16.0;
+    let pts = vec![
+        Pos2::new(center.x - 6.0 * s, center.y + 6.2 * s),
+        Pos2::new(center.x - 4.6 * s, center.y + 2.2 * s),
+        Pos2::new(center.x + 2.6 * s, center.y - 5.0 * s),
+        Pos2::new(center.x + 4.7 * s, center.y - 2.9 * s),
+        Pos2::new(center.x - 2.5 * s, center.y + 4.3 * s),
+    ];
+    p.add(egui::Shape::closed_line(pts, Stroke::new(1.4, color)));
+    p.line_segment(
+        [Pos2::new(center.x + 0.8 * s, center.y - 3.2 * s), Pos2::new(center.x + 2.9 * s, center.y - 1.1 * s)],
+        Stroke::new(1.4, color),
+    );
 }
 
 /// Opacity of a dimmed (disabled) Settings row.

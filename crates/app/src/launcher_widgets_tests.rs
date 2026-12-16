@@ -130,25 +130,29 @@ fn playing_app(state: PlayState) -> App {
 
 #[test]
 fn layout_three_equal_tiles_with_insets_gaps_and_shell_radius() {
-    assert_eq!(lw::SHELL_RADIUS, 22.0);
-    assert_eq!(lw::HEADER_H, 62.0);
-    assert_eq!(lw::TILE_H, 65.0);
-    assert_eq!(lw::GAP, 8.0);
-    assert_eq!(lw::INSET, 8.0);
-    assert_eq!(lw::shell_height(3), 143.0);
+    assert_eq!(lw::SHELL_RADIUS, 24.0);
+    assert_eq!(lw::HEADER_H, 96.0);
+    assert_eq!(lw::TILE_H, 160.0);
+    assert_eq!(lw::GAP, 12.0);
+    assert_eq!(lw::INSET, 18.0);
+    assert_eq!(lw::BOTTOM_INSET, 13.0);
+    assert_eq!(lw::HINT_GAP, 9.0);
+    assert_eq!(lw::HINT_H, 16.0);
+    assert_eq!(lw::shell_height(3), lw::HEADER_H + lw::GAP + lw::TILE_H + lw::HINT_GAP + lw::HINT_H + lw::BOTTOM_INSET);
     assert_eq!(lw::shell_height(0), lw::HEADER_H);
 
     let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(3)));
     let layout = lw::layout(shell, &Widget::ALL[..3]);
-    assert_eq!(layout.header, Rect::from_min_max(Pos2::ZERO, Pos2::new(ui::WIDTH, 62.0)));
+    assert_eq!(layout.header, Rect::from_min_max(Pos2::ZERO, Pos2::new(ui::WIDTH, 96.0)));
     assert_eq!(layout.tiles.len(), 3);
     let want_w = (ui::WIDTH - 2.0 * lw::INSET - 2.0 * lw::GAP) / 3.0;
+    let tiles_bottom = shell.max.y - (lw::HINT_GAP + lw::HINT_H + lw::BOTTOM_INSET);
     for (i, slot) in layout.tiles.iter().enumerate() {
         assert_eq!(slot.widget, Widget::ALL[i]);
         assert!((slot.rect.width() - want_w).abs() < 0.01, "{:?}", slot.rect);
         assert!((slot.rect.height() - lw::TILE_H).abs() < 0.01);
         assert!((slot.rect.min.y - (lw::HEADER_H + lw::GAP)).abs() < 0.01);
-        assert!((slot.rect.max.y - (shell.max.y - lw::INSET)).abs() < 0.01);
+        assert!((slot.rect.max.y - tiles_bottom).abs() < 0.01);
         assert!(slot.dots.max.x <= slot.rect.max.x && slot.dots.min.x >= slot.rect.min.x);
     }
     assert!((layout.tiles[0].rect.min.x - lw::INSET).abs() < 0.01);
@@ -213,11 +217,18 @@ fn compact_home_renders_branded_header_focus_and_tiles() {
     let hook = lw::hook(&app.ctx).expect("compact home drew its hook");
     assert_eq!(hook.shell.width(), ui::WIDTH);
     assert_eq!(hook.shell.height(), lw::shell_height(3));
-    assert!(app.app_icon.is_some(), "the real Ferrocast logo texture is loaded");
-    assert!(hook.logo.width() > 16.0 && hook.logo.max.x < 70.0, "small logo at the left: {:?}", hook.logo);
-    assert!(hook.logo.min.y >= 0.0 && hook.logo.max.y <= lw::HEADER_H);
-    assert!(hook.quick_ai.max.x > ui::WIDTH - 40.0 && hook.quick_ai.max.y <= lw::HEADER_H, "Quick AI at the right: {:?}", hook.quick_ai);
-    assert!(hook.logo.max.x < hook.quick_ai.min.x, "logo and Quick AI do not overlap the search");
+    assert!(hook.logo.width() > 24.0 && hook.logo.max.x < 70.0, "vector mark at the left: {:?}", hook.logo);
+    assert!(hook.logo.min.y >= 0.0 && hook.logo.max.y <= lw::TOP_PAD + lw::UTILITY_H);
+    assert!(has_text(&texts, "Ferrocast"), "the vector mark carries the wordmark: {texts:?}");
+    assert!(has_text(&texts, "3 of 4"), "usage pill shows count of max: {texts:?}");
+    assert!(has_text(&texts, "Edit widgets"), "edit widgets toggle: {texts:?}");
+    assert!(hook.search.min.y >= hook.logo.max.y, "search row sits below the utility row: {:?} vs {:?}", hook.search, hook.logo);
+    assert!(
+        hook.quick_ai.max.x <= hook.search.max.x && hook.quick_ai.max.y <= lw::HEADER_H,
+        "Quick AI inside the search row: {:?}",
+        hook.quick_ai
+    );
+    assert!(hook.logo.max.x < hook.quick_ai.min.x, "logo and Quick AI do not overlap");
     assert_eq!(hook.tiles.len(), 3);
     assert_eq!(hook.dots.len(), 3);
     assert!(has_text(&texts, "Quick AI"), "{texts:?}");
@@ -226,7 +237,6 @@ fn compact_home_renders_branded_header_focus_and_tiles() {
     assert!(has_text(&texts, "Activity"));
     assert!(has_text(&texts, "Now Playing"));
     assert!(has_text(&texts, "Timers"), "recent command title is shown: {texts:?}");
-    assert!(!has_text(&texts, "Ferrocast"), "the compact header shows the logo, not the old title");
     assert!(app.ctx.memory(|m| m.has_focus(Id::new("search"))), "the existing search TextEdit keeps focus");
 }
 
@@ -327,7 +337,9 @@ fn activity_tile_shows_the_last_seven_days_and_ring() {
     assert!(has_text(&texts, "3 of 7 days"), "{texts:?}");
     let hook = lw::hook(&app.ctx).unwrap();
     let (ring, fraction) = hook.ring.expect("activity ring drawn");
-    assert!(ring.width() > 20.0 && ring.width() < 40.0 && fraction > 3.0 / 7.0 - 0.001 && fraction < 3.0 / 7.0 + 0.001);
+    assert!(ring.width() > 44.0 && ring.width() < 64.0, "larger ring: {:?}", ring);
+    assert!(fraction > 3.0 / 7.0 - 0.001 && fraction < 3.0 / 7.0 + 0.001);
+    assert!(has_text(&texts, "Last 7 days"), "{texts:?}");
 }
 
 #[test]
@@ -438,9 +450,9 @@ fn activity_ring_sits_left_of_the_activity_text_without_touching_dots() {
     let (ring, _) = hook.ring.expect("ring");
     let label = detail_text_rect(&d, "Activity");
     let days = detail_text_rect(&d, "1 of 7 days");
-    assert!(ring.max.x <= label.min.x - 6.0, "ring must sit left of the activity label: {ring:?} vs {label:?}");
     assert!(ring.max.x <= days.min.x - 6.0, "ring must sit left of the days text: {ring:?} vs {days:?}");
     assert!(ring.min.x > tile.min.x && ring.max.x < tile.center().x, "ring in the left half of the tile: {ring:?} in {tile:?}");
+    assert!(ring.min.y > label.max.y + 4.0, "ring sits below the title row: {ring:?} vs {label:?}");
     assert!(tile.contains_rect(dots), "dots stay inside the tile: {dots:?}");
     assert!(!dots.intersects(ring) && !dots.intersects(label) && !dots.intersects(days), "dots must stay clear: {dots:?}");
 }
@@ -457,27 +469,28 @@ fn music_play_circle_is_left_of_text_with_cover_right_and_dots_clear() {
     let art = hook.artwork.expect("cover");
     let title = detail_text_rect(&d, "Song");
     let artist = detail_text_rect(&d, "Band");
-    assert!((play.width() - 28.0).abs() < 0.01 && (play.height() - 28.0).abs() < 0.01, "circular play target is square: {play:?}");
-    assert!(play.min.x > tile.min.x && play.center().x < tile.center().x, "play button on the left: {play:?} in {tile:?}");
+    assert!((play.width() - 24.0).abs() < 0.01 && (play.height() - 24.0).abs() < 0.01, "circular play target is square: {play:?}");
+    assert!(art.min.x > tile.min.x && art.min.x < tile.center().x, "cover on the left half: {art:?} in {tile:?}");
     assert!(
-        play.max.x <= title.min.x - 4.0 && play.max.x <= artist.min.x - 4.0,
-        "play sits left of title/artist: {play:?} vs {title:?} / {artist:?}"
+        art.max.x <= title.min.x - 4.0 && art.max.x <= artist.min.x - 4.0,
+        "cover sits left of title/artist: {art:?} vs {title:?} / {artist:?}"
     );
+    assert!(play.min.x > art.max.x && play.max.x <= tile.max.x, "play controls sit right of the cover: {play:?} vs {art:?}");
     assert!(
-        d.circles.iter().any(|(c, r)| (c.x - play.center().x).abs() < 0.6 && (c.y - play.center().y).abs() < 0.6 && (r - 14.0).abs() < 0.6),
+        d.circles.iter().any(|(c, r)| (c.x - play.center().x).abs() < 0.6 && (c.y - play.center().y).abs() < 0.6 && (r - 12.0).abs() < 0.6),
         "play/pause draws a circle: {:?}",
         d.circles
     );
+    assert!(tile.contains_rect(dots), "dots stay inside the tile: {dots:?}");
     assert!(
-        art.min.x > title.max.x + 4.0 && art.min.x > artist.max.x + 4.0,
-        "cover sits right of title/artist: {art:?} vs {title:?} / {artist:?}"
+        !dots.intersects(art) && !dots.intersects(play) && !dots.intersects(title) && !dots.intersects(artist),
+        "dots must stay clear: {dots:?}"
     );
-    assert!(art.max.x > tile.center().x, "cover on the right half: {art:?} in {tile:?}");
-    assert!(
-        tile.contains_rect(dots) && !dots.intersects(art) && !dots.intersects(play) && !dots.intersects(title) && !dots.intersects(artist),
-        "dots accessible and clear: {dots:?} art={art:?}"
-    );
-    assert!(art.max.x <= dots.min.x, "dots sit right of the cover without overlap: {art:?} vs {dots:?}");
+    let (bar, frac) = hook.progress.expect("media progress bar");
+    assert!((frac - 10.0 / 200.0).abs() < 0.001, "progress fraction from position/duration: {frac}");
+    assert!(bar.width() > 100.0 && bar.height() < 8.0, "thin progress bar across the tile: {bar:?}");
+    assert!(has_text(&compact_texts(&mut app, vec![]), "0:10"), "position time on tile");
+    assert!(has_text(&compact_texts(&mut app, vec![]), "3:20"), "duration time on tile");
 }
 
 #[test]
@@ -493,8 +506,8 @@ fn tile_surface_is_lighter_in_dark_mode_with_softer_strokes() {
         let fills: Vec<Color32> = d.rects.iter().filter(|r| r.rect == tile && r.fill.a() > 0).map(|r| r.fill).collect();
         let strokes: Vec<Stroke> = d.rects.iter().filter(|r| r.rect == tile && r.stroke.width > 0.0).map(|r| r.stroke).collect();
         assert!(
-            fills.iter().any(|c| if dark { c.a() > pal.field.a() } else { c.a() == pal.field.a() }),
-            "dark={dark}: tile fill {:?} vs field {:?}",
+            fills.iter().any(|c| if dark { c.a() > pal.field.a() } else { c.r() >= 220 && c.a() >= 200 }),
+            "dark={dark}: glass tile fill {:?} vs field {:?}",
             fills,
             pal.field
         );
@@ -511,16 +524,17 @@ fn search_hint_is_closer_to_the_logo_and_more_legible() {
         let d = compact_details(&mut app, vec![]);
         let hook = lw::hook(&app.ctx).unwrap();
         let hint = detail_text_rect(&d, "Search apps, commands, files… or calculate");
-        let gap = hint.min.x - hook.logo.max.x;
+        let gap = hint.min.x - hook.search_icon.max.x;
         assert!(
-            (gap - 12.0).abs() <= 1.5,
-            "dark={dark}: logo-to-hint gap should be about 12 pt, got {gap} ({:?} vs {:?})",
-            hook.logo,
+            (gap - 9.0).abs() <= 1.5,
+            "dark={dark}: search-icon-to-hint gap should be about 9 pt, got {gap} ({:?} vs {:?})",
+            hook.search_icon,
             hint
         );
+        assert!(hook.search.contains_rect(hint), "hint sits inside the rounded search row: {hint:?} in {:?}", hook.search);
         let color = d.texts.iter().find(|(t, _, _)| t == "Search apps, commands, files… or calculate").unwrap().2;
-        let pal = ui::palette(dark);
-        assert_eq!(color, pal.sub_strong, "dark={dark}: the hint uses the stronger muted text colour");
+        let want = if dark { Color32::from_rgb(184, 188, 199) } else { Color32::from_rgb(74, 77, 86) };
+        assert_eq!(color, want, "dark={dark}: the hint uses the stronger muted glass text colour");
     }
 }
 
@@ -542,6 +556,22 @@ fn every_new_widget_string_is_translated_in_every_language() {
         "Move right",
         "Remove from launcher",
         "Manage widgets…",
+        "{count} of {max}",
+        "Edit widgets",
+        "Edit mode · use the move buttons to reorder widgets",
+        "Use … for options and Edit widgets to reorder",
+        "Last run · {when}",
+        "Repeat",
+        "Playing",
+        "Paused",
+        "High {n}°",
+        "Low {n}°",
+        "Next · {time} {title}",
+        "in {n} min",
+        "in {n} h",
+        "in {n} d",
+        "Last 7 days",
+        "Last answer · {when}",
     ];
     for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
         for key in KEYS {
@@ -888,7 +918,7 @@ fn four_widgets_use_a_stable_2x2_grid_and_dynamic_shell_height() {
     assert_eq!(lw::row_count(1), 1);
     assert_eq!(lw::row_count(3), 1);
     assert_eq!(lw::row_count(4), 2);
-    assert_eq!(lw::shell_height(4), lw::HEADER_H + lw::GAP + 2.0 * lw::TILE_H + lw::GAP + lw::INSET);
+    assert_eq!(lw::shell_height(4), lw::HEADER_H + lw::GAP + 2.0 * lw::TILE_H + lw::GAP + lw::HINT_GAP + lw::HINT_H + lw::BOTTOM_INSET);
     let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(4)));
     let layout = lw::layout(shell, &Widget::ALL[..4]);
     assert_eq!(layout.tiles.len(), 4);
@@ -906,7 +936,7 @@ fn four_widgets_use_a_stable_2x2_grid_and_dynamic_shell_height() {
     assert!((layout.tiles[2].rect.min.y - (top + lw::TILE_H + lw::GAP)).abs() < 0.01);
     assert!((layout.tiles[2].rect.min.x - lw::INSET).abs() < 0.01);
     assert!((layout.tiles[3].rect.max.x - (ui::WIDTH - lw::INSET)).abs() < 0.01);
-    assert!((layout.tiles[2].rect.max.y - (shell.max.y - lw::INSET)).abs() < 0.01);
+    assert!((layout.tiles[2].rect.max.y - (shell.max.y - (lw::HINT_GAP + lw::HINT_H + lw::BOTTOM_INSET))).abs() < 0.01);
 
     let mut app = widget_app(Widgets::new([Widget::Weather, Widget::Notes, Widget::RecentChats, Widget::NextEvent]));
     assert_eq!(app.window_height(), lw::shell_height(4));
@@ -1037,7 +1067,9 @@ fn weather_states_are_actionable_and_detail_shows_current_and_24_hourly_rows() {
     app.widget_runtime.weather.weather = Some(weather_fixture(now, TemperatureUnit::Celsius));
     let texts = compact_texts(&mut app, vec![]);
     assert!(has_text(&texts, "Weather · Madrid"), "{texts:?}");
-    assert!(has_text(&texts, "22° · Partly cloudy"), "{texts:?}");
+    assert!(has_text(&texts, "22°"), "{texts:?}");
+    assert!(has_text(&texts, "Partly cloudy"), "{texts:?}");
+    assert!(has_text(&texts, "High 41°") && has_text(&texts, "Low 18°"), "derived high/low: {texts:?}");
     open_detail(&mut app, Widget::Weather);
     let texts = compact_texts(&mut app, vec![]);
     assert!(has_text(&texts, "Next 24 hours"), "{texts:?}");
@@ -1213,7 +1245,8 @@ fn schedule_groups_by_local_day_and_next_event_opens_only_safe_meeting_urls() {
     app.widget_runtime.calendar.events = vec![e_today.clone(), ongoing.clone()];
     let texts = compact_texts(&mut app, vec![]);
     assert!(has_text(&texts, "Next Event"), "{texts:?}");
-    assert!(texts.iter().any(|(t, _)| t.contains("Standup") && t.contains("Now")), "ongoing event with local time: {texts:?}");
+    assert!(has_text(&texts, "Standup"), "ongoing event title: {texts:?}");
+    assert!(texts.iter().any(|(t, _)| t.contains("Now")), "ongoing event with local time: {texts:?}");
     open_detail(&mut app, Widget::NextEvent);
     let texts = compact_texts(&mut app, vec![]);
     assert!(has_text(&texts, "Standup"), "{texts:?}");
@@ -1398,7 +1431,7 @@ fn stale_weather_fetch_is_ignored_after_a_new_city_resolves_and_fresh_weather_is
     assert!(!app.widget_runtime.weather.loading);
     let texts = compact_texts(&mut app, vec![]);
     assert!(has_text(&texts, "Weather · Barcelona"), "{texts:?}");
-    assert!(has_text(&texts, "30° · Partly cloudy"), "{texts:?}");
+    assert!(has_text(&texts, "30°") && has_text(&texts, "Partly cloudy"), "{texts:?}");
 }
 
 #[test]
@@ -1559,4 +1592,434 @@ fn denied_gate_offers_retry_that_requeries_status_and_populates_after_grant() {
     app.drain();
     let texts = compact_texts(&mut app, vec![]);
     assert!(has_text(&texts, "Planning"), "calendar populates after access is granted: {texts:?}");
+}
+
+// ---- T2: Obsidian Glass native redesign, rich tiles and detail sheets
+
+#[test]
+fn header_shows_vector_mark_wordmark_usage_and_edit_toggle_with_two_rows() {
+    let mut app = compact_app();
+    app.settings.launcher_widgets = Widgets::new([Widget::RecentCommand, Widget::Activity]);
+    frame(&mut app);
+    let texts = compact_texts(&mut app, vec![]);
+    let hook = lw::hook(&app.ctx).unwrap();
+    let header = lw::header_layout(hook.shell);
+    assert_eq!(hook.logo, header.mark);
+    assert_eq!(hook.search, header.search);
+    assert_eq!(hook.header.height(), lw::HEADER_H);
+    assert!((header.utility.min.y - (hook.shell.min.y + lw::TOP_PAD)).abs() < 0.01);
+    assert!(header.search.min.y > header.utility.max.y, "search row sits below the utility row");
+    assert!(has_text(&texts, "Ferrocast"), "vector mark wordmark: {texts:?}");
+    assert!(has_text(&texts, "2 of 4"), "usage pill: {texts:?}");
+    assert!(has_text(&texts, "Edit widgets"), "edit toggle: {texts:?}");
+    let d = compact_details(&mut app, vec![]);
+    let usage = detail_text_rect(&d, "2 of 4");
+    let edit = detail_text_rect(&d, "Edit widgets");
+    assert!(hook.usage.contains_rect(usage), "usage pill rect contains its text: {usage:?} in {:?}", hook.usage);
+    assert!(hook.edit_toggle.contains_rect(edit), "edit toggle rect contains its text: {edit:?} in {:?}", hook.edit_toggle);
+    assert!(hook.usage.max.x < hook.edit_toggle.min.x);
+    assert!(hook.edit_toggle.max.x <= ui::WIDTH - lw::INSET + 0.01);
+    let hint = hook.hint.expect("production footer hint");
+    assert!(has_text(&texts, "Use … for options and Edit widgets to reorder"), "{texts:?}");
+    assert!(!texts.iter().any(|(t, _)| t.contains("Prototipo")), "no prototype copy in production: {texts:?}");
+    assert!((hint.min.y - (hook.tiles[0].1.max.y + lw::HINT_GAP)).abs() < 0.01);
+    use ferrocast_core::i18n::{with_language, Lang};
+    with_language(Lang::Es, || {
+        let mut es = compact_app();
+        es.settings.launcher_widgets = Widgets::new([Widget::RecentCommand, Widget::Activity]);
+        let texts = compact_texts(&mut es, vec![]);
+        assert!(has_text(&texts, "2 de 4"), "Spanish usage pill: {texts:?}");
+        assert!(has_text(&texts, "Editar widgets"), "{texts:?}");
+    });
+}
+
+#[test]
+fn edit_toggle_shows_move_buttons_and_reorders_with_existing_move_action() {
+    let mut app = compact_app();
+    frame(&mut app);
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert!(hook.move_buttons.is_empty(), "no edit controls before entering edit mode");
+    let toggle = hook.edit_toggle;
+    click_compact(&mut app, toggle.center());
+    assert!(app.widget_runtime.edit, "toggle enters edit mode at runtime");
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Done"), "active toggle says Done: {texts:?}");
+    assert!(has_text(&texts, "Edit mode · use the move buttons to reorder widgets"), "edit hint: {texts:?}");
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert!(hook.move_buttons.len() >= 4, "move buttons for each tile edge: {:?}", hook.move_buttons);
+    assert!(
+        !hook.move_buttons.iter().any(|(w, d, _)| *w == Widget::RecentCommand && *d == -1),
+        "first tile has no enabled move-left button"
+    );
+    assert!(!hook.move_buttons.iter().any(|(w, d, _)| *w == Widget::NowPlaying && *d == 1), "last tile has no enabled move-right button");
+    let right =
+        hook.move_buttons.iter().find(|(w, d, _)| *w == Widget::RecentCommand && *d == 1).map(|(_, _, r)| *r).expect("right move button");
+    click_compact(&mut app, right.center());
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand, Widget::NowPlaying]);
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand, Widget::NowPlaying]);
+    frame(&mut app);
+    let hook = lw::hook(&app.ctx).unwrap();
+    let left =
+        hook.move_buttons.iter().find(|(w, d, _)| *w == Widget::RecentCommand && *d == -1).map(|(_, _, r)| *r).expect("left move button");
+    click_compact(&mut app, left.center());
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::Activity, Widget::NowPlaying]);
+    let hook = lw::hook(&app.ctx).unwrap();
+    click_compact(&mut app, hook.edit_toggle.center());
+    assert!(!app.widget_runtime.edit);
+    frame(&mut app);
+    assert!(lw::hook(&app.ctx).unwrap().move_buttons.is_empty());
+    assert!(has_text(&compact_texts(&mut app, vec![]), "Edit widgets"));
+}
+
+#[test]
+fn recent_command_tile_shows_relative_last_run_and_repeat_affordance() {
+    let now = now_secs();
+    let mut app = compact_app();
+    freeze_home_now(&mut app, now);
+    app.settings.launcher_widgets = Widgets::new([Widget::RecentCommand]);
+    app.frecency.record("builtin:timers", "", now - 120);
+    app.rebuild();
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Timers"), "{texts:?}");
+    assert!(has_text(&texts, "Last run · 2 min ago"), "relative last-used subtitle: {texts:?}");
+    assert!(has_text(&texts, "Command"), "command chip: {texts:?}");
+    assert!(has_text(&texts, "Repeat"), "repeat hint: {texts:?}");
+    assert!(has_text(&texts, "↵"), "keycap hint: {texts:?}");
+
+    for (ago, want) in [(7200, "Last run · 2 h ago"), (3 * 86_400, "Last run · 3 d ago")] {
+        let mut app = compact_app();
+        freeze_home_now(&mut app, now);
+        app.settings.launcher_widgets = Widgets::new([Widget::RecentCommand]);
+        app.frecency.record("builtin:timers", "", now - ago);
+        app.rebuild();
+        assert!(has_text(&compact_texts(&mut app, vec![]), want), "missing `{want}`");
+    }
+
+    let mut empty = widget_app(Widgets::new([Widget::RecentCommand]));
+    let texts = compact_texts(&mut empty, vec![]);
+    assert!(has_text(&texts, "No recent command"), "{texts:?}");
+    assert!(!has_text(&texts, "Repeat"), "empty state keeps the repeat hint hidden: {texts:?}");
+}
+
+#[test]
+fn weather_tile_shows_high_low_sparkline_and_city_timezone_labels() {
+    let now = 1_700_000_000;
+    for tz in ["Pacific/Kiritimati", "Pacific/Pago_Pago"] {
+        let mut app = widget_app(Widgets::new([Widget::Weather]));
+        let loc = WeatherLocation { latitude: 0.0, longitude: 0.0, timezone: tz.into() };
+        app.settings.weather = WeatherConfig { city: tz.into(), location: Some(loc.clone()), unit: TemperatureUnit::Celsius };
+        let mut weather = weather_fixture(now, TemperatureUnit::Celsius);
+        weather.location = loc;
+        app.widget_runtime.weather.weather = Some(weather);
+        let texts = compact_texts(&mut app, vec![]);
+        assert!(has_text(&texts, "High 41°"), "{tz}: derived high: {texts:?}");
+        assert!(has_text(&texts, "Low 18°"), "{tz}: derived low: {texts:?}");
+        let want_hours: [&str; 5] =
+            if tz == "Pacific/Kiritimati" { ["12", "13", "14", "15", "16"] } else { ["11", "12", "13", "14", "15"] };
+        for hour in want_hours {
+            assert!(has_text(&texts, hour), "{tz}: city-timezone hour label `{hour}` in {texts:?}");
+        }
+        let hook = lw::hook(&app.ctx).unwrap();
+        let points = hook.sparkline.expect("sparkline from real hourly temperatures");
+        assert_eq!(points.len(), 5);
+        for pair in points.windows(2) {
+            assert!(pair[1].x > pair[0].x, "points advance left to right: {points:?}");
+            assert!(pair[1].y < pair[0].y, "warmer hours sit higher: {points:?}");
+        }
+    }
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+    let mut weather = weather_fixture(now, TemperatureUnit::Celsius);
+    weather.hourly.clear();
+    weather.current.temperature = 19.0;
+    app.widget_runtime.weather.weather = Some(weather);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "No hourly forecast"), "{texts:?}");
+    assert!(has_text(&texts, "High 19°") && has_text(&texts, "Low 19°"), "{texts:?}");
+}
+
+#[test]
+fn schedule_tile_shows_next_event_strip_timeline_and_next_after() {
+    use chrono::{Local, TimeZone};
+    let today = Local::now().date_naive();
+    let tomorrow = today.succ_opt().unwrap();
+    let now = local_ts(today, 10, 6);
+    let next = event_fixture("next", "Design review", local_ts(today, 10, 30), local_ts(today, 11, 0), None);
+    let after = event_fixture("after", "Team lunch", local_ts(today, 12, 30), local_ts(today, 13, 0), None);
+    let later = event_fixture("later", "Planning", local_ts(tomorrow, 10, 0), local_ts(tomorrow, 11, 0), None);
+    let mut app = widget_app(Widgets::new([Widget::MySchedule]));
+    freeze_home_now(&mut app, now);
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    app.widget_runtime.calendar.events_loaded = true;
+    app.widget_runtime.calendar.events = vec![next, after, later];
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Design review"), "next event title: {texts:?}");
+    assert!(has_text(&texts, "10:30–11:00 · in 24 min"), "local time + countdown: {texts:?}");
+    assert!(has_text(&texts, "Next · 12:30 Team lunch"), "next-after event: {texts:?}");
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(hook.strip.len(), 5, "five-day strip");
+    let today_dt = Local.from_local_datetime(&today.and_hms_opt(12, 0, 0).unwrap()).single().unwrap();
+    let wd = ferrocast_core::placeholders::format_unicode(&today_dt, "EEE");
+    assert!(has_text(&texts, &wd), "localized weekday `{wd}`: {texts:?}");
+    assert!(
+        hook.schedule_blocks.iter().any(|(f0, f1)| (f0 - 1.5 / 9.0).abs() < 0.005 && (f1 - 2.0 / 9.0).abs() < 0.005),
+        "Design review block in the 09:00-18:00 window: {:?}",
+        hook.schedule_blocks
+    );
+    assert!(
+        hook.schedule_blocks.iter().any(|(f0, f1)| (f0 - 3.5 / 9.0).abs() < 0.005 && (f1 - 4.0 / 9.0).abs() < 0.005),
+        "Team lunch block: {:?}",
+        hook.schedule_blocks
+    );
+    let now_f = hook.schedule_now.expect("now marker inside the working window");
+    assert!((now_f - ((10.0 + 6.0 / 60.0) - 9.0) / 9.0).abs() < 0.005, "now fraction {now_f}");
+}
+
+#[test]
+fn schedule_timeline_clamps_to_working_window_and_handles_all_day_events() {
+    use chrono::Local;
+    let today = Local::now().date_naive();
+    let tomorrow = today.succ_opt().unwrap();
+    let now = local_ts(today, 12, 0);
+    let all_day =
+        CalendarEvent { all_day: true, ..event_fixture("allday", "Offsite", local_ts(today, 0, 0), local_ts(today, 23, 59), None) };
+    let mut app = widget_app(Widgets::new([Widget::MySchedule]));
+    freeze_home_now(&mut app, now);
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    app.widget_runtime.calendar.events_loaded = true;
+    app.widget_runtime.calendar.events = vec![all_day];
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Offsite"), "{texts:?}");
+    assert!(has_text(&texts, "All day"), "all-day event label: {texts:?}");
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert!(hook.schedule_blocks.is_empty(), "all-day events do not break the timeline: {:?}", hook.schedule_blocks);
+    assert_eq!(hook.strip.len(), 5);
+
+    let early = event_fixture("early", "Early", local_ts(today, 8, 0), local_ts(today, 10, 0), None);
+    let late = event_fixture("late", "Late", local_ts(today, 19, 0), local_ts(today, 20, 0), None);
+    let crossing = event_fixture("cross", "Cross", local_ts(today, 17, 30), local_ts(today, 20, 0), None);
+    let mut app = widget_app(Widgets::new([Widget::MySchedule]));
+    freeze_home_now(&mut app, now);
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    app.widget_runtime.calendar.events_loaded = true;
+    app.widget_runtime.calendar.events = vec![early, late, crossing];
+    let _ = compact_texts(&mut app, vec![]);
+    let blocks = lw::hook(&app.ctx).unwrap().schedule_blocks;
+    assert_eq!(blocks.len(), 2, "event outside the window has no block: {blocks:?}");
+    assert!(blocks.iter().any(|(f0, f1)| f0.abs() < 0.005 && (f1 - 1.0 / 9.0).abs() < 0.005), "early event clamped at 09:00: {blocks:?}");
+    assert!(
+        blocks.iter().any(|(f0, f1)| (f0 - 8.5 / 9.0).abs() < 0.005 && (f1 - 1.0).abs() < 0.005),
+        "event crossing 18:00 is clamped: {blocks:?}"
+    );
+
+    let mut app = widget_app(Widgets::new([Widget::NextEvent]));
+    freeze_home_now(&mut app, now);
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    app.widget_runtime.calendar.events_loaded = true;
+    app.widget_runtime.calendar.events = vec![
+        event_fixture("n1", "Design review", local_ts(today, 15, 0), local_ts(today, 16, 0), None),
+        event_fixture("n2", "Planning", local_ts(tomorrow, 10, 0), local_ts(tomorrow, 11, 0), None),
+    ];
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Design review"), "{texts:?}");
+    assert!(has_text(&texts, "15:00–16:00 · in 3 h"), "time + countdown: {texts:?}");
+    assert!(has_text(&texts, "Today"), "day tag: {texts:?}");
+    assert!(has_text(&texts, "2 upcoming events"), "count line: {texts:?}");
+}
+
+#[test]
+fn now_playing_tile_shows_progress_times_state_and_controls() {
+    let mut app = playing_app(PlayState::Playing);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Song") && has_text(&texts, "Band") && has_text(&texts, "Record"), "{texts:?}");
+    assert!(has_text(&texts, "Playing"), "{texts:?}");
+    assert!(has_text(&texts, "0:10") && has_text(&texts, "3:20"), "progress times: {texts:?}");
+    let hook = lw::hook(&app.ctx).unwrap();
+    let (bar, frac) = hook.progress.expect("progress bar");
+    assert!((frac - 0.05).abs() < 0.001, "position/duration fraction: {frac}");
+    assert!(bar.width() > 100.0 && bar.height() < 8.0, "{bar:?}");
+    assert!(hook.play.is_some() && hook.playing == Some(true));
+
+    let mut paused = playing_app(PlayState::Paused);
+    let texts = compact_texts(&mut paused, vec![]);
+    assert!(has_text(&texts, "Paused"), "{texts:?}");
+    assert_eq!(lw::hook(&paused.ctx).unwrap().playing, Some(false));
+    fx_taken();
+    let play = lw::hook(&paused.ctx).unwrap().play.expect("play control");
+    click_compact(&mut paused, play.center());
+    assert!(fx_taken().contains(&"np cmd PlayPause".to_string()), "play/pause control stays actionable");
+}
+
+fn rich_widget_app(widgets: Widgets, dark: bool) -> App {
+    use chrono::Local;
+    let today = Local::now().date_naive();
+    let tomorrow = today.succ_opt().unwrap();
+    let now = local_ts(today, 10, 0);
+    let mut app = widget_app(widgets);
+    app.settings.now_playing = true;
+    app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+    freeze_home_now(&mut app, now);
+    let mono = ferrocast_core::nowplaying::mono_secs();
+    app.now_playing.set_enabled(true, mono);
+    app.now_playing.on_media(
+        mono,
+        Some(Snapshot {
+            bundle_id: "com.example.player".into(),
+            state: PlayState::Playing,
+            title: "Midnight City".into(),
+            artist: "M83".into(),
+            album: "Hurry Up".into(),
+            duration: 243.0,
+            position: 161.0,
+            artwork: Some(std::sync::Arc::new(png_art())),
+        }),
+    );
+    app.widget_runtime.weather.weather = Some(weather_fixture(now, TemperatureUnit::Celsius));
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    app.widget_runtime.calendar.events_loaded = true;
+    app.widget_runtime.calendar.events = vec![
+        event_fixture("e1", "Design review", local_ts(today, 10, 30), local_ts(today, 11, 0), None),
+        event_fixture("e2", "Planning", local_ts(tomorrow, 10, 0), local_ts(tomorrow, 11, 0), None),
+    ];
+    app.notes = vec![note_fixture("p1", "Pinned note", 10, Some(5)), note_fixture("r1", "Recent note", 200, None)];
+    app.chats = vec![chat_fixture("c-new", "Newer chat", now - 120), chat_fixture("c-old", "Older chat", now - 7200)];
+    app.frecency.record("builtin:timers", "", now - 120);
+    app.rebuild();
+    app.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
+    app
+}
+
+fn assert_card_content(texts: &[(String, Rect)], widget: Widget, dark: bool) {
+    let want: Vec<&str> = match widget {
+        Widget::RecentCommand => vec!["Timers", "Last run · 2 min ago"],
+        Widget::Activity => vec!["1 of 7 days", "Last 7 days"],
+        Widget::NowPlaying => vec!["Midnight City", "M83", "Playing"],
+        Widget::Notes => vec!["Pinned note", "Recent note"],
+        Widget::RecentChats => vec!["Newer chat", "Last answer · 2 min ago"],
+        Widget::Weather => vec!["High 41°", "Low 18°", "Partly cloudy"],
+        Widget::MySchedule => vec!["Design review", "Next · 10:00 Planning"],
+        Widget::NextEvent => vec!["Design review", "Today"],
+    };
+    for w in want {
+        assert!(
+            has_text(texts, w),
+            "dark={dark} {widget:?}: missing `{w}` in {:?}",
+            texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn all_eight_widgets_render_in_three_across_and_four_in_2x2_in_both_themes() {
+    for dark in [true, false] {
+        let groups_3 = [
+            vec![Widget::RecentCommand, Widget::Activity, Widget::NowPlaying],
+            vec![Widget::Notes, Widget::RecentChats, Widget::Weather],
+            vec![Widget::MySchedule, Widget::NextEvent],
+        ];
+        for group in groups_3 {
+            let mut app = rich_widget_app(Widgets::new(group.clone()), dark);
+            let texts = compact_texts(&mut app, vec![]);
+            let hook = lw::hook(&app.ctx).unwrap();
+            assert_eq!(hook.tiles.len(), group.len());
+            let row_y = hook.tiles[0].1.min.y;
+            let want_w = (ui::WIDTH - 2.0 * lw::INSET - lw::GAP * (group.len() as f32 - 1.0)) / group.len() as f32;
+            for (w, r) in &hook.tiles {
+                assert!((r.min.y - row_y).abs() < 0.01, "dark={dark}: one equal row: {:?}", hook.tiles);
+                assert!((r.width() - want_w).abs() < 0.01, "dark={dark}: equal widths: {:?}", hook.tiles);
+                assert!((r.height() - lw::TILE_H).abs() < 0.01);
+                assert!(r.max.x <= ui::WIDTH - lw::INSET + 0.01);
+                let title = match w {
+                    Widget::Weather => "Weather · Madrid".to_string(),
+                    other => lw::widget_label(*other).to_string(),
+                };
+                assert!(has_text(&texts, &title), "dark={dark} {w:?}: missing `{title}`");
+                assert_card_content(&texts, *w, dark);
+            }
+        }
+        let groups_4 = [
+            vec![Widget::RecentCommand, Widget::Activity, Widget::NowPlaying, Widget::Notes],
+            vec![Widget::RecentChats, Widget::Weather, Widget::MySchedule, Widget::NextEvent],
+        ];
+        for group in groups_4 {
+            let mut app = rich_widget_app(Widgets::new(group.clone()), dark);
+            let texts = compact_texts(&mut app, vec![]);
+            let hook = lw::hook(&app.ctx).unwrap();
+            assert_eq!(hook.tiles.len(), 4);
+            assert_eq!(hook.shell.height(), lw::shell_height(4));
+            let want_w = (ui::WIDTH - 2.0 * lw::INSET - lw::GAP) / 2.0;
+            let top = hook.tiles[0].1.min.y;
+            for (i, (w, r)) in hook.tiles.iter().enumerate() {
+                assert!((r.width() - want_w).abs() < 0.01, "dark={dark}: 2x2 width {:?}", hook.tiles);
+                let expected_y = top + (i / 2) as f32 * (lw::TILE_H + lw::GAP);
+                assert!((r.min.y - expected_y).abs() < 0.01, "dark={dark}: 2x2 row for index {i}");
+                let title = match w {
+                    Widget::Weather => "Weather · Madrid".to_string(),
+                    other => lw::widget_label(*other).to_string(),
+                };
+                assert!(has_text(&texts, &title), "dark={dark} {w:?}: missing `{title}`");
+                assert_card_content(&texts, *w, dark);
+            }
+        }
+    }
+}
+
+#[test]
+fn detail_sheets_are_restyled_acrylic_and_preserve_rows() {
+    let mut app = playing_app(PlayState::Playing);
+    app.settings.launcher_widgets = Widgets::new([Widget::NowPlaying]);
+    open_detail(&mut app, Widget::NowPlaying);
+    let d = compact_details(&mut app, vec![]);
+    let hook = lw::hook(&app.ctx).unwrap();
+    let panel = hook.detail_panel.expect("restyled detail panel");
+    assert!(panel.min.y >= lw::HEADER_H, "panel below the two-row header: {panel:?}");
+    assert!(panel.min.x >= lw::INSET && panel.max.x <= ui::WIDTH - lw::INSET);
+    let fills: Vec<Color32> = d.rects.iter().filter(|r| r.rect == panel).map(|r| r.fill).collect();
+    assert!(fills.iter().any(|c| c.a() > 200), "dark acrylic sheet fill: {fills:?}");
+    assert!(d.rects.iter().any(|r| r.rect == panel && r.stroke.width > 0.0), "rim stroke on the sheet");
+    assert!(has_detail_row(&app, "play-prev") && has_detail_row(&app, "play-pause") && has_detail_row(&app, "play-next"));
+    for (key, r) in &hook.detail_rows {
+        assert!(panel.contains_rect(*r), "row `{key}` inside the sheet: {r:?} vs {panel:?}");
+    }
+    click_detail(&mut app, "back");
+    assert!(lw::hook(&app.ctx).unwrap().detail.is_none());
+}
+
+fn save_widget_shot(dir: &std::path::Path, name: &str, app: &mut App, dark: bool, height: f32) {
+    app.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
+    app.ctx.set_pixels_per_point(2.0);
+    crate::app::load_fonts(&app.ctx, false);
+    let mut shot = super::shots::Shot::new();
+    let size = Vec2::new(ui::WIDTH, height);
+    let bg = if dark { Color32::from_gray(40) } else { Color32::from_gray(222) };
+    for _ in 0..24 {
+        shot.frame(app, size, false, bg);
+    }
+    let img = shot.frame(app, size, true, bg).expect("painted frame");
+    img.save(dir.join(format!("{name}-{}.png", if dark { "dark" } else { "light" }))).unwrap();
+}
+
+#[test]
+fn launcher_widget_shots() {
+    let Some(dir) = super::shots::dir() else { return };
+    let widgets = Widgets::new([Widget::RecentCommand, Widget::NowPlaying, Widget::Weather, Widget::MySchedule]);
+    let shell_h = lw::shell_height(4);
+    for dark in [true, false] {
+        let mut app = rich_widget_app(widgets.clone(), dark);
+        save_widget_shot(&dir, "launcher", &mut app, dark, shell_h);
+    }
+    let mut edit = rich_widget_app(widgets.clone(), true);
+    edit.widget_runtime.edit = true;
+    save_widget_shot(&dir, "launcher-edit", &mut edit, true, shell_h);
+    for (name, widget) in [("detail-weather", Widget::Weather), ("detail-schedule", Widget::MySchedule)] {
+        let mut app = rich_widget_app(widgets.clone(), true);
+        app.widget_runtime.detail = Some(widget);
+        save_widget_shot(&dir, name, &mut app, true, ui::HEIGHT);
+    }
 }

@@ -2224,3 +2224,19 @@ Now	Ahora	Jetzt	Maintenant	Agora	現在	现在
 Enable Now playing in Settings to control the track here	Activa «Reproduciendo ahora» en Ajustes para controlar la pista aquí	Aktiviere „Aktuelle Wiedergabe“ in den Einstellungen, um den Titel hier zu steuern	Activez « En cours de lecture » dans Réglages pour contrôler la piste ici	Ative “Tocando agora” nos Ajustes para controlar a faixa aqui	設定で「再生中の表示」を有効にすると、ここで曲を操作できます	在设置中启用“正在播放”以在此控制曲目
 {n} upcoming events	{n} próximos eventos	{n} bevorstehende Ereignisse	{n} événements à venir	{n} eventos próximos	今後の予定 {n} 件	{n} 个即将到来的事件
 Conversation not found	Conversación no encontrada	Unterhaltung nicht gefunden	Conversation introuvable	Conversa não encontrada	会話が見つかりません	未找到对话
+{count} of {max}	{count} de {max}	{count} von {max}	{count} sur {max}	{count} de {max}	{count} / {max}	{count}/{max}
+Edit widgets	Editar widgets	Widgets bearbeiten	Modifier les widgets	Editar widgets	ウィジェットを編集	编辑小组件
+Edit mode · use the move buttons to reorder widgets	Modo edición · usa los botones de mover para reordenar los widgets	Bearbeitungsmodus · Widgets mit den Verschieben-Tasten neu anordnen	Mode édition · utilisez les boutons de déplacement pour réorganiser les widgets	Modo de edição · use os botões de mover para reordenar os widgets	編集モード · 移動ボタンでウィジェットを並べ替えます	编辑模式 · 使用移动按钮重新排列小组件
+Use … for options and Edit widgets to reorder	Usa … para opciones y «Editar widgets» para reordenar	… für Optionen und „Widgets bearbeiten“ zum Neuanordnen	Utilisez … pour les options et « Modifier les widgets » pour réorganiser	Use … para opções e “Editar widgets” para reordenar	… でオプション、ウィジェットを編集で並べ替え	使用 … 查看选项，使用“编辑小组件”重新排列
+Last run · {when}	Última ejecución · {when}	Letzter Lauf · {when}	Dernière exécution · {when}	Última execução · {when}	前回の実行 · {when}	上次运行 · {when}
+Repeat	Repetir	Wiederholen	Répéter	Repetir	繰り返す	重复
+Playing	En reproducción	Wird abgespielt	Lecture en cours	Reproduzindo	再生中	正在播放
+Paused	En pausa	Pausiert	En pause	Pausado	一時停止中	已暂停
+High {n}°	Máx {n}°	Höchst. {n}°	Max {n}°	Máx. {n}°	最高 {n}°	最高 {n}°
+Low {n}°	Mín {n}°	Tiefst. {n}°	Min {n}°	Mín. {n}°	最低 {n}°	最低 {n}°
+Next · {time} {title}	Después · {time} {title}	Danach · {time} {title}	Ensuite · {time} {title}	Depois · {time} {title}	次 · {time} {title}	之后 · {time} {title}
+in {n} min	en {n} min	in {n} Min.	dans {n} min	em {n} min	{n}分後	{n} 分钟后
+in {n} h	en {n} h	in {n} Std.	dans {n} h	em {n} h	{n}時間後	{n} 小时后
+in {n} d	en {n} d	in {n} Tg.	dans {n} j	em {n} d	{n}日後	{n} 天后
+Last 7 days	Últimos 7 días	Letzte 7 Tage	7 derniers jours	Últimos 7 dias	直近7日間	最近 7 天
+Last answer · {when}	Última respuesta · {when}	Letzte Antwort · {when}	Dernière réponse · {when}	Última resposta · {when}	最後の回答 · {when}	上次回答 · {when}

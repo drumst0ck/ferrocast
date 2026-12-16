@@ -1,28 +1,67 @@
-//! Compact launcher home: branded search header geometry and the local widget tiles.
+//! Compact launcher home: Obsidian Glass shell geometry, rich local widget tiles and detail sheets.
 //!
 //! The persisted selection and order and every piece of data come from
 //! `ferrocast_core::widgets`; media playback goes through the existing notch player command
 //! effect. Nothing here polls, spawns threads or runs a command on its own.
 
 use crate::ui::Palette;
+use egui::epaint::{RectShape, Vertex};
 use egui::{Align2, Color32, Context, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2};
 use ferrocast_core::calendar::{AccessStatus, CalendarError, CalendarEvent};
 use ferrocast_core::i18n::{tr, trf};
 use ferrocast_core::nowplaying::{Media, PlayState};
+use ferrocast_core::placeholders::format_unicode;
 use ferrocast_core::weather::{Weather, WeatherCondition, WeatherError};
-use ferrocast_core::widgets::{Activity, ChatSummary, NotesSummary, TemperatureUnit, WeatherConfig, Widget};
+use ferrocast_core::widgets::{Activity, ChatSummary, NoteSummary, NotesSummary, TemperatureUnit, WeatherConfig, Widget};
 use std::sync::Arc;
 use std::time::Instant;
 
-pub const SHELL_RADIUS: f32 = 22.0;
-pub const HEADER_H: f32 = crate::ui::COMPACT_HEIGHT;
-pub const TILE_H: f32 = 65.0;
-pub const GAP: f32 = 8.0;
-pub const INSET: f32 = 8.0;
-pub const TILE_RADIUS: f32 = 14.0;
-const DOTS_SIZE: f32 = 24.0;
-const ART_SIZE: f32 = 44.0;
-const PLAY_SIZE: f32 = 28.0;
+pub const SHELL_RADIUS: f32 = 24.0;
+pub const HEADER_H: f32 = 96.0;
+pub const TILE_H: f32 = 160.0;
+pub const GAP: f32 = 12.0;
+pub const INSET: f32 = 18.0;
+pub const BOTTOM_INSET: f32 = 13.0;
+pub const TILE_RADIUS: f32 = 16.0;
+pub const HINT_GAP: f32 = 9.0;
+pub const HINT_H: f32 = 16.0;
+pub const TOP_PAD: f32 = 14.0;
+pub const UTILITY_H: f32 = 28.0;
+pub const SEARCH_GAP: f32 = 10.0;
+pub const SEARCH_H: f32 = 44.0;
+const DOTS_SIZE: f32 = 26.0;
+const ART_SIZE: f32 = 46.0;
+const PLAY_SIZE: f32 = 24.0;
+const TILE_PAD_X: f32 = 13.0;
+const TILE_PAD_TOP: f32 = 11.0;
+const TILE_HEAD_H: f32 = 20.0;
+const CONTENT_TOP: f32 = TILE_PAD_TOP + TILE_HEAD_H + 5.0;
+const CONTENT_BOTTOM_PAD: f32 = 11.0;
+const WORK_START_HOUR: u32 = 9;
+const WORK_END_HOUR: u32 = 18;
+
+/// Utility row, vector mark and search box of the compact two-row header.
+#[derive(Clone, Copy, Debug)]
+pub struct HeaderLayout {
+    pub utility: Rect,
+    pub mark: Rect,
+    pub search: Rect,
+}
+
+/// Header geometry inside `shell`: a utility row (mark, wordmark, usage, edit toggle) above a
+/// search row.
+pub fn header_layout(shell: Rect) -> HeaderLayout {
+    let utility = Rect::from_min_size(
+        Pos2::new(shell.min.x + INSET, shell.min.y + TOP_PAD),
+        Vec2::new((shell.width() - 2.0 * INSET).max(0.0), UTILITY_H),
+    );
+    let mark = Rect::from_center_size(Pos2::new(utility.min.x + 13.0, utility.center().y), Vec2::splat(26.0));
+    let search = Rect::from_min_size(
+        Pos2::new(shell.min.x + INSET, shell.min.y + TOP_PAD + UTILITY_H + SEARCH_GAP),
+        Vec2::new((shell.width() - 2.0 * INSET).max(0.0), SEARCH_H),
+    );
+    HeaderLayout { utility, mark, search }
+}
 
 #[derive(Clone, Debug)]
 pub struct TileSlot {
@@ -43,6 +82,8 @@ pub struct HomeLayout {
 pub struct WidgetRuntime {
     /// Widget whose detail panel is open on the compact home, if any.
     pub detail: Option<Widget>,
+    /// Edit widgets mode: grips and move buttons instead of dragging (no drag in T2 yet).
+    pub edit: bool,
     pub weather: WeatherRuntime,
     pub calendar: CalendarRuntime,
     /// Unsaved text in the Settings → Weather city field (`None`: show the persisted city).
@@ -102,6 +143,7 @@ pub struct HomeState {
     pub widgets: Vec<Widget>,
     pub recent_id: Option<String>,
     pub recent_title: Option<String>,
+    pub recent_last_used: Option<i64>,
     pub activity: Activity,
     pub media_enabled: bool,
     pub media: Option<Media>,
@@ -110,6 +152,7 @@ pub struct HomeState {
     pub weather: WeatherCard,
     pub calendar: CalendarCard,
     pub detail: Option<Widget>,
+    pub edit: bool,
     pub now: i64,
     pub dark: bool,
 }
@@ -146,13 +189,13 @@ pub fn row_count(widget_count: usize) -> usize {
     }
 }
 
-/// Height of the compact shell: the branded header, plus the tile rows, gaps and bottom inset.
+/// Height of the compact shell: the two-row header, the tile rows, the footer hint and insets.
 pub fn shell_height(widget_count: usize) -> f32 {
     let rows = row_count(widget_count);
     if rows == 0 {
         HEADER_H
     } else {
-        HEADER_H + GAP + rows as f32 * TILE_H + (rows.saturating_sub(1)) as f32 * GAP + INSET
+        HEADER_H + GAP + rows as f32 * TILE_H + (rows.saturating_sub(1)) as f32 * GAP + HINT_GAP + HINT_H + BOTTOM_INSET
     }
 }
 
@@ -180,34 +223,262 @@ pub fn layout(shell: Rect, widgets: &[Widget]) -> HomeLayout {
                 Pos2::new(shell.min.x + INSET + col as f32 * (w + GAP), top + row as f32 * (TILE_H + GAP)),
                 Vec2::new(w, TILE_H),
             );
-            let dots = Rect::from_center_size(Pos2::new(rect.max.x - 20.0, rect.min.y + 20.0), Vec2::splat(DOTS_SIZE));
+            let dots = Rect::from_min_size(Pos2::new(rect.max.x - 35.0, rect.min.y + 8.0), Vec2::splat(DOTS_SIZE));
             TileSlot { widget: *widget, rect, dots }
         })
         .collect();
     HomeLayout { header, tiles }
 }
 
+/// Chrome rectangles recorded for the headless test hook (header lives in draw.rs).
+#[derive(Clone, Copy, Debug)]
+pub struct ChromeRects {
+    pub shell: Rect,
+    pub header: Rect,
+    pub logo: Rect,
+    pub quick_ai: Rect,
+    pub search: Rect,
+    pub search_icon: Rect,
+    pub usage: Rect,
+    pub edit_toggle: Rect,
+}
+
+/// Obsidian Glass colours derived for the compact home only (Settings and other chrome keep the
+/// regular palette).
+#[derive(Clone, Copy)]
+struct Glass {
+    text: Color32,
+    text2: Color32,
+    text3: Color32,
+    accent: Color32,
+    accent_text: Color32,
+    accent_soft: Color32,
+    accent_line: Color32,
+    accent_ink: Color32,
+    shell_base: Color32,
+    sheen_top: Color32,
+    rim: Color32,
+    inner_rim: Color32,
+    accent_glow: Color32,
+    tile_base: Color32,
+    tile_top: Color32,
+    tile_bottom: Color32,
+    tile_top_hot: Color32,
+    tile_bottom_hot: Color32,
+    tile_border: Color32,
+    tile_border_hot: Color32,
+    chrome: Color32,
+    chrome_hover: Color32,
+    track: Color32,
+    kbd: Color32,
+    panel: Color32,
+    panel_border: Color32,
+    row: Color32,
+    row_hover: Color32,
+    play_fill: Color32,
+    play_icon: Color32,
+    purple: Color32,
+    cloud: Color32,
+    sun: Color32,
+    rain: Color32,
+    dark: bool,
+}
+
+fn glass(pal: &Palette, dark: bool) -> Glass {
+    let accent = if pal.custom { pal.accent } else { Color32::from_rgb(240, 83, 95) };
+    if dark {
+        Glass {
+            text: Color32::from_rgb(243, 244, 247),
+            text2: Color32::from_rgb(184, 188, 199),
+            text3: Color32::from_rgb(144, 150, 164),
+            accent,
+            accent_text: Color32::from_rgb(255, 201, 205),
+            accent_soft: Color32::from_rgba_unmultiplied(240, 83, 95, 38),
+            accent_line: Color32::from_rgba_unmultiplied(240, 83, 95, 98),
+            accent_ink: Color32::from_rgb(24, 6, 9),
+            shell_base: Color32::from_rgba_unmultiplied(10, 11, 16, 240),
+            sheen_top: Color32::from_rgba_unmultiplied(255, 255, 255, 30),
+            rim: Color32::from_white_alpha(34),
+            inner_rim: Color32::from_white_alpha(12),
+            accent_glow: Color32::from_rgba_unmultiplied(240, 83, 95, 14),
+            tile_base: Color32::from_white_alpha(18),
+            tile_top: Color32::from_white_alpha(30),
+            tile_bottom: Color32::from_white_alpha(6),
+            tile_top_hot: Color32::from_white_alpha(46),
+            tile_bottom_hot: Color32::from_white_alpha(12),
+            tile_border: Color32::from_white_alpha(22),
+            tile_border_hot: Color32::from_white_alpha(48),
+            chrome: Color32::from_white_alpha(20),
+            chrome_hover: Color32::from_white_alpha(34),
+            track: Color32::from_white_alpha(30),
+            kbd: Color32::from_white_alpha(22),
+            panel: Color32::from_rgba_unmultiplied(22, 23, 29, 246),
+            panel_border: Color32::from_white_alpha(36),
+            row: Color32::from_white_alpha(12),
+            row_hover: Color32::from_white_alpha(24),
+            play_fill: Color32::from_rgb(243, 244, 247),
+            play_icon: Color32::from_rgb(10, 11, 16),
+            purple: Color32::from_rgb(201, 182, 255),
+            cloud: Color32::from_rgb(233, 237, 245),
+            sun: Color32::from_rgb(255, 211, 138),
+            rain: Color32::from_rgb(142, 197, 255),
+            dark,
+        }
+    } else {
+        Glass {
+            text: Color32::from_rgb(23, 24, 28),
+            text2: Color32::from_rgb(74, 77, 86),
+            text3: Color32::from_rgb(104, 108, 118),
+            accent,
+            accent_text: Color32::from_rgb(163, 36, 48),
+            accent_soft: Color32::from_rgba_unmultiplied(240, 83, 95, 30),
+            accent_line: Color32::from_rgba_unmultiplied(216, 58, 72, 90),
+            accent_ink: Color32::from_rgb(24, 6, 9),
+            shell_base: Color32::from_rgba_unmultiplied(250, 249, 246, 248),
+            sheen_top: Color32::from_rgba_unmultiplied(255, 255, 255, 150),
+            rim: Color32::from_black_alpha(34),
+            inner_rim: Color32::from_white_alpha(160),
+            accent_glow: Color32::from_rgba_unmultiplied(240, 83, 95, 8),
+            tile_base: Color32::from_rgba_unmultiplied(255, 255, 252, 232),
+            tile_top: Color32::from_rgba_unmultiplied(255, 255, 255, 90),
+            tile_bottom: Color32::from_rgba_unmultiplied(255, 255, 255, 12),
+            tile_top_hot: Color32::from_rgba_unmultiplied(255, 255, 255, 130),
+            tile_bottom_hot: Color32::from_rgba_unmultiplied(255, 255, 255, 24),
+            tile_border: Color32::from_black_alpha(22),
+            tile_border_hot: Color32::from_black_alpha(48),
+            chrome: Color32::from_black_alpha(14),
+            chrome_hover: Color32::from_black_alpha(24),
+            track: Color32::from_black_alpha(24),
+            kbd: Color32::from_black_alpha(14),
+            panel: Color32::from_rgba_unmultiplied(255, 255, 252, 248),
+            panel_border: Color32::from_black_alpha(32),
+            row: Color32::from_black_alpha(10),
+            row_hover: Color32::from_black_alpha(20),
+            play_fill: Color32::from_rgb(23, 24, 28),
+            play_icon: Color32::from_rgb(255, 255, 252),
+            purple: Color32::from_rgb(142, 111, 224),
+            cloud: Color32::from_rgb(90, 96, 110),
+            sun: Color32::from_rgb(224, 145, 32),
+            rain: Color32::from_rgb(54, 118, 196),
+            dark,
+        }
+    }
+}
+
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round().clamp(0.0, 255.0) as u8;
+    Color32::from_rgba_premultiplied(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()), l(a.a(), b.a()))
+}
+
+/// Vertical gradient inside a rounded rectangle, built as a small triangle mesh. Used to
+/// approximate the glass sheen, tile surfaces and gradient bars without extra dependencies.
+fn paint_gradient_rect(p: &egui::Painter, rect: Rect, rounding: f32, top: Color32, bottom: Color32) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    if top == bottom {
+        p.rect_filled(rect, rounding, top);
+        return;
+    }
+    let r = rounding.min(rect.width() / 2.0).min(rect.height() / 2.0).max(0.0);
+    let bands = ((rect.height() / 4.0).ceil() as usize).clamp(6, 40);
+    let mut mesh = egui::Mesh::default();
+    let inset_at = |y: f32| -> f32 {
+        if r <= 0.0 {
+            return 0.0;
+        }
+        let dy = if y < rect.min.y + r {
+            (rect.min.y + r) - y
+        } else if y > rect.max.y - r {
+            y - (rect.max.y - r)
+        } else {
+            0.0
+        };
+        if dy <= 0.0 {
+            0.0
+        } else if dy >= r {
+            r
+        } else {
+            r - (r * r - dy * dy).max(0.0).sqrt()
+        }
+    };
+    for i in 0..bands {
+        let t0 = i as f32 / bands as f32;
+        let t1 = (i + 1) as f32 / bands as f32;
+        let y0 = rect.min.y + rect.height() * t0;
+        let y1 = rect.min.y + rect.height() * t1;
+        let in0 = inset_at(y0);
+        let in1 = inset_at(y1);
+        let c0 = lerp_color(top, bottom, t0);
+        let c1 = lerp_color(top, bottom, t1);
+        let base = mesh.vertices.len() as u32;
+        mesh.vertices.push(Vertex { pos: Pos2::new(rect.min.x + in0, y0), uv: Pos2::ZERO, color: c0 });
+        mesh.vertices.push(Vertex { pos: Pos2::new(rect.max.x - in0, y0), uv: Pos2::ZERO, color: c0 });
+        mesh.vertices.push(Vertex { pos: Pos2::new(rect.max.x - in1, y1), uv: Pos2::ZERO, color: c1 });
+        mesh.vertices.push(Vertex { pos: Pos2::new(rect.min.x + in1, y1), uv: Pos2::ZERO, color: c1 });
+        mesh.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    p.add(egui::Shape::mesh(mesh));
+}
+
+/// Layered rounded shell: dark/light translucent base, top sheen, bottom accent glow and rim
+/// highlights.
+pub fn paint_shell(ui: &Ui, pal: &Palette, shell: Rect, radius: f32, dark: bool) {
+    let g = glass(pal, dark);
+    let p = ui.painter();
+    p.rect_filled(shell, radius, g.shell_base);
+    let sheen = Rect::from_min_max(shell.min, Pos2::new(shell.max.x, shell.min.y + shell.height() * 0.58));
+    paint_gradient_rect(p, sheen, radius, g.sheen_top, Color32::TRANSPARENT);
+    paint_gradient_rect(p, shell, radius, Color32::TRANSPARENT, g.accent_glow);
+    p.rect_stroke(shell, radius, Stroke::new(1.0, g.rim), StrokeKind::Inside);
+    p.rect_stroke(shell.shrink(1.5), (radius - 1.5).max(0.0), Stroke::new(1.0, g.inner_rim), StrokeKind::Inside);
+}
+
+fn draw_tile_surface(p: &egui::Painter, rect: Rect, g: &Glass, hot: bool) {
+    p.rect_filled(rect, TILE_RADIUS, g.tile_base);
+    let (top, bottom) = if hot { (g.tile_top_hot, g.tile_bottom_hot) } else { (g.tile_top, g.tile_bottom) };
+    paint_gradient_rect(p, rect, TILE_RADIUS, top, bottom);
+    let border = if hot { g.tile_border_hot } else { g.tile_border };
+    p.rect_stroke(rect, TILE_RADIUS, Stroke::new(1.0, border), StrokeKind::Inside);
+    // top rim highlight
+    let inner = rect.shrink(1.0);
+    p.rect_stroke(
+        inner,
+        (TILE_RADIUS - 1.0).max(0.0),
+        Stroke::new(1.0, if g.dark { Color32::from_white_alpha(14) } else { Color32::from_white_alpha(120) }),
+        StrokeKind::Inside,
+    );
+}
+
+fn content_rect(rect: Rect) -> Rect {
+    Rect::from_min_max(
+        Pos2::new(rect.min.x + TILE_PAD_X, rect.min.y + CONTENT_TOP),
+        Pos2::new(rect.max.x - TILE_PAD_X, rect.max.y - CONTENT_BOTTOM_PAD),
+    )
+}
+
 pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> Option<HomeAction> {
     let layout = layout(shell, &state.widgets);
+    let g = glass(pal, state.dark);
     let mut action = None;
     let mut tiles = Vec::new();
     let mut dots = Vec::new();
-    let mut ring = None;
-    let mut artwork = None;
-    let mut play = None;
-    let mut playing = None;
-    let mut detail_rows = Vec::new();
+    let mut rec = TileRecords::default();
+    let mut detail_panel = None;
     if let Some(detail) = state.detail {
-        action = draw_detail(ui, pal, shell, state, detail, &mut detail_rows);
+        action = draw_detail(ui, pal, state.dark, shell, state, detail, &mut rec.detail_rows, &mut detail_panel);
     } else {
         for (index, slot) in layout.tiles.iter().enumerate() {
-            if let Some(next) = draw_tile(ui, pal, index, slot, state, &mut ring, &mut artwork, &mut play, &mut playing) {
+            if let Some(next) = draw_tile(ui, &g, index, slot, state, &mut rec) {
                 if action.is_none() {
                     action = Some(next);
                 }
             }
             tiles.push((slot.widget, slot.rect));
             dots.push((slot.widget, slot.dots));
+        }
+        if !state.widgets.is_empty() {
+            rec.hint = draw_hint(ui, &g, shell, &layout, state);
         }
     }
     #[cfg(test)]
@@ -217,316 +488,184 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
             header: layout.header,
             logo: Rect::NOTHING,
             quick_ai: Rect::NOTHING,
+            search: Rect::NOTHING,
+            search_icon: Rect::NOTHING,
+            usage: Rect::NOTHING,
+            edit_toggle: Rect::NOTHING,
+            hint: None,
             tiles: vec![],
             dots: vec![],
+            move_buttons: vec![],
             ring: None,
             artwork: None,
             play: None,
             playing: None,
+            progress: None,
+            sparkline: None,
+            schedule_blocks: vec![],
+            schedule_now: None,
+            strip: vec![],
             detail: None,
+            detail_panel: None,
             detail_rows: vec![],
         });
         hook.shell = shell;
         hook.header = layout.header;
         hook.tiles = tiles;
         hook.dots = dots;
-        hook.ring = ring;
-        hook.artwork = artwork;
-        hook.play = play;
-        hook.playing = playing;
+        hook.hint = rec.hint;
+        hook.move_buttons = rec.move_buttons;
+        hook.ring = rec.ring;
+        hook.artwork = rec.artwork;
+        hook.play = rec.play;
+        hook.playing = rec.playing;
+        hook.progress = rec.progress;
+        hook.sparkline = rec.sparkline;
+        hook.schedule_blocks = rec.schedule_blocks;
+        hook.schedule_now = rec.schedule_now;
+        hook.strip = rec.strip;
         hook.detail = state.detail;
-        hook.detail_rows = detail_rows;
+        hook.detail_panel = detail_panel;
+        hook.detail_rows = rec.detail_rows;
         ui.ctx().data_mut(|d| d.insert_temp(Id::new("widget-home-hook"), hook));
     }
     #[cfg(not(test))]
-    let _ = (layout.header, tiles, dots, ring, artwork, play, playing, detail_rows);
+    let _ = (layout.header, tiles, dots, rec, detail_panel);
     action
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw_tile(
-    ui: &mut Ui,
-    pal: &Palette,
-    index: usize,
-    slot: &TileSlot,
-    state: &HomeState,
-    ring: &mut Option<(Rect, f32)>,
-    artwork: &mut Option<Rect>,
-    play: &mut Option<Rect>,
-    playing: &mut Option<bool>,
-) -> Option<HomeAction> {
-    let rect = slot.rect;
-    let mut action = None;
-    match slot.widget {
-        Widget::RecentCommand => {
-            let actionable = state.recent_id.is_some() && state.recent_title.is_some();
-            let resp = actionable.then(|| {
-                ui.interact(rect, Id::new(("widget-tile", index, slot.widget)), Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-            });
-            if let Some(r) = &resp {
-                if r.clicked() {
-                    if let Some(id) = &state.recent_id {
-                        action = Some(HomeAction::RunRecent(id.clone()));
-                    }
-                }
-            }
-            let hot = resp.as_ref().is_some_and(|r| r.hovered() || r.is_pointer_button_down_on());
-            draw_surface(ui, rect, pal, state.dark, hot);
-            let p = ui.painter();
-            let tx = rect.min.x + 14.0;
-            let max_w = (rect.max.x - 36.0 - tx).max(20.0);
-            p.text(
-                Pos2::new(tx, rect.center().y - 10.0),
-                Align2::LEFT_CENTER,
-                tr("Recent command"),
-                FontId::proportional(11.0),
-                pal.sub_strong,
-            );
-            if let Some(title) = &state.recent_title {
-                let shown = elide_text(p, title, FontId::proportional(14.0), max_w);
-                p.text(Pos2::new(tx, rect.center().y + 10.0), Align2::LEFT_CENTER, shown, FontId::proportional(14.0), pal.text);
-            } else {
-                let shown = elide_text(p, &tr("No recent command"), FontId::proportional(12.5), max_w);
-                p.text(Pos2::new(tx, rect.center().y + 10.0), Align2::LEFT_CENTER, shown, FontId::proportional(12.5), pal.sub);
-            }
-        }
-        Widget::Activity => {
-            draw_surface(ui, rect, pal, state.dark, false);
-            let center = Pos2::new(rect.min.x + 28.0, rect.center().y);
-            let radius = 14.0;
-            let fraction = (state.activity.recorded_days as f32 / ferrocast_core::widgets::ACTIVITY_DAYS as f32).clamp(0.0, 1.0);
-            {
-                let p = ui.painter();
-                let tx = center.x + radius + 12.0;
-                let max_w = (rect.max.x - 40.0 - tx).max(20.0);
-                p.text(
-                    Pos2::new(tx, rect.center().y - 10.0),
-                    Align2::LEFT_CENTER,
-                    tr("Activity"),
-                    FontId::proportional(11.0),
-                    pal.sub_strong,
-                );
-                let label = trf("{n} of 7 days", &[("n", &state.activity.recorded_days.to_string())]);
-                let shown = elide_text(p, &label, FontId::proportional(13.0), max_w);
-                p.text(Pos2::new(tx, rect.center().y + 10.0), Align2::LEFT_CENTER, shown, FontId::proportional(13.0), pal.text);
-                p.circle_stroke(center, radius, Stroke::new(3.0, pal.field.gamma_multiply(2.4)));
-                if fraction >= 1.0 {
-                    p.circle_stroke(center, radius, Stroke::new(3.0, pal.accent));
-                } else if fraction > 0.0 {
-                    let points = arc_points(center, radius, -std::f32::consts::FRAC_PI_2, fraction * std::f32::consts::TAU, 28);
-                    p.add(egui::Shape::line(points, Stroke::new(3.0, pal.accent)));
-                }
-            }
-            *ring = Some((Rect::from_center_size(center, Vec2::splat(radius * 2.0)), fraction));
-        }
-        Widget::NowPlaying => {
-            let media = state.media.as_ref();
-            let disabled = !state.media_enabled;
-            let tile_resp = if disabled {
-                Some(
-                    ui.interact(rect, Id::new(("widget-tile", index, slot.widget)), Sense::click())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(tr("Open Settings")),
-                )
-            } else {
-                Some(
-                    ui.interact(rect, Id::new(("widget-tile", index, slot.widget)), Sense::click())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand),
-                )
-            };
-            if tile_resp.as_ref().is_some_and(|r| r.clicked()) {
-                action = Some(if disabled { HomeAction::OpenMediaSettings } else { HomeAction::OpenDetail(Widget::NowPlaying) });
-            }
-            let hot = tile_resp.as_ref().is_some_and(|r| r.hovered() || r.is_pointer_button_down_on());
-            draw_surface(ui, rect, pal, state.dark, hot);
-            let art_rect =
-                Rect::from_min_size(Pos2::new(slot.dots.min.x - 8.0 - ART_SIZE, rect.center().y - ART_SIZE / 2.0), Vec2::splat(ART_SIZE));
-            let play_rect = Rect::from_min_size(Pos2::new(rect.min.x + 14.0, rect.center().y - PLAY_SIZE / 2.0), Vec2::splat(PLAY_SIZE));
-            let (text_x, text_max) =
-                if media.is_some() { (play_rect.max.x + 10.0, art_rect.min.x - 8.0) } else { (rect.min.x + 14.0, art_rect.min.x - 8.0) };
-            let max_w = (text_max - text_x).max(20.0);
-            let texture = media.and_then(|m| artwork_texture(ui, m));
-            {
-                let p = ui.painter();
-                p.rect_filled(art_rect, 10.0, if state.dark { pal.lift(1.9) } else { pal.lift(1.4) });
-                p.rect_stroke(art_rect, 10.0, Stroke::new(1.0, tile_stroke(pal, state.dark)), StrokeKind::Inside);
-                if let Some(tex) = &texture {
-                    let r = crate::ui::fit(art_rect.shrink(1.0), tex.size_vec2());
-                    p.image(tex.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-                } else {
-                    p.text(art_rect.center(), Align2::CENTER_CENTER, "♪", FontId::proportional(20.0), pal.sub_strong);
-                }
-                if let Some(m) = media {
-                    let title = if m.title.trim().is_empty() { tr("Now playing").into_owned() } else { m.title.clone() };
-                    let sub = if !m.artist.trim().is_empty() {
-                        m.artist.clone()
-                    } else if !m.album.trim().is_empty() {
-                        m.album.clone()
-                    } else {
-                        tr("Now playing").into_owned()
-                    };
-                    let shown_title = elide_text(p, &title, FontId::proportional(13.5), max_w);
-                    p.text(
-                        Pos2::new(text_x, rect.center().y - 10.0),
-                        Align2::LEFT_CENTER,
-                        shown_title,
-                        FontId::proportional(13.5),
-                        pal.text,
-                    );
-                    let shown_sub = elide_text(p, &sub, FontId::proportional(11.5), max_w);
-                    p.text(
-                        Pos2::new(text_x, rect.center().y + 10.0),
-                        Align2::LEFT_CENTER,
-                        shown_sub,
-                        FontId::proportional(11.5),
-                        pal.sub_strong,
-                    );
-                } else if state.media_enabled {
-                    p.text(
-                        Pos2::new(text_x, rect.center().y - 10.0),
-                        Align2::LEFT_CENTER,
-                        tr("Now Playing"),
-                        FontId::proportional(11.0),
-                        pal.sub_strong,
-                    );
-                    let shown = elide_text(p, &tr("Nothing playing"), FontId::proportional(13.0), max_w);
-                    p.text(Pos2::new(text_x, rect.center().y + 10.0), Align2::LEFT_CENTER, shown, FontId::proportional(13.0), pal.text);
-                } else {
-                    p.text(
-                        Pos2::new(text_x, rect.center().y - 10.0),
-                        Align2::LEFT_CENTER,
-                        tr("Now Playing"),
-                        FontId::proportional(11.0),
-                        pal.sub_strong,
-                    );
-                    let shown = elide_text(p, &tr("Enable in Settings"), FontId::proportional(12.5), max_w);
-                    p.text(
-                        Pos2::new(text_x, rect.center().y + 10.0),
-                        Align2::LEFT_CENTER,
-                        shown,
-                        FontId::proportional(12.5),
-                        pal.accent_text,
-                    );
-                }
-            }
-            *artwork = Some(art_rect);
-            if let Some(m) = media {
-                let is_playing = m.state == PlayState::Playing;
-                *playing = Some(is_playing);
-                *play = Some(play_rect);
-                let resp = ui
-                    .interact(play_rect, Id::new(("widget-play", index)), Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(tr(if is_playing { "Pause" } else { "Play" }));
-                {
-                    let p = ui.painter();
-                    let c = play_rect.center();
-                    let radius = PLAY_SIZE / 2.0;
-                    let fill = if resp.hovered() || resp.is_pointer_button_down_on() {
-                        pal.sel
-                    } else if state.dark {
-                        pal.lift(1.9)
-                    } else {
-                        pal.lift(1.35)
-                    };
-                    p.circle_filled(c, radius, fill);
-                    p.circle_stroke(c, radius, Stroke::new(1.0, tile_stroke(pal, state.dark)));
-                    if is_playing {
-                        for dx in [-2.75, 0.75] {
-                            p.rect_filled(Rect::from_min_size(Pos2::new(c.x + dx, c.y - 5.5), Vec2::new(3.0, 11.0)), 1.0, pal.text);
-                        }
-                    } else {
-                        p.add(egui::Shape::convex_polygon(
-                            vec![Pos2::new(c.x - 4.0, c.y - 6.0), Pos2::new(c.x - 4.0, c.y + 6.0), Pos2::new(c.x + 6.0, c.y)],
-                            pal.text,
-                            Stroke::NONE,
-                        ));
-                    }
-                }
-                if resp.clicked() {
-                    action = Some(HomeAction::PlayPause);
-                }
-            }
-        }
-        Widget::Notes => {
-            let title = state
-                .notes
-                .pinned
-                .first()
-                .or_else(|| state.notes.recent.first())
-                .map(|n| n.title.clone())
-                .unwrap_or_else(|| tr("No notes yet").into_owned());
-            if let Some(a) = draw_simple_tile(ui, pal, state, index, slot, tr("Notes").as_ref(), &title, false) {
-                action = Some(a);
-            }
-        }
-        Widget::RecentChats => {
-            let title = state.chats.first().map(|c| c.title.clone()).unwrap_or_else(|| tr("No recent chats").into_owned());
-            if let Some(a) = draw_simple_tile(ui, pal, state, index, slot, tr("Recent chats").as_ref(), &title, false) {
-                action = Some(a);
-            }
-        }
+#[derive(Default)]
+struct TileRecords {
+    hint: Option<Rect>,
+    move_buttons: Vec<(Widget, isize, Rect)>,
+    ring: Option<(Rect, f32)>,
+    artwork: Option<Rect>,
+    play: Option<Rect>,
+    playing: Option<bool>,
+    progress: Option<(Rect, f32)>,
+    sparkline: Option<Vec<Pos2>>,
+    schedule_blocks: Vec<(f32, f32)>,
+    schedule_now: Option<f32>,
+    strip: Vec<Rect>,
+    detail_rows: Vec<(String, Rect)>,
+}
+
+fn draw_hint(ui: &Ui, g: &Glass, shell: Rect, layout: &HomeLayout, state: &HomeState) -> Option<Rect> {
+    let bottom = layout.tiles.iter().map(|t| t.rect.max.y).fold(f32::MIN, f32::max);
+    if !bottom.is_finite() {
+        return None;
+    }
+    let rect = Rect::from_min_size(Pos2::new(shell.min.x, bottom + HINT_GAP), Vec2::new(shell.width(), HINT_H));
+    let text = if state.edit {
+        tr("Edit mode · use the move buttons to reorder widgets")
+    } else {
+        tr("Use … for options and Edit widgets to reorder")
+    };
+    let color = if state.edit { g.text2 } else { g.text3 };
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text.as_ref(), FontId::proportional(10.5), color);
+    Some(rect)
+}
+
+fn tile_title(widget: Widget, state: &HomeState) -> String {
+    match widget {
         Widget::Weather => {
             let w = &state.weather;
-            let label = if w.weather.is_some() && !w.city.trim().is_empty() {
+            if w.weather.is_some() && !w.city.trim().is_empty() {
                 format!("{} · {}", tr("Weather"), w.city.trim())
             } else {
                 tr("Weather").into_owned()
-            };
-            let (sub, actionable_color) = if let Some(weather) = &w.weather {
-                let deg = format!("{}°", weather.current.temperature.round() as i32);
-                (format!("{deg} · {}", tr(condition_key(weather.current.condition))), false)
-            } else if w.loading {
-                (tr("Loading…").into_owned(), false)
-            } else if let Some(e) = w.error {
-                (weather_error_text(e), true)
-            } else if !w.city.trim().is_empty() && !w.configured {
-                (tr("Save the city in Settings").into_owned(), true)
+            }
+        }
+        other => tr(widget_label(other)).into_owned(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_tile(ui: &mut Ui, g: &Glass, index: usize, slot: &TileSlot, state: &HomeState, rec: &mut TileRecords) -> Option<HomeAction> {
+    let rect = slot.rect;
+    let mut action = None;
+
+    let tile_resp =
+        ui.interact(rect, Id::new(("widget-tile", index, slot.widget)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let tile_resp =
+        if slot.widget == Widget::NowPlaying && !state.media_enabled { tile_resp.on_hover_text(tr("Open Settings")) } else { tile_resp };
+    let hot = tile_resp.hovered() || tile_resp.is_pointer_button_down_on();
+    draw_tile_surface(ui.painter(), rect, g, hot);
+
+    // ---- tile header: grip (edit mode), vector icon, title, move buttons (edit mode) and dots
+    let head_y = rect.min.y + TILE_PAD_TOP + TILE_HEAD_H / 2.0;
+    let title_x = if state.edit { rect.min.x + TILE_PAD_X + 14.0 } else { rect.min.x + TILE_PAD_X };
+    let actions_left = if state.edit {
+        let right_rect = Rect::from_center_size(Pos2::new(slot.dots.min.x - 2.0 - 12.0, head_y), Vec2::splat(24.0));
+        right_rect.min.x - 2.0 - 24.0
+    } else {
+        slot.dots.min.x
+    };
+    {
+        let p = ui.painter();
+        if state.edit {
+            paint_grip(p, Pos2::new(rect.min.x + TILE_PAD_X + 4.0, head_y), g.text3);
+        }
+        let icon_center = Pos2::new(title_x + 6.0, head_y);
+        paint_tile_icon(p, slot.widget, icon_center, g.text3);
+        let title = tile_title(slot.widget, state);
+        let title_max = (actions_left - 8.0 - (title_x + 16.0)).max(20.0);
+        let font = FontId::proportional(11.0);
+        let shown = elide_text(p, &title, font.clone(), title_max);
+        p.text(Pos2::new(title_x + 16.0, head_y), Align2::LEFT_CENTER, shown, font, g.text2);
+    }
+    if state.edit {
+        let count = state.widgets.len();
+        let right_rect = Rect::from_center_size(Pos2::new(slot.dots.min.x - 2.0 - 12.0, head_y), Vec2::splat(24.0));
+        let left_rect = Rect::from_center_size(Pos2::new(right_rect.min.x - 2.0 - 12.0, head_y), Vec2::splat(24.0));
+        let can_left = index > 0;
+        let can_right = index + 1 < count;
+        for (delta, r, enabled) in [(-1isize, left_rect, can_left), (1isize, right_rect, can_right)] {
+            let resp =
+                ui.interact(r, Id::new(("widget-move", index, slot.widget, delta)), if enabled { Sense::click() } else { Sense::hover() });
+            let resp = resp.on_hover_cursor(if enabled { egui::CursorIcon::PointingHand } else { egui::CursorIcon::Default });
+            if enabled {
+                rec.move_buttons.push((slot.widget, delta, r));
+            }
+            let p = ui.painter();
+            if resp.hovered() && enabled {
+                p.rect_filled(r, 7.0, g.chrome_hover);
+            }
+            let color = if enabled { g.text2 } else { g.text3.gamma_multiply(0.45) };
+            let c = r.center();
+            let pts = if delta < 0 {
+                vec![Pos2::new(c.x + 3.0, c.y - 4.5), Pos2::new(c.x - 2.0, c.y), Pos2::new(c.x + 3.0, c.y + 4.5)]
             } else {
-                (tr("Set a city in Settings").into_owned(), true)
+                vec![Pos2::new(c.x - 3.0, c.y - 4.5), Pos2::new(c.x + 2.0, c.y), Pos2::new(c.x - 3.0, c.y + 4.5)]
             };
-            let click = if !w.configured && w.weather.is_none() && !w.loading {
-                HomeAction::OpenWeatherSettings
-            } else {
-                HomeAction::OpenDetail(Widget::Weather)
-            };
-            if let Some(a) = draw_simple_tile_action(ui, pal, state, index, slot, &label, &sub, actionable_color, click) {
-                action = Some(a);
+            p.add(egui::Shape::line(pts, Stroke::new(1.6, color)));
+            if resp.clicked() && enabled && action.is_none() {
+                action = Some(HomeAction::MoveWidget(slot.widget, delta));
             }
         }
-        Widget::MySchedule => {
-            let sub = schedule_tile_sub(state);
-            if let Some(a) = draw_simple_tile_action(
-                ui,
-                pal,
-                state,
-                index,
-                slot,
-                tr("My Schedule").as_ref(),
-                &sub.text,
-                sub.actionable,
-                HomeAction::OpenDetail(Widget::MySchedule),
-            ) {
-                action = Some(a);
+    }
+
+    // ---- content
+    match slot.widget {
+        Widget::RecentCommand => draw_recent_tile(ui, g, rect, state),
+        Widget::Activity => draw_activity_tile(ui, g, rect, state, rec),
+        Widget::NowPlaying => {
+            if let Some(next) = draw_now_playing_tile(ui, g, index, rect, state, rec) {
+                if action.is_none() {
+                    action = Some(next);
+                }
             }
         }
-        Widget::NextEvent => {
-            let sub = next_event_tile_sub(state);
-            if let Some(a) = draw_simple_tile_action(
-                ui,
-                pal,
-                state,
-                index,
-                slot,
-                tr("Next Event").as_ref(),
-                &sub.text,
-                sub.actionable,
-                HomeAction::OpenDetail(Widget::NextEvent),
-            ) {
-                action = Some(a);
-            }
-        }
+        Widget::Weather => draw_weather_tile(ui, g, rect, state, rec),
+        Widget::MySchedule => draw_schedule_tile(ui, g, rect, state, rec),
+        Widget::NextEvent => draw_next_event_tile(ui, g, rect, state, rec),
+        Widget::Notes => draw_notes_tile(ui, g, rect, state),
+        Widget::RecentChats => draw_recent_chats_tile(ui, g, rect, state),
+    }
+
+    // body click (disabled in edit mode)
+    if action.is_none() && tile_resp.clicked() && !state.edit {
+        action = body_action(slot.widget, state);
     }
 
     // Management dots sit above the tile's own click area so they never run the tile.
@@ -537,11 +676,11 @@ fn draw_tile(
     {
         let p = ui.painter();
         if dots_resp.hovered() || dots_resp.is_pointer_button_down_on() {
-            p.rect_filled(slot.dots, 6.0, pal.sel);
+            p.rect_filled(slot.dots, 8.0, g.chrome_hover);
         }
         let c = slot.dots.center();
-        for dy in [-4.0f32, 0.0, 4.0] {
-            p.circle_filled(Pos2::new(c.x, c.y + dy), 1.4, pal.sub_strong);
+        for dx in [-4.0f32, 0.0, 4.0] {
+            p.circle_filled(Pos2::new(c.x + dx, c.y), 1.5, g.text3);
         }
     }
     let mut chosen = None;
@@ -570,69 +709,1029 @@ fn draw_tile(
     action
 }
 
-fn draw_simple_tile(
-    ui: &mut Ui,
-    pal: &Palette,
-    state: &HomeState,
-    index: usize,
-    slot: &TileSlot,
-    title: &str,
-    sub: &str,
-    actionable_color: bool,
-) -> Option<HomeAction> {
-    draw_simple_tile_action(ui, pal, state, index, slot, title, sub, actionable_color, HomeAction::OpenDetail(slot.widget))
+fn body_action(widget: Widget, state: &HomeState) -> Option<HomeAction> {
+    match widget {
+        Widget::RecentCommand => state.recent_id.as_ref().map(|id| HomeAction::RunRecent(id.clone())),
+        Widget::NowPlaying => {
+            Some(if !state.media_enabled { HomeAction::OpenMediaSettings } else { HomeAction::OpenDetail(Widget::NowPlaying) })
+        }
+        Widget::Weather => {
+            let w = &state.weather;
+            Some(if !w.configured && w.weather.is_none() && !w.loading {
+                HomeAction::OpenWeatherSettings
+            } else {
+                HomeAction::OpenDetail(Widget::Weather)
+            })
+        }
+        other => Some(HomeAction::OpenDetail(other)),
+    }
 }
+
+// ---------------------------------------------------------------- rich tiles
+
+fn relative_time(now: i64, ts: i64) -> String {
+    let diff = (now - ts).max(0);
+    if diff < 60 {
+        tr("just now").into_owned()
+    } else if diff < 3600 {
+        let n = (diff / 60).max(1).to_string();
+        trf("{n} min ago", &[("n", &n)])
+    } else if diff < 86_400 {
+        let n = (diff / 3600).max(1).to_string();
+        trf("{n} h ago", &[("n", &n)])
+    } else {
+        let n = (diff / 86_400).max(1).to_string();
+        trf("{n} d ago", &[("n", &n)])
+    }
+}
+
+fn paint_kbd(p: &egui::Painter, rect: Rect, label: &str, g: &Glass) {
+    p.rect_filled(rect, 5.0, g.kbd);
+    p.rect_stroke(rect, 5.0, Stroke::new(1.0, g.tile_border), StrokeKind::Inside);
+    p.text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(9.5), g.text2);
+}
+
+fn paint_badge(p: &egui::Painter, rect: Rect, g: &Glass, kind: BadgeKind) {
+    p.rect_filled(rect, 11.0, g.accent_soft);
+    p.rect_stroke(rect, 11.0, Stroke::new(1.0, g.accent_line), StrokeKind::Inside);
+    let c = rect.center();
+    let color = g.accent_text;
+    match kind {
+        BadgeKind::Clock => paint_clock_glyph(p, c, 8.0, color),
+        BadgeKind::Note => paint_note_glyph(p, c, 8.0, color),
+        BadgeKind::Chat => paint_chat_glyph(p, c, 8.0, color),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum BadgeKind {
+    Clock,
+    Note,
+    Chat,
+}
+
+fn paint_clock_glyph(p: &egui::Painter, c: Pos2, r: f32, color: Color32) {
+    p.circle_stroke(c, r, Stroke::new(1.6, color));
+    p.line_segment([c, Pos2::new(c.x, c.y - r * 0.55)], Stroke::new(1.6, color));
+    p.line_segment([c, Pos2::new(c.x + r * 0.45, c.y + r * 0.25)], Stroke::new(1.6, color));
+    p.line_segment([Pos2::new(c.x - r * 0.45, c.y - r - 2.0), Pos2::new(c.x + r * 0.45, c.y - r - 2.0)], Stroke::new(1.6, color));
+}
+
+fn paint_note_glyph(p: &egui::Painter, c: Pos2, r: f32, color: Color32) {
+    let rect = Rect::from_center_size(c, Vec2::new(r * 1.5, r * 1.9));
+    p.rect_stroke(rect, 2.5, Stroke::new(1.5, color), StrokeKind::Inside);
+    for dy in [-r * 0.35, 0.0, r * 0.35] {
+        p.line_segment([Pos2::new(c.x - r * 0.4, c.y + dy), Pos2::new(c.x + r * 0.4, c.y + dy)], Stroke::new(1.3, color));
+    }
+}
+
+fn paint_chat_glyph(p: &egui::Painter, c: Pos2, r: f32, color: Color32) {
+    let rect = Rect::from_center_size(Pos2::new(c.x, c.y - 1.0), Vec2::new(r * 1.8, r * 1.35));
+    p.rect_stroke(rect, 4.0, Stroke::new(1.5, color), StrokeKind::Inside);
+    p.add(egui::Shape::line(
+        vec![Pos2::new(c.x - r * 0.45, c.y + r * 0.55), Pos2::new(c.x - r * 0.65, c.y + r * 1.0), Pos2::new(c.x - r * 0.1, c.y + r * 0.58)],
+        Stroke::new(1.5, color),
+    ));
+}
+
+fn paint_grip(p: &egui::Painter, c: Pos2, color: Color32) {
+    for dy in [-5.0f32, 0.0, 5.0] {
+        for dx in [-3.0f32, 3.0] {
+            p.circle_filled(Pos2::new(c.x + dx, c.y + dy), 1.15, color);
+        }
+    }
+}
+
+fn paint_tile_icon(p: &egui::Painter, widget: Widget, c: Pos2, color: Color32) {
+    let s = Stroke::new(1.3, color);
+    match widget {
+        Widget::RecentCommand => paint_clock_glyph(p, c, 5.0, color),
+        Widget::Activity => {
+            p.circle_stroke(c, 5.0, s);
+            p.circle_filled(c, 1.8, color);
+        }
+        Widget::NowPlaying => {
+            let tri = vec![Pos2::new(c.x - 3.2, c.y - 4.5), Pos2::new(c.x - 3.2, c.y + 4.5), Pos2::new(c.x + 4.5, c.y)];
+            p.add(egui::Shape::convex_polygon(tri, color, Stroke::NONE));
+        }
+        Widget::Notes => paint_note_glyph(p, c, 4.6, color),
+        Widget::RecentChats => paint_chat_glyph(p, c, 4.8, color),
+        Widget::Weather => {
+            p.circle_stroke(Pos2::new(c.x - 2.0, c.y - 2.0), 2.4, s);
+            p.circle_filled(Pos2::new(c.x + 1.6, c.y + 1.4), 3.0, color);
+            p.rect_filled(Rect::from_min_max(Pos2::new(c.x - 4.2, c.y + 1.2), Pos2::new(c.x + 4.2, c.y + 4.4)), 1.6, color);
+        }
+        Widget::MySchedule => {
+            let r = Rect::from_center_size(c, Vec2::new(10.0, 9.5));
+            p.rect_stroke(r, 2.0, s, StrokeKind::Inside);
+            p.line_segment([Pos2::new(r.min.x, r.min.y + 3.2), Pos2::new(r.max.x, r.min.y + 3.2)], s);
+            p.line_segment([Pos2::new(c.x - 2.6, r.min.y - 1.5), Pos2::new(c.x - 2.6, r.min.y + 1.5)], s);
+            p.line_segment([Pos2::new(c.x + 2.6, r.min.y - 1.5), Pos2::new(c.x + 2.6, r.min.y + 1.5)], s);
+        }
+        Widget::NextEvent => {
+            p.circle_stroke(c, 5.2, s);
+            p.add(egui::Shape::line(vec![Pos2::new(c.x, c.y - 2.8), Pos2::new(c.x, c.y), Pos2::new(c.x + 2.4, c.y + 1.4)], s));
+            p.add(egui::Shape::line(
+                vec![Pos2::new(c.x + 4.0, c.y - 5.0), Pos2::new(c.x + 6.5, c.y - 5.0), Pos2::new(c.x + 6.5, c.y - 2.5)],
+                s,
+            ));
+        }
+    }
+}
+
+fn draw_recent_tile(ui: &Ui, g: &Glass, rect: Rect, state: &HomeState) {
+    let c = content_rect(rect);
+    let p = ui.painter();
+    let badge = Rect::from_min_size(Pos2::new(c.min.x, c.min.y + 4.0), Vec2::splat(36.0));
+    paint_badge(p, badge, g, BadgeKind::Clock);
+    let tx = badge.max.x + 10.0;
+    let max_w = (c.max.x - tx).max(20.0);
+    if let Some(title) = &state.recent_title {
+        let font = FontId::proportional(16.5);
+        let shown = elide_text(p, title, font.clone(), max_w);
+        p.text(Pos2::new(tx, c.min.y + 15.0), Align2::LEFT_CENTER, shown, font, g.text);
+        if let Some(last) = state.recent_last_used {
+            let when = relative_time(state.now, last);
+            let sub = trf("Last run · {when}", &[("when", &when)]);
+            let font2 = FontId::proportional(10.5);
+            let shown_sub = elide_text(p, &sub, font2.clone(), max_w);
+            p.text(Pos2::new(tx, c.min.y + 34.0), Align2::LEFT_CENTER, shown_sub, font2, g.text3);
+        }
+        let foot_y = c.max.y - 11.0;
+        let chip_font = FontId::proportional(10.5);
+        let chip_label = tr("Command").into_owned();
+        let chip_w = p.layout_no_wrap(chip_label.clone(), chip_font.clone(), g.text2).size().x + 16.0;
+        let chip = Rect::from_min_size(Pos2::new(c.min.x, foot_y - 11.0), Vec2::new(chip_w, 22.0));
+        p.rect_filled(chip, 7.0, g.chrome);
+        p.rect_stroke(chip, 7.0, Stroke::new(1.0, g.tile_border), StrokeKind::Inside);
+        p.text(chip.center(), Align2::CENTER_CENTER, chip_label, chip_font.clone(), g.text2);
+
+        let repeat = tr("Repeat").into_owned();
+        let rep_w = p.layout_no_wrap(repeat.clone(), chip_font.clone(), g.text3).size().x;
+        let key_w = (p.layout_no_wrap("↵".to_string(), FontId::proportional(9.5), g.text2).size().x + 10.0).max(20.0);
+        let group_w = key_w + 5.0 + rep_w;
+        let key_rect = Rect::from_min_size(Pos2::new(c.max.x - group_w, foot_y - 9.5), Vec2::new(key_w, 19.0));
+        paint_kbd(p, key_rect, "↵", g);
+        p.text(Pos2::new(key_rect.max.x + 5.0, foot_y), Align2::LEFT_CENTER, repeat, chip_font, g.text3);
+    } else {
+        let font = FontId::proportional(12.5);
+        let shown = elide_text(p, &tr("No recent command"), font.clone(), max_w);
+        p.text(Pos2::new(tx, c.min.y + 18.0), Align2::LEFT_CENTER, shown, font, g.text2);
+    }
+}
+
+fn draw_activity_tile(ui: &Ui, g: &Glass, rect: Rect, state: &HomeState, rec: &mut TileRecords) {
+    let c = content_rect(rect);
+    let p = ui.painter();
+    let radius = 26.0;
+    let center = Pos2::new(c.min.x + radius + 4.0, c.center().y);
+    let fraction = (state.activity.recorded_days as f32 / ferrocast_core::widgets::ACTIVITY_DAYS as f32).clamp(0.0, 1.0);
+    p.circle_filled(center, radius - 2.0, Color32::from_rgba_unmultiplied(240, 83, 95, if g.dark { 18 } else { 16 }));
+    p.circle_stroke(center, radius, Stroke::new(5.0, g.track));
+    if fraction > 0.0 {
+        let steps = 48usize;
+        let sweep = fraction * std::f32::consts::TAU;
+        let segments = ((steps as f32 * fraction).ceil() as usize).max(2);
+        for i in 0..segments {
+            let t0 = i as f32 / segments as f32;
+            let t1 = (i + 1) as f32 / segments as f32;
+            let a0 = -std::f32::consts::FRAC_PI_2 + sweep * t0;
+            let a1 = -std::f32::consts::FRAC_PI_2 + sweep * t1;
+            let p0 = Pos2::new(center.x + radius * a0.cos(), center.y + radius * a0.sin());
+            let p1 = Pos2::new(center.x + radius * a1.cos(), center.y + radius * a1.sin());
+            let color = lerp_color(g.accent, g.purple, t0);
+            p.line_segment([p0, p1], Stroke::new(5.0, color));
+        }
+    }
+    let ring_rect = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
+    rec.ring = Some((ring_rect, fraction));
+
+    let tx = ring_rect.max.x + 12.0;
+    let max_w = (c.max.x - tx).max(20.0);
+    let label = trf("{n} of 7 days", &[("n", &state.activity.recorded_days.to_string())]);
+    let font = FontId::proportional(15.0);
+    let shown = elide_text(p, &label, font.clone(), max_w);
+    p.text(Pos2::new(tx, c.center().y - 14.0), Align2::LEFT_CENTER, shown, font, g.text);
+    let sub = tr("Last 7 days");
+    p.text(Pos2::new(tx, c.center().y + 4.0), Align2::LEFT_CENTER, sub.as_ref(), FontId::proportional(10.5), g.text3);
+    // seven day dots
+    let mut x = tx + 3.0;
+    for day in &state.activity.days {
+        let color = if day.active { g.accent } else { g.track };
+        p.circle_filled(Pos2::new(x, c.center().y + 24.0), if day.active { 3.0 } else { 2.2 }, color);
+        x += 11.0;
+    }
+}
+
+fn artwork_shape(p: &egui::Painter, rect: Rect, tex: &egui::TextureHandle) {
+    let size = tex.size_vec2();
+    let side = size.x.min(size.y).max(1.0);
+    let u0 = (size.x - side) / (2.0 * size.x);
+    let v0 = (size.y - side) / (2.0 * size.y);
+    let uv = Rect::from_min_max(Pos2::new(u0, v0), Pos2::new(1.0 - u0, 1.0 - v0));
+    let shape = RectShape::filled(rect, 12.0, Color32::WHITE).with_texture(tex.id(), uv);
+    p.add(shape);
+}
+
+fn draw_now_playing_tile(ui: &mut Ui, g: &Glass, index: usize, rect: Rect, state: &HomeState, rec: &mut TileRecords) -> Option<HomeAction> {
+    let c = content_rect(rect);
+    let disabled = !state.media_enabled;
+    let media = state.media.as_ref();
+    let art_rect = Rect::from_min_size(Pos2::new(c.min.x, c.min.y + 1.0), Vec2::splat(ART_SIZE));
+    let meta_x = art_rect.max.x + 10.0;
+    let meta_w = (c.max.x - meta_x).max(20.0);
+    let texture = media.and_then(|m| artwork_texture(ui, m));
+    let glow_color =
+        if g.dark { Color32::from_rgba_unmultiplied(120, 84, 180, 70) } else { Color32::from_rgba_unmultiplied(120, 84, 180, 34) };
+    {
+        let p = ui.painter();
+        // glow + artwork frame
+        p.add(RectShape::filled(art_rect.expand(4.0), 16.0, glow_color).with_blur_width(10.0));
+        if let Some(tex) = &texture {
+            p.rect_filled(art_rect, 12.0, Color32::from_white_alpha(18));
+            artwork_shape(p, art_rect, tex);
+        } else {
+            let top = if disabled { g.chrome } else { lerp_color(g.purple, g.accent, 0.55) };
+            let bottom = if disabled { g.chrome } else { Color32::from_rgb(56, 38, 82) };
+            p.rect_filled(art_rect, 12.0, top);
+            paint_gradient_rect(p, art_rect, 12.0, top, bottom);
+            p.text(
+                art_rect.center(),
+                Align2::CENTER_CENTER,
+                "♪",
+                FontId::proportional(20.0),
+                Color32::from_white_alpha(if disabled { 120 } else { 230 }),
+            );
+        }
+        p.rect_stroke(
+            art_rect,
+            12.0,
+            Stroke::new(1.0, if g.dark { Color32::from_white_alpha(46) } else { Color32::from_white_alpha(200) }),
+            StrokeKind::Inside,
+        );
+        // glossy sweep
+        p.line_segment(
+            [Pos2::new(art_rect.min.x + 5.0, art_rect.max.y - 8.0), Pos2::new(art_rect.max.x - 6.0, art_rect.min.y + 6.0)],
+            Stroke::new(1.0, Color32::from_white_alpha(if disabled { 18 } else { 46 })),
+        );
+    }
+    rec.artwork = Some(art_rect);
+    let p = ui.painter();
+    if disabled {
+        let font = FontId::proportional(12.5);
+        let shown = elide_text(p, &tr("Enable in Settings"), font.clone(), meta_w);
+        p.text(Pos2::new(meta_x, c.min.y + 22.0), Align2::LEFT_CENTER, shown, font, g.accent_text);
+        return None;
+    }
+    let Some(m) = media else {
+        let font = FontId::proportional(13.5);
+        let shown = elide_text(p, &tr("Nothing playing"), font.clone(), meta_w);
+        p.text(Pos2::new(meta_x, c.min.y + 22.0), Align2::LEFT_CENTER, shown, font, g.text2);
+        return None;
+    };
+    let title = if m.title.trim().is_empty() { tr("Now playing").into_owned() } else { m.title.clone() };
+    let title_font = FontId::proportional(14.5);
+    let shown_title = elide_text(p, &title, title_font.clone(), meta_w);
+    p.text(Pos2::new(meta_x, c.min.y + 11.0), Align2::LEFT_CENTER, shown_title, title_font, g.text);
+
+    let artist_raw = if !m.artist.trim().is_empty() {
+        m.artist.trim().to_string()
+    } else if !m.album.trim().is_empty() {
+        m.album.trim().to_string()
+    } else {
+        tr("Now playing").into_owned()
+    };
+    let artist_font = FontId::proportional(10.5);
+    let album_extra = (!m.artist.trim().is_empty() && !m.album.trim().is_empty()).then(|| m.album.trim().to_string());
+    let shown_artist = if let Some(album) = &album_extra {
+        let a = elide_text(p, &artist_raw, artist_font.clone(), meta_w * 0.58);
+        let artist_w = p.layout_no_wrap(a.clone(), artist_font.clone(), g.text2).size().x;
+        let room = (meta_w - artist_w - 10.0).max(10.0);
+        let shown_album = elide_text(p, album, artist_font.clone(), room);
+        p.text(Pos2::new(meta_x, c.min.y + 27.0), Align2::LEFT_CENTER, a.clone(), artist_font.clone(), g.text2);
+        p.circle_filled(Pos2::new(meta_x + artist_w + 5.0, c.min.y + 27.0), 1.2, g.text3);
+        p.text(Pos2::new(meta_x + artist_w + 10.0, c.min.y + 27.0), Align2::LEFT_CENTER, shown_album, artist_font.clone(), g.text3);
+        a
+    } else {
+        let a = elide_text(p, &artist_raw, artist_font.clone(), meta_w);
+        p.text(Pos2::new(meta_x, c.min.y + 27.0), Align2::LEFT_CENTER, a.clone(), artist_font.clone(), g.text2);
+        a
+    };
+    let _ = shown_artist;
+
+    let is_playing = m.state == PlayState::Playing;
+    rec.playing = Some(is_playing);
+    let play_rect = Rect::from_min_size(Pos2::new(meta_x, c.min.y + 40.0), Vec2::splat(PLAY_SIZE));
+    let resp = ui
+        .interact(play_rect, Id::new(("widget-play", index)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tr(if is_playing { "Pause" } else { "Play" }));
+    {
+        let p = ui.painter();
+        let center = play_rect.center();
+        let radius = PLAY_SIZE / 2.0;
+        let fill = if resp.hovered() || resp.is_pointer_button_down_on() { g.accent } else { g.play_fill };
+        let icon = if resp.hovered() || resp.is_pointer_button_down_on() { Color32::WHITE } else { g.play_icon };
+        p.circle_filled(center, radius, fill);
+        if is_playing {
+            for dx in [-2.4, 0.9] {
+                p.rect_filled(Rect::from_min_size(Pos2::new(center.x + dx, center.y - 4.8), Vec2::new(2.6, 9.6)), 0.8, icon);
+            }
+        } else {
+            p.add(egui::Shape::convex_polygon(
+                vec![
+                    Pos2::new(center.x - 3.4, center.y - 5.0),
+                    Pos2::new(center.x - 3.4, center.y + 5.0),
+                    Pos2::new(center.x + 5.2, center.y),
+                ],
+                icon,
+                Stroke::NONE,
+            ));
+        }
+        let state_text = if is_playing { tr("Playing") } else { tr("Paused") };
+        let state_room = (c.max.x - (play_rect.max.x + 8.0)).max(20.0);
+        let sf = FontId::proportional(10.5);
+        let shown_state = elide_text(p, state_text.as_ref(), sf.clone(), state_room);
+        p.text(Pos2::new(play_rect.max.x + 8.0, play_rect.center().y), Align2::LEFT_CENTER, shown_state, sf, g.text3);
+    }
+    rec.play = Some(play_rect);
+
+    // gradient progress bar + times
+    let (frac, duration) = if m.duration > 0.0 { ((m.position / m.duration).clamp(0.0, 1.0) as f32, m.duration) } else { (0.0, 0.0) };
+    let bar = Rect::from_min_size(Pos2::new(c.min.x, c.min.y + 72.0), Vec2::new(c.width(), 5.0));
+    {
+        let p = ui.painter();
+        p.rect_filled(bar, 3.0, g.track);
+        if frac > 0.0 {
+            let fill = Rect::from_min_size(bar.min, Vec2::new((bar.width() * frac).max(1.0), bar.height()));
+            paint_gradient_rect(p, fill, 3.0, g.purple, g.accent);
+        }
+        rec.progress = Some((bar, frac));
+        if duration > 0.0 {
+            let tf = FontId::proportional(9.5);
+            p.text(Pos2::new(c.min.x, c.min.y + 90.0), Align2::LEFT_CENTER, clock(m.position), tf.clone(), g.text3);
+            p.text(Pos2::new(c.max.x, c.min.y + 90.0), Align2::RIGHT_CENTER, clock(m.duration), tf, g.text3);
+        }
+    }
+    resp.clicked().then_some(HomeAction::PlayPause)
+}
+
+fn weather_range(weather: &Weather) -> (f64, f64) {
+    let mut high = weather.current.temperature;
+    let mut low = weather.current.temperature;
+    for hour in &weather.hourly {
+        if hour.temperature.is_finite() {
+            high = high.max(hour.temperature);
+            low = low.min(hour.temperature);
+        }
+    }
+    if !high.is_finite() {
+        high = 0.0;
+    }
+    if !low.is_finite() {
+        low = high;
+    }
+    (high, low)
+}
+
+fn paint_weather_glyph(p: &egui::Painter, c: Pos2, size: f32, condition: WeatherCondition, g: &Glass) {
+    use WeatherCondition as C;
+    let r = size / 2.0;
+    let sun = |cx: f32, cy: f32, radius: f32| {
+        p.circle_filled(Pos2::new(cx, cy), radius, g.sun);
+        for i in 0..8 {
+            let a = i as f32 * std::f32::consts::TAU / 8.0;
+            let p0 = Pos2::new(cx + (radius + 1.6) * a.cos(), cy + (radius + 1.6) * a.sin());
+            let p1 = Pos2::new(cx + (radius + 3.4) * a.cos(), cy + (radius + 3.4) * a.sin());
+            p.line_segment([p0, p1], Stroke::new(1.3, g.sun));
+        }
+    };
+    let cloud = |cx: f32, cy: f32, scale: f32| {
+        p.circle_filled(Pos2::new(cx - scale * 0.32, cy + scale * 0.02), scale * 0.30, g.cloud);
+        p.circle_filled(Pos2::new(cx, cy - scale * 0.10), scale * 0.38, g.cloud);
+        p.circle_filled(Pos2::new(cx + scale * 0.32, cy + scale * 0.04), scale * 0.28, g.cloud);
+        p.rect_filled(
+            Rect::from_min_max(Pos2::new(cx - scale * 0.5, cy + scale * 0.04), Pos2::new(cx + scale * 0.5, cy + scale * 0.32)),
+            scale * 0.14,
+            g.cloud,
+        );
+    };
+    let rain = |cx: f32, cy: f32, drops: usize| {
+        for i in 0..drops {
+            let x = cx - r * 0.38 + i as f32 * r * 0.38;
+            p.line_segment([Pos2::new(x, cy), Pos2::new(x - 1.4, cy + r * 0.34)], Stroke::new(1.5, g.rain));
+        }
+    };
+    let snow = |cx: f32, cy: f32, dots: usize| {
+        for i in 0..dots {
+            let x = cx - r * 0.38 + i as f32 * r * 0.38;
+            p.circle_filled(Pos2::new(x, cy + r * 0.18), 1.5, g.rain);
+        }
+    };
+    match condition {
+        C::Clear => sun(c.x, c.y, r * 0.34),
+        C::MainlyClear | C::PartlyCloudy => {
+            sun(c.x - r * 0.36, c.y - r * 0.34, r * 0.26);
+            cloud(c.x + r * 0.08, c.y + r * 0.16, size * 0.74);
+        }
+        C::Overcast | C::Unknown => cloud(c.x, c.y, size * 0.84),
+        C::Fog => {
+            cloud(c.x, c.y - r * 0.12, size * 0.72);
+            for i in 0..3 {
+                let y = c.y + r * 0.24 + i as f32 * 3.2;
+                p.line_segment([Pos2::new(c.x - r * 0.48, y), Pos2::new(c.x + r * 0.48, y)], Stroke::new(1.3, g.text3));
+            }
+        }
+        C::Drizzle => {
+            cloud(c.x, c.y - r * 0.16, size * 0.74);
+            rain(c.x, c.y + r * 0.26, 2);
+        }
+        C::Rain | C::RainShowers => {
+            cloud(c.x, c.y - r * 0.16, size * 0.76);
+            rain(c.x, c.y + r * 0.26, 3);
+        }
+        C::FreezingRain | C::FreezingDrizzle => {
+            cloud(c.x, c.y - r * 0.16, size * 0.74);
+            rain(c.x, c.y + r * 0.26, 2);
+            snow(c.x, c.y + r * 0.5, 2);
+        }
+        C::Snow | C::SnowShowers => {
+            cloud(c.x, c.y - r * 0.16, size * 0.76);
+            snow(c.x, c.y + r * 0.36, 3);
+        }
+        C::Thunderstorm => {
+            cloud(c.x, c.y - r * 0.18, size * 0.76);
+            p.add(egui::Shape::convex_polygon(
+                vec![
+                    Pos2::new(c.x + 1.5, c.y + r * 0.1),
+                    Pos2::new(c.x - 3.0, c.y + r * 0.52),
+                    Pos2::new(c.x + 0.5, c.y + r * 0.52),
+                    Pos2::new(c.x - 1.5, c.y + r * 0.9),
+                    Pos2::new(c.x + 4.5, c.y + r * 0.4),
+                    Pos2::new(c.x + 1.0, c.y + r * 0.4),
+                ],
+                g.sun,
+                Stroke::NONE,
+            ));
+        }
+    }
+}
+
+fn draw_weather_tile(ui: &Ui, g: &Glass, rect: Rect, state: &HomeState, rec: &mut TileRecords) {
+    let c = content_rect(rect);
+    let w = &state.weather;
+    let p = ui.painter();
+    if let Some(weather) = &w.weather {
+        let glyph_center = Pos2::new(c.min.x + 18.0, c.min.y + 19.0);
+        paint_weather_glyph(p, glyph_center, 36.0, weather.current.condition, g);
+        let tx = c.min.x + 44.0;
+        let temp = format!("{}°", weather.current.temperature.round() as i32);
+        p.text(Pos2::new(tx, c.min.y + 14.0), Align2::LEFT_CENTER, temp, FontId::proportional(26.0), g.text);
+        let cond_max = (c.max.x - 52.0 - tx).max(30.0);
+        let cond = tr(condition_key(weather.current.condition));
+        let cf = FontId::proportional(10.5);
+        let shown_cond = elide_text(p, cond.as_ref(), cf.clone(), cond_max);
+        p.text(Pos2::new(tx, c.min.y + 34.0), Align2::LEFT_CENTER, shown_cond, cf, g.text2);
+
+        let (high, low) = weather_range(weather);
+        let hf = FontId::proportional(9.5);
+        let high_label = trf("High {n}°", &[("n", &(high.round() as i32).to_string())]);
+        let low_label = trf("Low {n}°", &[("n", &(low.round() as i32).to_string())]);
+        p.text(Pos2::new(c.max.x, c.min.y + 10.0), Align2::RIGHT_CENTER, high_label, hf.clone(), g.text3);
+        p.text(Pos2::new(c.max.x, c.min.y + 23.0), Align2::RIGHT_CENTER, low_label, hf, g.text3);
+
+        // sparkline from the first five real hourly temperatures
+        let points_src: Vec<_> = weather.hourly.iter().take(5).collect();
+        if points_src.is_empty() {
+            let font = FontId::proportional(11.0);
+            let msg = tr("No hourly forecast");
+            let shown = elide_text(p, msg.as_ref(), font.clone(), c.width());
+            p.text(Pos2::new(c.center().x, c.min.y + 70.0), Align2::CENTER_CENTER, shown, font, g.text3);
+            return;
+        }
+        let graph = Rect::from_min_max(Pos2::new(c.min.x, c.min.y + 46.0), Pos2::new(c.max.x, c.min.y + 92.0));
+        let temps: Vec<f64> = points_src.iter().map(|h| h.temperature).collect();
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for t in &temps {
+            if t.is_finite() {
+                lo = lo.min(*t);
+                hi = hi.max(*t);
+            }
+        }
+        if !lo.is_finite() || !hi.is_finite() {
+            lo = 0.0;
+            hi = 1.0;
+        }
+        let span = (hi - lo).max(1.0);
+        let inset_x = 6.0;
+        let top_pad = 7.0;
+        let bottom_pad = 8.0;
+        let count = points_src.len();
+        let points: Vec<Pos2> = temps
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let x = if count <= 1 {
+                    graph.center().x
+                } else {
+                    graph.min.x + inset_x + (graph.width() - 2.0 * inset_x) * (i as f32 / (count - 1) as f32)
+                };
+                let y = if hi - lo < f32::EPSILON as f64 {
+                    graph.center().y
+                } else {
+                    graph.max.y - bottom_pad - (((*t - lo) / span) as f32) * (graph.height() - top_pad - bottom_pad)
+                };
+                Pos2::new(x, y)
+            })
+            .collect();
+        if points.len() >= 2 {
+            // area gradient under the curve
+            let mut mesh = egui::Mesh::default();
+            let top_color =
+                if g.dark { Color32::from_rgba_unmultiplied(237, 240, 247, 52) } else { Color32::from_rgba_unmultiplied(28, 30, 36, 34) };
+            let bottom_color = Color32::TRANSPARENT;
+            for pair in points.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                let base = mesh.vertices.len() as u32;
+                mesh.vertices.push(Vertex { pos: a, uv: Pos2::ZERO, color: top_color });
+                mesh.vertices.push(Vertex { pos: b, uv: Pos2::ZERO, color: top_color });
+                mesh.vertices.push(Vertex { pos: Pos2::new(b.x, graph.max.y), uv: Pos2::ZERO, color: bottom_color });
+                mesh.vertices.push(Vertex { pos: Pos2::new(a.x, graph.max.y), uv: Pos2::ZERO, color: bottom_color });
+                mesh.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+            }
+            p.add(egui::Shape::mesh(mesh));
+            let line_color = if g.dark { Color32::from_rgb(237, 240, 247) } else { Color32::from_rgb(28, 30, 36) };
+            p.add(egui::Shape::line(points.clone(), Stroke::new(1.8, line_color)));
+            for (i, pt) in points.iter().enumerate() {
+                if i == 0 {
+                    p.circle_filled(*pt, 3.2, g.accent);
+                } else {
+                    p.circle_filled(*pt, 2.5, if g.dark { Color32::from_rgb(10, 11, 16) } else { Color32::from_rgb(255, 253, 249) });
+                    p.circle_stroke(*pt, 2.5, Stroke::new(1.4, line_color));
+                }
+            }
+        } else {
+            for (i, pt) in points.iter().enumerate() {
+                p.circle_filled(*pt, if i == 0 { 3.2 } else { 2.5 }, g.accent);
+            }
+        }
+        rec.sparkline = Some(points.clone());
+        // city-timezone hour labels under each point
+        let lf = FontId::proportional(9.0);
+        for (i, hour) in points_src.iter().enumerate() {
+            let label = hour_label(weather, hour.time).split(':').next().unwrap_or("").to_string();
+            if label.is_empty() {
+                continue;
+            }
+            let pt = points.get(i).copied().unwrap_or(Pos2::new(c.min.x, c.min.y + 102.0));
+            p.text(Pos2::new(pt.x, c.min.y + 102.0), Align2::CENTER_CENTER, label, lf.clone(), g.text3);
+        }
+        return;
+    }
+    if w.loading {
+        paint_weather_glyph(p, Pos2::new(c.min.x + 18.0, c.min.y + 18.0), 32.0, WeatherCondition::PartlyCloudy, g);
+        p.text(
+            Pos2::new(c.min.x + 44.0, c.min.y + 18.0),
+            Align2::LEFT_CENTER,
+            tr("Loading…").as_ref(),
+            FontId::proportional(14.0),
+            g.text2,
+        );
+    } else if let Some(e) = w.error {
+        let font = FontId::proportional(12.5);
+        let msg = weather_error_text(e);
+        let shown = elide_text(p, &msg, font.clone(), c.width());
+        p.text(Pos2::new(c.min.x, c.center().y), Align2::LEFT_CENTER, shown, font, g.accent_text);
+    } else if !w.city.trim().is_empty() && !w.configured {
+        let font = FontId::proportional(12.5);
+        let shown = elide_text(p, &tr("Save the city in Settings"), font.clone(), c.width());
+        p.text(Pos2::new(c.min.x, c.center().y), Align2::LEFT_CENTER, shown, font, g.accent_text);
+    } else {
+        let font = FontId::proportional(12.5);
+        let shown = elide_text(p, &tr("Set a city in Settings"), font.clone(), c.width());
+        p.text(Pos2::new(c.min.x, c.center().y), Align2::LEFT_CENTER, shown, font, g.accent_text);
+    }
+}
+
+struct CalendarTileState {
+    text: String,
+    actionable: bool,
+    ready: bool,
+}
+
+fn calendar_tile_state(state: &HomeState) -> CalendarTileState {
+    let c = &state.calendar;
+    if let Some(e) = &c.error {
+        return CalendarTileState {
+            text: if matches!(e, CalendarError::Unavailable) {
+                tr("Calendar not available").into_owned()
+            } else {
+                tr("Could not read calendars").into_owned()
+            },
+            actionable: true,
+            ready: false,
+        };
+    }
+    if c.status_loading || c.status.is_none() {
+        return CalendarTileState { text: tr("Loading…").into_owned(), actionable: false, ready: false };
+    }
+    match c.status {
+        Some(AccessStatus::Authorized) => {
+            if c.events_loading && !c.events_loaded {
+                return CalendarTileState { text: tr("Loading…").into_owned(), actionable: false, ready: false };
+            }
+            let upcoming = upcoming_events(&c.events, state.now);
+            if upcoming.is_empty() {
+                CalendarTileState { text: tr("No upcoming events").into_owned(), actionable: false, ready: false }
+            } else {
+                CalendarTileState { text: String::new(), actionable: false, ready: true }
+            }
+        }
+        Some(AccessStatus::NotDetermined) => {
+            CalendarTileState { text: tr("Connect calendar").into_owned(), actionable: true, ready: false }
+        }
+        Some(AccessStatus::Denied) => CalendarTileState { text: tr("Calendar access denied").into_owned(), actionable: true, ready: false },
+        Some(AccessStatus::Restricted) => {
+            CalendarTileState { text: tr("Calendar access restricted").into_owned(), actionable: true, ready: false }
+        }
+        Some(AccessStatus::Unavailable) => {
+            CalendarTileState { text: tr("Calendar not available").into_owned(), actionable: true, ready: false }
+        }
+        Some(AccessStatus::Error) | None => {
+            CalendarTileState { text: tr("Could not read calendars").into_owned(), actionable: true, ready: false }
+        }
+    }
+}
+
+fn draw_calendar_gate_tile(ui: &Ui, g: &Glass, rect: Rect, t: &CalendarTileState) {
+    let c = content_rect(rect);
+    let p = ui.painter();
+    let font = FontId::proportional(13.0);
+    let shown = elide_text(p, &t.text, font.clone(), c.width());
+    let color = if t.actionable { g.accent_text } else { g.text2 };
+    p.text(Pos2::new(c.min.x, c.center().y), Align2::LEFT_CENTER, shown, font, color);
+    if t.actionable {
+        p.rect_filled(Rect::from_min_size(Pos2::new(c.min.x, c.center().y - 9.0), Vec2::new(3.0, 18.0)), 2.0, g.accent);
+    }
+}
+
+fn upcoming_events(events: &[CalendarEvent], now: i64) -> Vec<&CalendarEvent> {
+    let mut upcoming: Vec<&CalendarEvent> = events.iter().filter(|e| e.end > now).collect();
+    upcoming.sort_by(|a, b| {
+        a.start.cmp(&b.start).then_with(|| a.end.cmp(&b.end)).then_with(|| a.id.cmp(&b.id)).then_with(|| a.title.cmp(&b.title))
+    });
+    upcoming
+}
+
+fn local_datetime(ts: i64) -> Option<chrono::DateTime<chrono::Local>> {
+    chrono::DateTime::<chrono::Utc>::from_timestamp(ts, 0).map(|d| d.with_timezone(&chrono::Local))
+}
+
+fn local_date(ts: i64) -> chrono::NaiveDate {
+    local_datetime(ts).map(|d| d.date_naive()).unwrap_or_else(|| chrono::Local::now().date_naive())
+}
+
+fn local_hhmm(ts: i64) -> String {
+    local_datetime(ts).map(|d| d.format("%H:%M").to_string()).unwrap_or_default()
+}
+
+fn weekday_abbr(date: chrono::NaiveDate) -> String {
+    use chrono::TimeZone;
+    let Some(naive) = date.and_hms_opt(12, 0, 0) else { return String::new() };
+    chrono::Local.from_local_datetime(&naive).earliest().map(|dt| format_unicode(&dt, "EEE")).unwrap_or_default()
+}
+
+fn day_label(date: chrono::NaiveDate, now: i64) -> String {
+    let today = local_date(now);
+    if date == today {
+        tr("Today").into_owned()
+    } else if Some(date) == today.succ_opt() {
+        tr("Tomorrow").into_owned()
+    } else {
+        weekday_abbr(date)
+    }
+}
+
+fn countdown_text(target: i64, now: i64) -> String {
+    let diff = target - now;
+    if diff <= 0 {
+        return tr("Now").into_owned();
+    }
+    if diff < 3600 {
+        let n = ((diff + 59) / 60).max(1).to_string();
+        trf("in {n} min", &[("n", &n)])
+    } else if diff < 86_400 {
+        let n = (diff / 3600).max(1).to_string();
+        trf("in {n} h", &[("n", &n)])
+    } else {
+        let n = (diff / 86_400).max(1).to_string();
+        trf("in {n} d", &[("n", &n)])
+    }
+}
+
+fn event_time_and_countdown(event: &CalendarEvent, now: i64) -> String {
+    if event.all_day {
+        return tr("All day").into_owned();
+    }
+    let range = format!("{}–{}", local_hhmm(event.start), local_hhmm(event.end));
+    let state_text = if event.start <= now && event.end > now {
+        tr("Now").into_owned()
+    } else if event.start > now {
+        countdown_text(event.start, now)
+    } else {
+        String::new()
+    };
+    if state_text.is_empty() {
+        range
+    } else {
+        format!("{range} · {state_text}")
+    }
+}
+
+fn local_day_bounds(date: chrono::NaiveDate, start_hour: u32, end_hour: u32) -> Option<(i64, i64)> {
+    use chrono::TimeZone;
+    let start = chrono::Local.from_local_datetime(&date.and_hms_opt(start_hour, 0, 0)?).earliest()?.timestamp();
+    let end = chrono::Local.from_local_datetime(&date.and_hms_opt(end_hour, 0, 0)?).earliest()?.timestamp();
+    (end > start).then_some((start, end))
+}
+
+fn draw_day_tag(p: &egui::Painter, right: f32, y: f32, label: &str, g: &Glass) -> Rect {
+    let font = FontId::proportional(9.0);
+    let w = p.layout_no_wrap(label.to_string(), font.clone(), g.text2).size().x + 14.0;
+    let rect = Rect::from_min_size(Pos2::new(right - w, y), Vec2::new(w, 16.0));
+    p.rect_filled(rect, 6.0, g.chrome);
+    p.rect_stroke(rect, 6.0, Stroke::new(1.0, g.tile_border), StrokeKind::Inside);
+    p.text(rect.center(), Align2::CENTER_CENTER, label, font, g.text2);
+    rect
+}
+
+fn draw_week_strip(p: &egui::Painter, c: Rect, today: chrono::NaiveDate, g: &Glass, rec: &mut TileRecords) {
+    let gap = 4.0;
+    let n = 5usize;
+    let cell_w = ((c.width() - gap * (n as f32 - 1.0)) / n as f32).max(10.0);
+    let y = c.min.y + 38.0;
+    for i in 0..n {
+        let date = today + chrono::Duration::days(i as i64);
+        let rect = Rect::from_min_size(Pos2::new(c.min.x + i as f32 * (cell_w + gap), y), Vec2::new(cell_w, 22.0));
+        rec.strip.push(rect);
+        let is_today = i == 0;
+        if is_today {
+            p.rect_filled(rect, 6.0, g.chrome);
+            p.rect_stroke(rect, 6.0, Stroke::new(1.0, g.tile_border), StrokeKind::Inside);
+        }
+        let wd = weekday_abbr(date);
+        let day = date.format("%-d").to_string();
+        let wdf = FontId::proportional(9.0);
+        let df = FontId::proportional(10.0);
+        let wd_w = p.layout_no_wrap(wd.clone(), wdf.clone(), g.text3).size().x;
+        let day_w = p.layout_no_wrap(day.clone(), df.clone(), g.text3).size().x;
+        let total = wd_w + 4.0 + day_w;
+        let x = rect.center().x - total / 2.0;
+        p.text(Pos2::new(x, rect.center().y), Align2::LEFT_CENTER, wd, wdf, if is_today { g.accent } else { g.text3 });
+        p.text(Pos2::new(x + wd_w + 4.0, rect.center().y), Align2::LEFT_CENTER, day, df, if is_today { g.text } else { g.text3 });
+    }
+}
+
+fn draw_schedule_tile(ui: &Ui, g: &Glass, rect: Rect, state: &HomeState, rec: &mut TileRecords) {
+    let c = content_rect(rect);
+    let t = calendar_tile_state(state);
+    if !t.ready {
+        draw_calendar_gate_tile(ui, g, rect, &t);
+        return;
+    }
+    let upcoming = upcoming_events(&state.calendar.events, state.now);
+    let Some(next) = upcoming.first().copied() else {
+        return;
+    };
+    let p = ui.painter();
+    let next_date = local_date(next.start);
+    let tag = day_label(next_date, state.now);
+    let tag_rect = draw_day_tag(p, c.max.x, c.min.y, &tag, g);
+    // accent mark
+    p.rect_filled(Rect::from_min_size(Pos2::new(c.min.x, c.min.y + 2.0), Vec2::new(3.0, 32.0)), 2.0, g.accent);
+    let tx = c.min.x + 10.0;
+    let title_max = (tag_rect.min.x - 8.0 - tx).max(20.0);
+    let tf = FontId::proportional(14.5);
+    let shown_title = elide_text(p, &next.title, tf.clone(), title_max);
+    p.text(Pos2::new(tx, c.min.y + 8.0), Align2::LEFT_CENTER, shown_title, tf, g.text);
+    let time_line = event_time_and_countdown(next, state.now);
+    let time_font = FontId::proportional(10.5);
+    let shown_time = elide_text(p, &time_line, time_font.clone(), (c.max.x - tx).max(20.0));
+    p.text(Pos2::new(tx, c.min.y + 24.0), Align2::LEFT_CENTER, shown_time, time_font, g.text2);
+
+    let today = local_date(state.now);
+    draw_week_strip(p, c, today, g, rec);
+
+    // day timeline clamped to the working window
+    let track = Rect::from_min_size(Pos2::new(c.min.x, c.min.y + 66.0), Vec2::new(c.width(), 8.0));
+    p.rect_filled(track, 4.0, g.track);
+    if let Some((win_start, win_end)) = local_day_bounds(today, WORK_START_HOUR, WORK_END_HOUR) {
+        let span = (win_end - win_start) as f32;
+        for event in &state.calendar.events {
+            if event.all_day {
+                continue;
+            }
+            let s = event.start.max(win_start);
+            let e = event.end.min(win_end);
+            if e <= s {
+                continue;
+            }
+            let f0 = ((s - win_start) as f32 / span).clamp(0.0, 1.0);
+            let f1 = ((e - win_start) as f32 / span).clamp(0.0, 1.0);
+            let block = Rect::from_min_size(
+                Pos2::new(track.min.x + f0 * track.width(), track.min.y),
+                Vec2::new(((f1 - f0) * track.width()).max(2.0), track.height()),
+            );
+            p.rect_filled(block, 4.0, g.accent.gamma_multiply(0.9));
+            rec.schedule_blocks.push((f0, f1));
+        }
+        if state.now >= win_start && state.now <= win_end {
+            let fnow = ((state.now - win_start) as f32 / span).clamp(0.0, 1.0);
+            let x = track.min.x + fnow * track.width();
+            p.line_segment([Pos2::new(x, track.min.y - 2.0), Pos2::new(x, track.max.y + 2.0)], Stroke::new(1.5, g.text));
+            rec.schedule_now = Some(fnow);
+        }
+    }
+    let tick_font = FontId::proportional(9.0);
+    let ticks = [WORK_START_HOUR, 12, 15, WORK_END_HOUR];
+    for (i, hour) in ticks.iter().enumerate() {
+        let frac = i as f32 / (ticks.len() - 1) as f32;
+        let x = track.min.x + frac * track.width();
+        let label = hour.to_string();
+        let (anchor, px) = if i == 0 {
+            (Align2::LEFT_CENTER, x)
+        } else if i == ticks.len() - 1 {
+            (Align2::RIGHT_CENTER, x)
+        } else {
+            (Align2::CENTER_CENTER, x)
+        };
+        p.text(Pos2::new(px, c.min.y + 85.0), anchor, label, tick_font.clone(), g.text3);
+    }
+    if let Some(after) = upcoming.get(1) {
+        let time = if after.all_day { tr("All day").into_owned() } else { local_hhmm(after.start) };
+        let line = trf("Next · {time} {title}", &[("time", &time), ("title", &after.title)]);
+        let af = FontId::proportional(10.0);
+        let shown = elide_text(p, &line, af.clone(), c.width());
+        p.text(Pos2::new(c.min.x, c.min.y + 102.0), Align2::LEFT_CENTER, shown, af, g.text3);
+    }
+}
+
+fn draw_next_event_tile(ui: &Ui, g: &Glass, rect: Rect, state: &HomeState, rec: &mut TileRecords) {
+    let c = content_rect(rect);
+    let t = calendar_tile_state(state);
+    if !t.ready {
+        draw_calendar_gate_tile(ui, g, rect, &t);
+        return;
+    }
+    let upcoming = upcoming_events(&state.calendar.events, state.now);
+    let Some(next) = upcoming.first().copied() else {
+        return;
+    };
+    let p = ui.painter();
+    let panel = Rect::from_min_size(c.min, Vec2::new(c.width(), 74.0));
+    p.rect_filled(panel, 12.0, g.chrome);
+    paint_gradient_rect(p, panel, 12.0, g.accent_soft, Color32::TRANSPARENT);
+    p.rect_stroke(panel, 12.0, Stroke::new(1.0, g.accent_line.gamma_multiply(0.55)), StrokeKind::Inside);
+    let next_date = local_date(next.start);
+    let tag = day_label(next_date, state.now);
+    let tag_rect = draw_day_tag(p, panel.max.x - 8.0, panel.min.y + 8.0, &tag, g);
+    p.rect_filled(Rect::from_min_size(Pos2::new(panel.min.x + 10.0, panel.min.y + 10.0), Vec2::new(3.0, 40.0)), 2.0, g.accent);
+    let tx = panel.min.x + 20.0;
+    let title_max = (tag_rect.min.x - 8.0 - tx).max(20.0);
+    let tf = FontId::proportional(15.0);
+    let shown_title = elide_text(p, &next.title, tf.clone(), title_max);
+    p.text(Pos2::new(tx, panel.min.y + 18.0), Align2::LEFT_CENTER, shown_title, tf, g.text);
+    let time_line = event_time_and_countdown(next, state.now);
+    let time_font = FontId::proportional(11.0);
+    let shown_time = elide_text(p, &time_line, time_font.clone(), (panel.max.x - 10.0 - tx).max(20.0));
+    p.text(Pos2::new(tx, panel.min.y + 38.0), Align2::LEFT_CENTER, shown_time, time_font, g.text2);
+    if let Some(location) = next.location.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+        let lf = FontId::proportional(10.0);
+        let shown_loc = elide_text(p, location, lf.clone(), (panel.max.x - 10.0 - tx).max(20.0));
+        p.text(Pos2::new(tx, panel.min.y + 55.0), Align2::LEFT_CENTER, shown_loc, lf, g.text3);
+    }
+    if upcoming.len() > 1 {
+        let count_line = trf("{n} upcoming events", &[("n", &upcoming.len().to_string())]);
+        let cf = FontId::proportional(10.0);
+        let shown = elide_text(p, &count_line, cf.clone(), c.width());
+        p.text(Pos2::new(c.min.x + 2.0, panel.max.y + 19.0), Align2::LEFT_CENTER, shown, cf, g.text3);
+    }
+    let _ = rec;
+}
+
+fn draw_notes_tile(ui: &Ui, g: &Glass, rect: Rect, state: &HomeState) {
+    let c = content_rect(rect);
+    let p = ui.painter();
+    let mut entries: Vec<(&NoteSummary, bool)> = Vec::new();
+    for n in &state.notes.pinned {
+        if entries.len() < 3 {
+            entries.push((n, true));
+        }
+    }
+    for n in &state.notes.recent {
+        if entries.len() < 3 {
+            entries.push((n, false));
+        }
+    }
+    let badge = Rect::from_min_size(Pos2::new(c.min.x, c.min.y + 2.0), Vec2::splat(32.0));
+    paint_badge(p, badge, g, BadgeKind::Note);
+    if entries.is_empty() {
+        let font = FontId::proportional(13.0);
+        let shown = elide_text(p, &tr("No notes yet"), font.clone(), (c.max.x - badge.max.x - 10.0).max(20.0));
+        p.text(Pos2::new(badge.max.x + 10.0, c.min.y + 18.0), Align2::LEFT_CENTER, shown, font, g.text2);
+        return;
+    }
+    let (first, pinned) = entries[0];
+    let tx = badge.max.x + 10.0;
+    let max_w = (c.max.x - tx).max(20.0);
+    let tf = FontId::proportional(14.5);
+    let shown = elide_text(p, &first.title, tf.clone(), max_w);
+    p.text(Pos2::new(tx, c.min.y + 10.0), Align2::LEFT_CENTER, shown, tf, g.text);
+    let label = if pinned { tr("Pinned") } else { tr("Recent") };
+    p.text(Pos2::new(tx, c.min.y + 26.0), Align2::LEFT_CENTER, label.as_ref(), FontId::proportional(10.0), g.text3);
+    let mut y = c.min.y + 50.0;
+    for (note, _) in entries.iter().skip(1) {
+        p.circle_filled(Pos2::new(c.min.x + 3.0, y), 1.5, g.text3);
+        let f = FontId::proportional(11.5);
+        let shown = elide_text(p, &note.title, f.clone(), (c.width() - 12.0).max(20.0));
+        p.text(Pos2::new(c.min.x + 12.0, y), Align2::LEFT_CENTER, shown, f, g.text2);
+        y += 22.0;
+    }
+}
+
+fn draw_recent_chats_tile(ui: &Ui, g: &Glass, rect: Rect, state: &HomeState) {
+    let c = content_rect(rect);
+    let p = ui.painter();
+    let badge = Rect::from_min_size(Pos2::new(c.min.x, c.min.y + 2.0), Vec2::splat(32.0));
+    paint_badge(p, badge, g, BadgeKind::Chat);
+    let Some(first) = state.chats.first() else {
+        let font = FontId::proportional(13.0);
+        let shown = elide_text(p, &tr("No recent chats"), font.clone(), (c.max.x - badge.max.x - 10.0).max(20.0));
+        p.text(Pos2::new(badge.max.x + 10.0, c.min.y + 18.0), Align2::LEFT_CENTER, shown, font, g.text2);
+        return;
+    };
+    let tx = badge.max.x + 10.0;
+    let max_w = (c.max.x - tx).max(20.0);
+    let tf = FontId::proportional(14.5);
+    let shown = elide_text(p, &first.title, tf.clone(), max_w);
+    p.text(Pos2::new(tx, c.min.y + 10.0), Align2::LEFT_CENTER, shown, tf, g.text);
+    let when = relative_time(state.now, first.updated);
+    let sub = trf("Last answer · {when}", &[("when", &when)]);
+    let sf = FontId::proportional(10.0);
+    let shown_sub = elide_text(p, &sub, sf.clone(), max_w);
+    p.text(Pos2::new(tx, c.min.y + 26.0), Align2::LEFT_CENTER, shown_sub, sf, g.text3);
+    let mut y = c.min.y + 50.0;
+    for chat in state.chats.iter().skip(1).take(2) {
+        let rel = relative_time(state.now, chat.updated);
+        let rf = FontId::proportional(9.5);
+        let rel_w = p.layout_no_wrap(rel.clone(), rf.clone(), g.text3).size().x;
+        p.circle_filled(Pos2::new(c.min.x + 3.0, y), 1.5, g.text3);
+        let f = FontId::proportional(11.5);
+        let shown = elide_text(p, &chat.title, f.clone(), (c.width() - 12.0 - rel_w - 8.0).max(20.0));
+        p.text(Pos2::new(c.min.x + 12.0, y), Align2::LEFT_CENTER, shown, f, g.text2);
+        p.text(Pos2::new(c.max.x, y), Align2::RIGHT_CENTER, rel, rf, g.text3);
+        y += 22.0;
+    }
+}
+
+// ---------------------------------------------------------------- detail sheets
 
 #[allow(clippy::too_many_arguments)]
-fn draw_simple_tile_action(
-    ui: &mut Ui,
-    pal: &Palette,
-    state: &HomeState,
-    index: usize,
-    slot: &TileSlot,
-    title: &str,
-    sub: &str,
-    actionable_color: bool,
-    click: HomeAction,
-) -> Option<HomeAction> {
-    let rect = slot.rect;
-    let resp =
-        ui.interact(rect, Id::new(("widget-tile", index, slot.widget)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    let hot = resp.hovered() || resp.is_pointer_button_down_on();
-    draw_surface(ui, rect, pal, state.dark, hot);
-    let p = ui.painter();
-    let tx = rect.min.x + 14.0;
-    let max_w = (rect.max.x - 36.0 - tx).max(20.0);
-    p.text(
-        Pos2::new(tx, rect.center().y - 10.0),
-        Align2::LEFT_CENTER,
-        elide_text(p, title, FontId::proportional(11.0), max_w),
-        FontId::proportional(11.0),
-        pal.sub_strong,
-    );
-    let shown = elide_text(p, sub, FontId::proportional(13.0), max_w);
-    p.text(
-        Pos2::new(tx, rect.center().y + 10.0),
-        Align2::LEFT_CENTER,
-        shown,
-        FontId::proportional(13.0),
-        if actionable_color { pal.accent_text } else { pal.text },
-    );
-    resp.clicked().then_some(click)
-}
-
 fn draw_detail(
     ui: &mut Ui,
     pal: &Palette,
+    dark: bool,
     shell: Rect,
     state: &HomeState,
     detail: Widget,
     rows: &mut Vec<(String, Rect)>,
+    panel_hook: &mut Option<Rect>,
 ) -> Option<HomeAction> {
-    let content = Rect::from_min_max(
-        Pos2::new(shell.min.x + INSET + 4.0, shell.min.y + HEADER_H + 4.0),
-        Pos2::new(shell.max.x - INSET - 4.0, shell.max.y - INSET),
+    let g = glass(pal, dark);
+    let panel = Rect::from_min_max(
+        Pos2::new(shell.min.x + INSET, shell.min.y + HEADER_H + 4.0),
+        Pos2::new(shell.max.x - INSET, shell.max.y - BOTTOM_INSET),
     );
+    {
+        let p = ui.painter();
+        p.rect_filled(panel, 18.0, g.panel);
+        paint_gradient_rect(
+            p,
+            panel,
+            18.0,
+            if g.dark { Color32::from_white_alpha(16) } else { Color32::from_white_alpha(120) },
+            Color32::TRANSPARENT,
+        );
+        p.rect_stroke(panel, 18.0, Stroke::new(1.0, g.panel_border), StrokeKind::Inside);
+        p.rect_stroke(
+            panel.shrink(1.4),
+            16.6,
+            Stroke::new(1.0, if g.dark { Color32::from_white_alpha(10) } else { Color32::from_white_alpha(120) }),
+            StrokeKind::Inside,
+        );
+    }
+    *panel_hook = Some(panel);
+    let content = panel.shrink2(Vec2::new(14.0, 12.0));
     let mut action = None;
     ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
         let width = content.width();
@@ -640,11 +1739,11 @@ fn draw_detail(
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
         // Back / close control and the panel title
         ui.horizontal(|ui| {
-            if detail_button(ui, pal, state.dark, &tr("Back"), "back", rows, false) {
+            if detail_button(ui, pal, dark, &tr("Back"), "back", rows, false) {
                 action = Some(HomeAction::CloseDetail);
             }
             ui.add_space(2.0);
-            ui.label(egui::RichText::new(tr(widget_label(detail))).size(17.0).strong().color(pal.text));
+            ui.label(egui::RichText::new(tr(widget_label(detail))).size(17.0).strong().color(g.text));
         });
         ui.add_space(2.0);
         egui::ScrollArea::vertical().id_salt(("widget-detail-scroll", detail.id())).auto_shrink([false, false]).show(ui, |ui| {
@@ -790,7 +1889,7 @@ fn draw_schedule_detail(ui: &mut Ui, pal: &Palette, state: &HomeState, rows: &mu
         detail_note(ui, pal, &tr("No upcoming events"));
         return;
     }
-    let today = chrono::Local::now().date_naive();
+    let today = local_date(state.now);
     let tomorrow = today.succ_opt();
     for day in ferrocast_core::calendar::group_by_local_day(&upcoming) {
         let heading = if day.date == today {
@@ -957,53 +2056,36 @@ fn detail_note(ui: &mut Ui, pal: &Palette, text: &str) {
 }
 
 fn detail_button(ui: &mut Ui, pal: &Palette, dark: bool, label: &str, key: &str, rows: &mut Vec<(String, Rect)>, accent: bool) -> bool {
+    let g = glass(pal, dark);
     let font = FontId::proportional(12.5);
-    let text_w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), pal.text).size().x;
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(text_w + 24.0, 28.0), Sense::click());
+    let text_w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), g.text).size().x;
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(text_w + 26.0, 30.0), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let p = ui.painter();
-    let fill = if accent {
-        if resp.hovered() {
-            pal.accent.gamma_multiply(1.15)
-        } else {
-            pal.accent
-        }
-    } else if resp.hovered() || resp.is_pointer_button_down_on() {
-        pal.sel
-    } else if dark {
-        pal.lift(1.9)
-    } else {
-        pal.lift(1.35)
-    };
+    let hot = resp.hovered() || resp.is_pointer_button_down_on();
     if accent {
-        p.rect_filled(r, 7.0, fill);
+        let fill = if hot { g.accent.gamma_multiply(1.12) } else { g.accent };
+        p.rect_filled(r, 9.0, fill);
+        p.rect_stroke(r, 9.0, Stroke::new(1.0, Color32::from_white_alpha(36)), StrokeKind::Inside);
+        p.text(r.center(), Align2::CENTER_CENTER, label, font, g.accent_ink);
     } else {
-        p.rect_filled(r, 7.0, fill);
-        p.rect_stroke(r, 7.0, Stroke::new(1.0, tile_stroke(pal, dark)), StrokeKind::Inside);
+        p.rect_filled(r, 9.0, if hot { g.chrome_hover } else { g.chrome });
+        p.rect_stroke(r, 9.0, Stroke::new(1.0, if hot { g.tile_border_hot } else { g.tile_border }), StrokeKind::Inside);
+        p.text(r.center(), Align2::CENTER_CENTER, label, font, g.text);
     }
-    p.text(r.center(), Align2::CENTER_CENTER, label, font, if accent { pal.on_accent } else { pal.text });
     rows.push((key.to_string(), r));
     resp.clicked()
 }
 
 fn detail_list_row(ui: &mut Ui, pal: &Palette, dark: bool, title: &str, sub: &str, key: &str, rows: &mut Vec<(String, Rect)>) -> bool {
+    let g = glass(pal, dark);
     let h = if sub.is_empty() { 34.0 } else { 46.0 };
     let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let p = ui.painter();
-    let fill = if resp.hovered() || resp.is_pointer_button_down_on() {
-        if dark {
-            pal.lift(1.95)
-        } else {
-            pal.lift(1.35)
-        }
-    } else if dark {
-        pal.lift(1.45)
-    } else {
-        pal.field
-    };
-    p.rect_filled(r, 10.0, fill);
-    p.rect_stroke(r, 10.0, Stroke::new(1.0, tile_stroke(pal, dark)), StrokeKind::Inside);
+    let hot = resp.hovered() || resp.is_pointer_button_down_on();
+    p.rect_filled(r, 11.0, if hot { g.row_hover } else { g.row });
+    p.rect_stroke(r, 11.0, Stroke::new(1.0, if hot { g.tile_border_hot } else { g.tile_border }), StrokeKind::Inside);
     let tx = r.min.x + 12.0;
     let max_w = (r.max.x - 12.0 - tx).max(20.0);
     if sub.is_empty() {
@@ -1012,7 +2094,7 @@ fn detail_list_row(ui: &mut Ui, pal: &Palette, dark: bool, title: &str, sub: &st
             Align2::LEFT_CENTER,
             elide_text(p, title, FontId::proportional(13.0), max_w),
             FontId::proportional(13.0),
-            pal.text,
+            g.text,
         );
     } else {
         p.text(
@@ -1020,14 +2102,14 @@ fn detail_list_row(ui: &mut Ui, pal: &Palette, dark: bool, title: &str, sub: &st
             Align2::LEFT_CENTER,
             elide_text(p, title, FontId::proportional(13.0), max_w),
             FontId::proportional(13.0),
-            pal.text,
+            g.text,
         );
         p.text(
             Pos2::new(tx, r.center().y + 9.0),
             Align2::LEFT_CENTER,
             elide_text(p, sub, FontId::proportional(11.5), max_w),
             FontId::proportional(11.5),
-            pal.sub_strong,
+            g.text2,
         );
     }
     rows.push((key.to_string(), r));
@@ -1084,87 +2166,11 @@ pub fn weather_error_text(e: WeatherError) -> String {
     tr(weather_error_key(e)).into_owned()
 }
 
-fn schedule_tile_sub(state: &HomeState) -> TileSub {
-    if let Some(e) = &state.calendar.error {
-        return TileSub {
-            text: if matches!(e, CalendarError::Unavailable) {
-                tr("Calendar not available").into_owned()
-            } else {
-                tr("Could not read calendars").into_owned()
-            },
-            actionable: true,
-        };
-    }
-    if state.calendar.status_loading || state.calendar.status.is_none() {
-        return TileSub { text: tr("Loading…").into_owned(), actionable: false };
-    }
-    match state.calendar.status {
-        Some(AccessStatus::Authorized) => {
-            if state.calendar.events_loading && !state.calendar.events_loaded {
-                return TileSub { text: tr("Loading…").into_owned(), actionable: false };
-            }
-            let n = state.calendar.events.iter().filter(|e| e.end > state.now).count();
-            if n == 0 {
-                TileSub { text: tr("No upcoming events").into_owned(), actionable: false }
-            } else {
-                TileSub { text: trf("{n} upcoming events", &[("n", &n.to_string())]), actionable: false }
-            }
-        }
-        Some(AccessStatus::NotDetermined) => TileSub { text: tr("Connect calendar").into_owned(), actionable: true },
-        Some(AccessStatus::Denied) => TileSub { text: tr("Calendar access denied").into_owned(), actionable: true },
-        Some(AccessStatus::Restricted) => TileSub { text: tr("Calendar access restricted").into_owned(), actionable: true },
-        Some(AccessStatus::Unavailable) => TileSub { text: tr("Calendar not available").into_owned(), actionable: true },
-        Some(AccessStatus::Error) | None => TileSub { text: tr("Could not read calendars").into_owned(), actionable: true },
-    }
-}
-
-fn next_event_tile_sub(state: &HomeState) -> TileSub {
-    if let Some(e) = &state.calendar.error {
-        return TileSub {
-            text: if matches!(e, CalendarError::Unavailable) {
-                tr("Calendar not available").into_owned()
-            } else {
-                tr("Could not read calendars").into_owned()
-            },
-            actionable: true,
-        };
-    }
-    if state.calendar.status_loading || state.calendar.status.is_none() {
-        return TileSub { text: tr("Loading…").into_owned(), actionable: false };
-    }
-    match state.calendar.status {
-        Some(AccessStatus::Authorized) => {
-            if state.calendar.events_loading && !state.calendar.events_loaded {
-                return TileSub { text: tr("Loading…").into_owned(), actionable: false };
-            }
-            match ferrocast_core::calendar::next_event(&state.calendar.events, state.now) {
-                Some(event) => TileSub { text: format!("{} · {}", event.title, event_time_text(event, state.now)), actionable: false },
-                None => TileSub { text: tr("No upcoming events").into_owned(), actionable: false },
-            }
-        }
-        Some(AccessStatus::NotDetermined) => TileSub { text: tr("Connect calendar").into_owned(), actionable: true },
-        Some(AccessStatus::Denied) => TileSub { text: tr("Calendar access denied").into_owned(), actionable: true },
-        Some(AccessStatus::Restricted) => TileSub { text: tr("Calendar access restricted").into_owned(), actionable: true },
-        Some(AccessStatus::Unavailable) => TileSub { text: tr("Calendar not available").into_owned(), actionable: true },
-        Some(AccessStatus::Error) | None => TileSub { text: tr("Could not read calendars").into_owned(), actionable: true },
-    }
-}
-
-struct TileSub {
-    text: String,
-    actionable: bool,
-}
-
 fn event_time_text(event: &CalendarEvent, now: i64) -> String {
     if event.all_day {
         return tr("All day").into_owned();
     }
-    let local = |ts: i64| {
-        chrono::DateTime::<chrono::Utc>::from_timestamp(ts, 0)
-            .map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string())
-            .unwrap_or_default()
-    };
-    let range = format!("{}–{}", local(event.start), local(event.end));
+    let range = format!("{}–{}", local_hhmm(event.start), local_hhmm(event.end));
     if event.start <= now && event.end > now {
         format!("{} · {}", tr("Now"), range)
     } else {
@@ -1179,37 +2185,6 @@ fn hour_label(weather: &Weather, ts: i64) -> String {
 fn clock(secs: f64) -> String {
     let total = secs.max(0.0).floor() as u64;
     format!("{}:{:02}", total / 60, total % 60)
-}
-
-/// Subtle tile outline: softer than the window border in both themes.
-fn tile_stroke(pal: &Palette, dark: bool) -> Color32 {
-    pal.border.gamma_multiply(if dark { 0.55 } else { 0.65 })
-}
-
-fn draw_surface(ui: &Ui, rect: Rect, pal: &Palette, dark: bool, hot: bool) {
-    let p = ui.painter();
-    let fill = if hot {
-        if dark {
-            pal.lift(1.95)
-        } else {
-            pal.lift(1.35)
-        }
-    } else if dark {
-        pal.lift(1.45)
-    } else {
-        pal.field
-    };
-    p.rect_filled(rect, TILE_RADIUS, fill);
-    p.rect_stroke(rect, TILE_RADIUS, Stroke::new(1.0, tile_stroke(pal, dark)), StrokeKind::Inside);
-}
-
-fn arc_points(center: Pos2, radius: f32, start: f32, sweep: f32, steps: usize) -> Vec<Pos2> {
-    (0..=steps)
-        .map(|i| {
-            let a = start + sweep * (i as f32 / steps as f32);
-            Pos2::new(center.x + radius * a.cos(), center.y + radius * a.sin())
-        })
-        .collect()
 }
 
 fn elide_text(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> String {
@@ -1249,29 +2224,41 @@ fn artwork_texture(ui: &Ui, media: &Media) -> Option<egui::TextureHandle> {
     Some(tex)
 }
 
-pub fn record_chrome(ctx: &Context, shell: Rect, header: Rect, logo: Rect, quick_ai: Rect) {
+pub fn record_chrome(ctx: &Context, chrome: ChromeRects) {
     #[cfg(test)]
     ctx.data_mut(|d| {
         d.insert_temp(
             Id::new("widget-home-hook"),
             HomeHook {
-                shell,
-                header,
-                logo,
-                quick_ai,
+                shell: chrome.shell,
+                header: chrome.header,
+                logo: chrome.logo,
+                quick_ai: chrome.quick_ai,
+                search: chrome.search,
+                search_icon: chrome.search_icon,
+                usage: chrome.usage,
+                edit_toggle: chrome.edit_toggle,
+                hint: None,
                 tiles: vec![],
                 dots: vec![],
+                move_buttons: vec![],
                 ring: None,
                 artwork: None,
                 play: None,
                 playing: None,
+                progress: None,
+                sparkline: None,
+                schedule_blocks: vec![],
+                schedule_now: None,
+                strip: vec![],
                 detail: None,
+                detail_panel: None,
                 detail_rows: vec![],
             },
         )
     });
     #[cfg(not(test))]
-    let _ = (ctx, shell, header, logo, quick_ai);
+    let _ = (ctx, chrome);
 }
 
 pub fn clear_records(ctx: &Context) {
@@ -1288,13 +2275,25 @@ pub struct HomeHook {
     pub header: Rect,
     pub logo: Rect,
     pub quick_ai: Rect,
+    pub search: Rect,
+    pub search_icon: Rect,
+    pub usage: Rect,
+    pub edit_toggle: Rect,
+    pub hint: Option<Rect>,
     pub tiles: Vec<(Widget, Rect)>,
     pub dots: Vec<(Widget, Rect)>,
+    pub move_buttons: Vec<(Widget, isize, Rect)>,
     pub ring: Option<(Rect, f32)>,
     pub artwork: Option<Rect>,
     pub play: Option<Rect>,
     pub playing: Option<bool>,
+    pub progress: Option<(Rect, f32)>,
+    pub sparkline: Option<Vec<Pos2>>,
+    pub schedule_blocks: Vec<(f32, f32)>,
+    pub schedule_now: Option<f32>,
+    pub strip: Vec<Rect>,
     pub detail: Option<Widget>,
+    pub detail_panel: Option<Rect>,
     pub detail_rows: Vec<(String, Rect)>,
 }
 

@@ -1213,7 +1213,7 @@ pub struct App {
 /// San Francisco (the system face) first, Apple Symbols for ⌘⌥⇧ glyphs. Arial Unicode, the
 /// 22 MB fallback for scripts San Francisco lacks (CJK, Arabic, Hebrew, Thai…), costs about
 /// 40 MB of memory, so it is only added once such text actually shows up (see `App::ensure_wide_font`).
-fn load_fonts(ctx: &Context, wide: bool) {
+pub(crate) fn load_fonts(ctx: &Context, wide: bool) {
     let mut fonts = egui::FontDefinitions::default();
     if let Ok(bytes) = std::fs::read("/System/Library/Fonts/SFNS.ttf") {
         fonts.font_data.insert("sf-pro".into(), Arc::new(egui::FontData::from_owned(bytes)));
@@ -2233,7 +2233,8 @@ impl App {
         launcher_widgets::HomeState {
             widgets: self.settings.launcher_widgets.as_slice().to_vec(),
             recent_id: recent.as_ref().map(|r| r.id.clone()),
-            recent_title: recent.map(|r| r.title),
+            recent_title: recent.as_ref().map(|r| r.title.clone()),
+            recent_last_used: recent.as_ref().map(|r| r.last_used),
             activity,
             media_enabled: self.settings.now_playing,
             media,
@@ -2242,6 +2243,7 @@ impl App {
             weather,
             calendar,
             detail: self.widget_runtime.detail,
+            edit: self.widget_runtime.edit,
             now,
             dark: self.dark,
         }
