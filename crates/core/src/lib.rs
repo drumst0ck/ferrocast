@@ -65,6 +65,7 @@ pub mod units;
 pub mod update;
 pub mod videoplan;
 pub mod waveform;
+pub mod weather;
 pub mod wheel;
 pub mod widgets;
 pub mod xlsx;
