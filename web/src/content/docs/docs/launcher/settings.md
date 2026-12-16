@@ -18,7 +18,7 @@ To choose one yourself, open Settings → General → **Language** and pick Syst
 
 - The launcher hotkey (default <kbd>⌥</kbd> <kbd>Space</kbd>) and per-command hotkeys. A hotkey needs <kbd>⌘</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd> (<kbd>⇧</kbd> alone is not enough, except on F keys), and one already used by another command is refused.
 - Appearance (Settings → General): System, Dark or Light, or your own colours with a live preview, contrast warnings and export/import as a file (see [Custom themes](/docs/launcher/themes/)).
-- Compact mode (Settings → General): keeps the launcher to a branded search bar with up to three local widget cards underneath until you type. In Settings → General → **Launcher widgets** you can add, remove and reorder Recent command, Activity and Music; the selection and order are saved on this Mac. The Music card also needs **Now playing in the notch**.
+- Compact mode (Settings → General): keeps the launcher to a branded search bar with local widget cards underneath until you type. In Settings → General → **Launcher widgets** you can add, remove and reorder up to four cards; the selection and order are saved on this Mac. See [Launcher widgets](#launcher-widgets) below.
 - Launch at login through a LaunchAgent; it applies at the next login.
 - The drag-wheel keys and on/off in Settings → General (see [Drag wheel](/docs/files/drag-wheel/)).
 - Settings → General → Notch player turns on the now-playing pill at the notch for any app that reports to macOS Now Playing (off by default; see [Notch player](/docs/launcher/notch-player/)).
@@ -28,6 +28,31 @@ To choose one yourself, open Settings → General → **Language** and pick Syst
 - Settings → Notes has three options for the floating Notes window: a menu bar button that shows or hides it, whether Esc moves focus away instead of closing it, and the zoom (see [Notes](/docs/launcher/notes/)).
 - The AI provider, model and keys (see [Ask AI](/docs/launcher/ask-ai/)).
 - Backup: export your data (clipboard history, extension preferences and the downloaded runtime are not included; it runs in the background) and import snippets from a Raycast JSON export.
+
+## Launcher widgets
+
+Compact mode shows one to three cards in a single equal-width row, or four cards in a 2×2 grid. The window grows with the rows, and typing in the search bar still shows normal results. **Up to four widgets** can be selected at once; once four are active, **Add** is disabled until you remove one. Each card has a menu for moving, removing or managing widgets, and clicking a card opens a detail panel with **Back** and <kbd>Esc</kbd>.
+
+| Widget | What it shows |
+| --- | --- |
+| Recent command | Your last command, run only when you click it |
+| Activity | Days used in the last 7 days, with the progress ring |
+| Now Playing | Current track with previous, play/pause and next controls and progress |
+| Notes | Pinned and recent notes sorted by last edit time |
+| Recent chats | Recent Ask AI conversations, opening the existing chat |
+| Weather | Current temperature, city, condition and the next 24 hours |
+| My Schedule | Upcoming calendar events grouped by local day |
+| Next Event | Your next or ongoing event with local time and meeting action |
+
+### Weather and calendar setup
+
+Settings → General → **Weather city** and **Weather unit** configure the Weather widget. Enter a manual city and choose **Save**: Ferrocast resolves it with Open-Meteo and persists the resolved location and Celsius/Fahrenheit choice with your settings. It does not ask for your device location. Weather and calendar requests run off the UI thread, so the launcher never blocks while loading.
+
+Calendar widgets use a bundled native EventKit helper. Opening the launcher checks permission status without prompting; the macOS calendar permission prompt only appears when you explicitly choose **Connect Calendar** on a Not Determined card. Denied, restricted, unavailable and error states explain what happened and offer a retry or System Settings action where applicable. Meeting buttons only open validated `http` or `https` links and are hidden when an event has no link.
+
+Notes are ordered by pinned state and last edit time; Ferrocast does not store an “opened at” time, so the panel never labels them as recently opened.
+
+Raycast Focus, Flight Tracker and AI Usage credits are **not** part of this delivery.
 
 :::caution[Limits]
 Launch at login is applied at the next login. Failed saves are reported.

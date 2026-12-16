@@ -2149,3 +2149,78 @@ Runs your most recent command when clicked.	Ejecuta tu comando más reciente al 
 Shows how many of the last 7 days you used Ferrocast.	Muestra cuántos de los últimos 7 días has usado Ferrocast.	Zeigt, an wie vielen der letzten 7 Tage du Ferrocast verwendet hast.	Indique combien de jours parmi les 7 derniers vous avez utilisé Ferrocast.	Mostra quantos dos últimos 7 dias você usou o Ferrocast.	過去7日間のうちFerrocastを使った日数を表示します。	显示过去 7 天中使用 Ferrocast 的天数。
 Shows the current track with play/pause. Needs Now playing in the notch.	Muestra la pista actual con reproducción/pausa. Requiere «Reproduciendo ahora en el notch».	Zeigt den aktuellen Titel mit Wiedergabe/Pause. Erfordert „Aktuelle Wiedergabe im Notch“.	Affiche la piste en cours avec lecture/pause. Nécessite « En cours de lecture dans l’encoche ».	Mostra a faixa atual com reprodução/pausa. Requer “Tocando agora no notch”.	再生中の曲と再生/一時停止を表示します。「ノッチに再生中の曲を表示」が必要です。	显示当前曲目和播放/暂停。需要开启“在刘海中显示正在播放”。
 Shown under the search bar while Compact mode is on. Add, remove or reorder the cards here.	Se muestran bajo la barra de búsqueda con el modo compacto activado. Añade, quita o reordena las tarjetas aquí.	Werden unter der Suchleiste angezeigt, solange der Kompaktmodus an ist. Hier kannst du die Karten hinzufügen, entfernen oder neu anordnen.	Affichées sous la barre de recherche lorsque le mode compact est activé. Ajoutez, retirez ou réorganisez les cartes ici.	Aparecem abaixo da barra de busca com o modo compacto ativado. Adicione, remova ou reordene os cartões aqui.	コンパクトモードがオンの間、検索バーの下に表示されます。ここでカードの追加、削除、並べ替えができます。	开启紧凑模式时显示在搜索栏下方。可在此添加、移除或重新排序卡片。
+Now Playing	Reproduciendo ahora	Aktuelle Wiedergabe	Lecture en cours	Reproduzindo agora	再生中	正在播放
+Recent chats	Convos recientes	Letzte Unterhaltungen	Conversations récentes	Conversas recentes	最近の会話	最近的对话
+Weather	Tiempo	Wetter	Météo	Clima	天気	天气
+My Schedule	Mi agenda	Mein Kalender	Mon agenda	Minha agenda	予定	我的日程
+Next Event	Próximo evento	Nächstes Ereignis	Prochain événement	Próximo evento	次の予定	下一个事件
+Shows what is playing with previous, play/pause and next. Needs Now playing in the notch.	Muestra lo que suena con anterior, reproducir/pausa y siguiente. Requiere «Reproduciendo ahora en el notch».	Zeigt die aktuelle Wiedergabe mit Zurück, Wiedergabe/Pause und Weiter. Erfordert „Aktuelle Wiedergabe im Notch“.	Affiche la lecture en cours avec précédent, lecture/pause et suivant. Nécessite « En cours de lecture dans l’encoche ».	Mostra o que está tocando com anterior, reproduzir/pausar e próxima. Requer “Tocando agora no notch”.	再生中の内容を前へ、再生/一時停止、次へとともに表示します。「ノッチに再生中の曲を表示」が必要です。	显示正在播放的内容，带上一首、播放/暂停和下一首。需要开启“在刘海中显示正在播放”。
+Shows pinned and recent notes sorted by when they were edited.	Muestra notas fijadas y recientes ordenadas por cuándo se editaron.	Zeigt angepinnte und letzte Notizen, sortiert nach dem Bearbeitungszeitpunkt.	Affiche les notes épinglées et récentes triées par date de modification.	Mostra notas fixadas e recentes ordenadas por quando foram editadas.	固定したノートと最近のノートを編集日時順に表示します。	按编辑时间显示已固定和最近的笔记。
+Shows your most recent Ask AI conversations.	Muestra tus conversaciones más recientes con Ask AI.	Zeigt deine letzten Ask-AI-Unterhaltungen.	Affiche vos conversations Ask AI les plus récentes.	Mostra suas conversas mais recentes com o Ask AI.	最近のAsk AIの会話を表示します。	显示你最近的 Ask AI 对话。
+Current temperature and the next 24 hours for a city you set in Settings.	Temperatura actual y las próximas 24 horas para una ciudad que indiques en Ajustes.	Aktuelle Temperatur und die nächsten 24 Stunden für eine Stadt, die du in den Einstellungen festlegst.	Température actuelle et les 24 prochaines heures pour une ville définie dans Réglages.	Temperatura atual e as próximas 24 horas para uma cidade definida nos Ajustes.	設定で指定した都市の現在の気温と今後24時間を表示します。	显示你在设置中指定城市当前的气温及未来 24 小时预报。
+Upcoming calendar events, grouped by day.	Próximos eventos del calendario, agrupados por día.	Bevorstehende Kalenderereignisse, nach Tag gruppiert.	Événements à venir du calendrier, regroupés par jour.	Próximos eventos do calendário, agrupados por dia.	今後予定されている予定を日ごとにグループ化して表示します。	即将到来的日历事件，按天分组。
+Your next or ongoing calendar event with its time and meeting link.	Tu próximo evento del calendario o el que está en curso, con su hora y enlace de reunión.	Dein nächstes oder laufendes Kalenderereignis mit Uhrzeit und Besprechungslink.	Votre prochain événement du calendrier ou celui en cours, avec son heure et son lien de réunion.	Seu próximo evento do calendário ou o que está em andamento, com horário e link da reunião.	次の予定または開催中の予定を時刻と会議リンクとともに表示します。	下一个或正在进行中的日历事件，附时间和会议链接。
+Shown under the search bar while Compact mode is on. Add, remove or reorder the cards here. Up to four widgets are shown at once.	Se muestran bajo la barra de búsqueda con el modo compacto activado. Añade, quita o reordena las tarjetas aquí. Se muestran hasta cuatro widgets a la vez.	Werden unter der Suchleiste angezeigt, solange der Kompaktmodus an ist. Hier kannst du die Karten hinzufügen, entfernen oder neu anordnen. Es werden höchstens vier Widgets gleichzeitig angezeigt.	Affichées sous la barre de recherche lorsque le mode compact est activé. Ajoutez, retirez ou réorganisez les cartes ici. Jusqu’à quatre widgets sont affichés à la fois.	Aparecem abaixo da barra de busca com o modo compacto ativado. Adicione, remova ou reordene os cartões aqui. Até quatro widgets são exibidos ao mesmo tempo.	コンパクトモードがオンの間、検索バーの下に表示されます。ここでカードの追加、削除、並べ替えができます。同時に最大4つのウィジェットが表示されます。	开启紧凑模式时显示在搜索栏下方。可在此添加、移除或重新排序卡片。最多同时显示四个小组件。
+Resolving…	Resolviendo…	Wird aufgelöst …	Résolution…	Resolvendo…	解決中…	正在解析…
+Location saved	Ubicación guardada	Ort gespeichert	Lieu enregistré	Localização salva	場所を保存しました	位置已保存
+No city set	Sin ciudad	Keine Stadt festgelegt	Aucune ville définie	Nenhuma cidade definida	都市が未設定	未设置城市
+Weather city	Ciudad del tiempo	Wetterstadt	Ville de la météo	Cidade do clima	天気の都市	天气城市
+City for the Weather widget, found through Open-Meteo. No device location is used.	Ciudad para el widget del tiempo, buscada con Open-Meteo. No se usa la ubicación del dispositivo.	Stadt für das Wetter-Widget, ermittelt über Open-Meteo. Der Gerätestandort wird nicht verwendet.	Ville du widget Météo, trouvée via Open-Meteo. Aucune position de l’appareil n’est utilisée.	Cidade do widget de clima, encontrada via Open-Meteo. Nenhuma localização do dispositivo é usada.	天気ウィジェットの都市。Open-Meteoで検索します。デバイスの位置情報は使いません。	天气小组件的城市，通过 Open-Meteo 查找。不使用设备位置。
+e.g. Madrid	p. ej. Madrid	z. B. Madrid	p. ex. Madrid	ex. Madri	例:マドリード	例如：马德里
+Weather unit	Unidad de temperatura	Temperatureinheit	Unité de température	Unidade de temperatura	温度の単位	温度单位
+Temperature unit used by the Weather widget.	Unidad de temperatura que usa el widget del tiempo.	Temperatureinheit für das Wetter-Widget.	Unité de température utilisée par le widget Météo.	Unidade de temperatura usada pelo widget de clima.	天気ウィジェットで使う温度の単位です。	天气小组件使用的温度单位。
+Celsius	Celsius	Celsius	Celsius	Celsius	摂氏	摄氏度
+Fahrenheit	Fahrenheit	Fahrenheit	Fahrenheit	Fahrenheit	華氏	华氏度
+The Weather widget uses a manual city through Open-Meteo and never asks for your device location.	El widget del tiempo usa una ciudad manual mediante Open-Meteo y nunca pide la ubicación del dispositivo.	Das Wetter-Widget nutzt eine manuelle Stadt über Open-Meteo und fragt nie nach dem Gerätestandort.	Le widget Météo utilise une ville manuelle via Open-Meteo et ne demande jamais la position de l’appareil.	O widget de clima usa uma cidade manual via Open-Meteo e nunca pede a localização do dispositivo.	天気ウィジェットはOpen-Meteoで手動の都市を使い、デバイスの位置情報を求めません。	天气小组件通过 Open-Meteo 使用手动城市，绝不请求设备位置。
+No notes yet	Aún no hay notas	Noch keine Notizen	Aucune note pour l’instant	Nenhuma nota ainda	ノートはまだありません	还没有笔记
+Open Notes	Abrir Notas	Notizen öffnen	Ouvrir Notes	Abrir Notas	ノートを開く	打开笔记
+No recent chats	No hay conversaciones recientes	Keine letzten Unterhaltungen	Aucune conversation récente	Nenhuma conversa recente	最近の会話はありません	没有最近的对话
+Save the city in Settings	Guarda la ciudad en Ajustes	Speichere die Stadt in den Einstellungen	Enregistrez la ville dans Réglages	Salve a cidade nos Ajustes	設定で都市を保存してください	请在设置中保存城市
+Set a city in Settings	Elige una ciudad en Ajustes	Lege eine Stadt in den Einstellungen fest	Définissez une ville dans Réglages	Defina uma cidade nos Ajustes	設定で都市を設定してください	请在设置中设置城市
+Could not refresh · showing cached weather	No se pudo actualizar · se muestra el tiempo guardado	Aktualisierung fehlgeschlagen · gespeichertes Wetter wird angezeigt	Actualisation impossible · météo en cache affichée	Não foi possível atualizar · mostrando clima em cache	更新できませんでした · 保存済みの天気を表示中	无法刷新 · 显示缓存的天气
+Next 24 hours	Próximas 24 horas	Nächste 24 Stunden	24 prochaines heures	Próximas 24 horas	今後24時間	未来 24 小时
+No hourly forecast	Sin previsión por horas	Keine Stundenprognose	Aucune prévision horaire	Sem previsão por hora	時間別予報はありません	没有逐小时预报
+Weather settings	Ajustes del tiempo	Wettereinstellungen	Réglages de la météo	Ajustes do clima	天気の設定	天气设置
+Loading weather…	Cargando el tiempo…	Wetter wird geladen …	Chargement de la météo…	Carregando o clima…	天気を読み込み中…	正在加载天气…
+Retry	Reintentar	Erneut versuchen	Réessayer	Tentar novamente	再試行	重试
+Save the city in Settings to load the weather	Guarda la ciudad en Ajustes para cargar el tiempo	Speichere die Stadt in den Einstellungen, um das Wetter zu laden	Enregistrez la ville dans Réglages pour charger la météo	Salve a cidade nos Ajustes para carregar o clima	設定で都市を保存すると天気を読み込みます	请在设置中保存城市以加载天气
+Set a city in Settings to see the weather	Elige una ciudad en Ajustes para ver el tiempo	Lege eine Stadt in den Einstellungen fest, um das Wetter zu sehen	Définissez une ville dans Réglages pour voir la météo	Defina uma cidade nos Ajustes para ver o clima	設定で都市を設定すると天気を表示します	请在设置中设置城市以查看天气
+Enter a city	Escribe una ciudad	Gib eine Stadt ein	Saisissez une ville	Digite uma cidade	都市を入力してください	请输入城市
+That city name is not valid	Ese nombre de ciudad no es válido	Dieser Städtename ist ungültig	Ce nom de ville n’est pas valide	Esse nome de cidade não é válido	その都市名は無効です	该城市名称无效
+City not found	Ciudad no encontrada	Stadt nicht gefunden	Ville introuvable	Cidade não encontrada	都市が見つかりません	未找到城市
+Weather service unreachable	No se puede acceder al servicio del tiempo	Wetterdienst nicht erreichbar	Service météo inaccessible	Serviço de clima inacessível	天気サービスに接続できません	无法连接天气服务
+Weather service busy, try again later	El servicio del tiempo está ocupado; inténtalo más tarde	Wetterdienst ausgelastet, versuche es später erneut	Service météo occupé, réessayez plus tard	Serviço de clima ocupado, tente novamente depois	天気サービスが混雑しています。後でもう一度お試しください	天气服务繁忙，请稍后再试
+Weather service error	Error del servicio del tiempo	Fehler des Wetterdienstes	Erreur du service météo	Erro do serviço de clima	天気サービスのエラー	天气服务错误
+Could not read the weather data	No se pudieron leer los datos del tiempo	Wetterdaten konnten nicht gelesen werden	Impossible de lire les données météo	Não foi possível ler os dados do clima	天気データを読み込めませんでした	无法读取天气数据
+Clear sky	Cielo despejado	Klarer Himmel	Ciel dégagé	Céu limpo	快晴	晴
+Mainly clear	Mayormente despejado	Überwiegend klar	Plutôt dégagé	Predominantemente limpo	おおむね晴れ	大部晴朗
+Partly cloudy	Parcialmente nublado	Teilweise bewölkt	Partiellement nuageux	Parcialmente nublado	晴れ時々曇り	局部多云
+Overcast	Nublado	Bedeckt	Couvert	Encoberto	曇り	阴天
+Fog	Niebla	Nebel	Brouillard	Névoa	霧	雾
+Drizzle	Llovizna	Nieselregen	Bruine	Garoa	霧雨	毛毛雨
+Freezing drizzle	Llovizna helada	Gefrierender Nieselregen	Bruine verglaçante	Garoa congelante	着氷性の霧雨	冻毛毛雨
+Rain	Lluvia	Regen	Pluie	Chuva	雨	雨
+Freezing rain	Lluvia helada	Gefrierender Regen	Pluie verglaçante	Chuva congelante	着氷性の雨	冻雨
+Snow	Nieve	Schnee	Neige	Neve	雪	雪
+Rain showers	Chubascos de lluvia	Regenschauer	Averses de pluie	Pancadas de chuva	にわか雨	阵雨
+Snow showers	Chubascos de nieve	Schneeschauer	Averses de neige	Pancadas de neve	にわか雪	阵雪
+Thunderstorm	Tormenta	Gewitter	Orage	Tempestade	雷雨	雷暴
+Unknown conditions	Condiciones desconocidas	Unbekannte Bedingungen	Conditions inconnues	Condições desconhecidas	不明な天気	未知天气
+No upcoming events	No hay próximos eventos	Keine bevorstehenden Ereignisse	Aucun événement à venir	Nenhum evento próximo	今後の予定はありません	没有即将到来的事件
+Tomorrow	Mañana	Morgen	Demain	Amanhã	明日	明天
+Calendar is not available on this Mac	El calendario no está disponible en este Mac	Der Kalender ist auf diesem Mac nicht verfügbar	Le calendrier n’est pas disponible sur ce Mac	O calendário não está disponível neste Mac	このMacではカレンダーを利用できません	此 Mac 上无法使用日历
+Could not read calendars	No se pudieron leer los calendarios	Kalender konnten nicht gelesen werden	Impossible de lire les calendriers	Não foi possível ler os calendários	カレンダーを読み込めませんでした	无法读取日历
+Allow Ferrocast to read your calendars to show upcoming events	Permite que Ferrocast lea tus calendarios para mostrar los próximos eventos	Erlaube Ferrocast, deine Kalender zu lesen, um bevorstehende Ereignisse anzuzeigen	Autorisez Ferrocast à lire vos calendriers pour afficher les événements à venir	Permita que o Ferrocast leia seus calendários para mostrar os próximos eventos	今後の予定を表示するため、Ferrocastにカレンダーの読み取りを許可してください	允许 Ferrocast 读取你的日历以显示即将到来的事件
+Connect Calendar	Conectar calendario	Kalender verbinden	Connecter le calendrier	Conectar calendário	カレンダーを接続	连接日历
+Calendar access is denied	Se denegó el acceso al calendario	Der Kalenderzugriff wurde verweigert	L’accès au calendrier est refusé	O acesso ao calendário foi negado	カレンダーへのアクセスが拒否されています	日历访问被拒绝
+Calendar access is restricted on this Mac	El acceso al calendario está restringido en este Mac	Der Kalenderzugriff ist auf diesem Mac eingeschränkt	L’accès au calendrier est restreint sur ce Mac	O acesso ao calendário é restrito neste Mac	このMacではカレンダーへのアクセスが制限されています	此 Mac 上日历访问受限
+Calendar access denied	Acceso al calendario denegado	Kalenderzugriff verweigert	Accès au calendrier refusé	Acesso ao calendário negado	カレンダーへのアクセスが拒否されています	日历访问被拒绝
+Calendar access restricted	Acceso al calendario restringido	Kalenderzugriff eingeschränkt	Accès au calendrier restreint	Acesso ao calendário restrito	カレンダーへのアクセスが制限されています	日历访问受限
+Calendar not available	Calendario no disponible	Kalender nicht verfügbar	Calendrier indisponible	Calendário indisponível	カレンダーを利用できません	日历不可用
+Connect calendar	Conectar calendario	Kalender verbinden	Connecter le calendrier	Conectar calendário	カレンダーを接続	连接日历
+Join meeting	Unirse a la reunión	Besprechung beitreten	Rejoindre la réunion	Entrar na reunião	会議に参加	加入会议
+All day	Todo el día	Ganztägig	Toute la journée	Dia inteiro	終日	全天
+Now	Ahora	Jetzt	Maintenant	Agora	現在	现在
+Enable Now playing in Settings to control the track here	Activa «Reproduciendo ahora» en Ajustes para controlar la pista aquí	Aktiviere „Aktuelle Wiedergabe“ in den Einstellungen, um den Titel hier zu steuern	Activez « En cours de lecture » dans Réglages pour contrôler la piste ici	Ative “Tocando agora” nos Ajustes para controlar a faixa aqui	設定で「再生中の表示」を有効にすると、ここで曲を操作できます	在设置中启用“正在播放”以在此控制曲目
+{n} upcoming events	{n} próximos eventos	{n} bevorstehende Ereignisse	{n} événements à venir	{n} eventos próximos	今後の予定 {n} 件	{n} 个即将到来的事件
+Conversation not found	Conversación no encontrada	Unterhaltung nicht gefunden	Conversation introuvable	Conversa não encontrada	会話が見つかりません	未找到对话

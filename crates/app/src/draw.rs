@@ -175,6 +175,7 @@ impl eframe::App for App {
                 services::refresh_rates(self.bus.clone());
             }
         }
+        self.widget_tick(Instant::now());
         self.expire_toasts();
         if self.onboarding && !matches!(self.view(), View::Welcome) {
             self.finish_onboarding();
@@ -731,11 +732,23 @@ fn dev_screenshot(ctx: &Context, app: &mut App) {
                     app.push(View::PdfOrganize { file, n, plan });
                 }
             }
-            // isolated fixture for the compact branded home and the three widget tiles
+            // isolated fixture for the compact branded home and widget detail panels
             Ok("widgets") => {
+                use ferrocast_core::widgets::{TemperatureUnit, WeatherConfig, WeatherLocation, Widget, Widgets};
                 app.settings.compact_mode = true;
-                app.settings.launcher_widgets = ferrocast_core::widgets::Widgets::all();
+                let selection = match std::env::var("FERROCAST_WIDGETS").as_deref() {
+                    Ok("four") => vec![Widget::RecentCommand, Widget::NowPlaying, Widget::Weather, Widget::NextEvent],
+                    Ok("notes") => vec![Widget::Notes],
+                    Ok("chats") => vec![Widget::RecentChats],
+                    Ok("weather") => vec![Widget::Weather],
+                    Ok("schedule") => vec![Widget::MySchedule],
+                    Ok("next") => vec![Widget::NextEvent],
+                    Ok("nowplaying") => vec![Widget::NowPlaying],
+                    _ => Widget::DEFAULT.to_vec(),
+                };
+                app.settings.launcher_widgets = Widgets::new(selection);
                 let now = services::now_secs();
+                app.ctx.data_mut(|d| d.insert_temp(Id::new("widget-now"), now));
                 let day = 86_400i64;
                 let mut f = Frecency::default();
                 f.record("builtin:timers", "", now);
@@ -744,6 +757,99 @@ fn dev_screenshot(ctx: &Context, app: &mut App) {
                 }
                 app.frecency = f;
                 app.rebuild();
+                app.notes = vec![
+                    ferrocast_core::models::Note {
+                        id: "p1".into(),
+                        text: "Launch checklist\nShip the widgets panel".into(),
+                        created: now - 9 * day,
+                        modified: now - day,
+                        pinned_at: Some(now - 8 * day),
+                        deleted_at: None,
+                    },
+                    ferrocast_core::models::Note {
+                        id: "r1".into(),
+                        text: "Meeting notes\nDesign review follow-ups".into(),
+                        created: now - 3 * day,
+                        modified: now - 3600,
+                        pinned_at: None,
+                        deleted_at: None,
+                    },
+                    ferrocast_core::models::Note {
+                        id: "r2".into(),
+                        text: "Reading list".into(),
+                        created: now - 2 * day,
+                        modified: now - 7200,
+                        pinned_at: None,
+                        deleted_at: None,
+                    },
+                ];
+                app.chats = vec![
+                    ferrocast_core::models::Chat {
+                        id: "c1".into(),
+                        title: "Refactor launch flow".into(),
+                        turns: vec![("How should I split the launch flow?".into(), "Start with the widget panel.".into())],
+                        updated: now - 600,
+                    },
+                    ferrocast_core::models::Chat {
+                        id: "c2".into(),
+                        title: "Summarise the release notes".into(),
+                        turns: vec![],
+                        updated: now - 7200,
+                    },
+                ];
+                let location = WeatherLocation { latitude: 40.4168, longitude: -3.7038, timezone: "Europe/Madrid".into() };
+                app.settings.weather =
+                    WeatherConfig { city: "Madrid".into(), location: Some(location.clone()), unit: TemperatureUnit::Celsius };
+                app.widget_runtime.weather.config_seen = Some(app.settings.weather.clone());
+                app.widget_runtime.weather.last_attempt = Some(Instant::now());
+                app.widget_runtime.weather.weather = Some(ferrocast_core::weather::Weather {
+                    location,
+                    unit: TemperatureUnit::Celsius,
+                    current: ferrocast_core::weather::CurrentWeather {
+                        time: now,
+                        temperature: 21.5,
+                        condition: ferrocast_core::weather::WeatherCondition::PartlyCloudy,
+                    },
+                    hourly: (0..24)
+                        .map(|h| ferrocast_core::weather::HourlyForecast {
+                            time: now + h * 3600,
+                            temperature: 20.0 + (h as f64 * 0.4).sin() * 3.0,
+                            condition: if h % 3 == 0 {
+                                ferrocast_core::weather::WeatherCondition::Clear
+                            } else if h % 3 == 1 {
+                                ferrocast_core::weather::WeatherCondition::PartlyCloudy
+                            } else {
+                                ferrocast_core::weather::WeatherCondition::Rain
+                            },
+                        })
+                        .collect(),
+                });
+                app.widget_runtime.calendar.started = true;
+                app.widget_runtime.calendar.status = Some(ferrocast_core::calendar::AccessStatus::Authorized);
+                app.widget_runtime.calendar.events_loaded = true;
+                app.widget_runtime.calendar.events = vec![
+                    ferrocast_core::calendar::CalendarEvent {
+                        id: "e1".into(),
+                        title: "Design review".into(),
+                        start: now + 1800,
+                        end: now + 3600,
+                        all_day: false,
+                        location: Some("Room 2".into()),
+                        meeting_url: Some("https://meet.example/design".into()),
+                        calendar: Some("Work".into()),
+                    },
+                    ferrocast_core::calendar::CalendarEvent {
+                        id: "e2".into(),
+                        title: "Project planning".into(),
+                        start: now + day + 3600,
+                        end: now + day + 7200,
+                        all_day: false,
+                        location: None,
+                        meeting_url: None,
+                        calendar: Some("Work".into()),
+                    },
+                ];
+                app.widget_runtime.calendar.events_last = Some(Instant::now());
                 app.settings.now_playing = true;
                 let mt = ferrocast_core::nowplaying::mono_secs();
                 app.now_playing.set_enabled(true, mt);
@@ -764,6 +870,15 @@ fn dev_screenshot(ctx: &Context, app: &mut App) {
                     artwork: (!art.is_empty()).then(|| Arc::new(art)),
                 };
                 app.now_playing.on_media(mt, Some(snap));
+                app.widget_runtime.detail = match std::env::var("FERROCAST_WIDGET_PANEL").as_deref() {
+                    Ok("notes") => Some(Widget::Notes),
+                    Ok("chats") => Some(Widget::RecentChats),
+                    Ok("weather") => Some(Widget::Weather),
+                    Ok("schedule") => Some(Widget::MySchedule),
+                    Ok("next") => Some(Widget::NextEvent),
+                    Ok("nowplaying") => Some(Widget::NowPlaying),
+                    _ => None,
+                };
             }
             Ok("welcome") => {
                 app.push(View::Welcome);
@@ -1103,6 +1218,14 @@ impl App {
         }
         if self.compact_home() && k.cmd_enter {
             self.run_builtin(Builtin::AskAi);
+            return true;
+        }
+        if self.compact_home() && self.widget_runtime.detail.is_some() && k.esc {
+            self.widget_runtime.detail = None;
+            return true;
+        }
+        if self.compact_home() && self.widget_runtime.detail.is_some() && k.backspace && self.query.is_empty() {
+            self.widget_runtime.detail = None;
             return true;
         }
         let shape = self.view().shape();
@@ -7173,6 +7296,12 @@ impl App {
         let mut forget_req: Option<(String, String)> = None;
         let (mut check_now, mut install_now) = (false, false);
         let (mut new_snippet, mut create_script) = (false, false);
+        let mut weather_city = self.settings.weather.city.clone();
+        if let Some(draft) = &self.widget_runtime.city_draft {
+            weather_city = draft.clone();
+        }
+        let mut weather_city_changed = false;
+        let mut weather_save = false;
         let mut reset_req: Option<usize> = None;
         let themes_all = self.custom_themes.clone();
         let active_theme = self.active_theme().cloned();
@@ -7627,16 +7756,70 @@ impl App {
                                     }
                                     None => {
                                         row(ui, pal, launcher_widget_label(widget), launcher_widget_description(widget), |ui| {
-                                            if small_btn(ui, pal, "Add") {
-                                                s.launcher_widgets.add(widget);
-                                            }
+                                            let full = s.launcher_widgets.is_full();
+                                            ui.add_enabled_ui(!full, |ui| {
+                                                if small_btn(ui, pal, "Add") && !full {
+                                                    s.launcher_widgets.add(widget);
+                                                }
+                                            });
                                         });
                                     }
                                 }
                             }
                         });
                         ui.add_space(10.0);
-                        note(ui, pal, "Shown under the search bar while Compact mode is on. Add, remove or reorder the cards here.");
+                        note(ui, pal, "Shown under the search bar while Compact mode is on. Add, remove or reorder the cards here. Up to four widgets are shown at once.");
+                        ui.add_space(14.0);
+                        section(ui, pal, "Weather");
+                        {
+                            let w = &self.widget_runtime.weather;
+                            let error_key = w.resolve_error.map(launcher_widgets::weather_error_key);
+                            let (chip_kind, chip): (StatusKind, &str) = if w.resolving {
+                                (StatusKind::Neutral, "Resolving…")
+                            } else if let Some(key) = error_key {
+                                (StatusKind::Error, key)
+                            } else if s.weather.location.is_some() && s.weather.city == weather_city.trim() {
+                                (StatusKind::Ok, "Location saved")
+                            } else if !weather_city.trim().is_empty() {
+                                (StatusKind::Warn, "Not saved")
+                            } else {
+                                (StatusKind::Neutral, "No city set")
+                            };
+                            group(ui, pal, |ui| {
+                                row_stacked_chip(
+                                    ui,
+                                    pal,
+                                    "Weather city",
+                                    "City for the Weather widget, found through Open-Meteo. No device location is used.",
+                                    Some((chip_kind, chip)),
+                                    |ui| {
+                                        if small_btn(ui, pal, "Save") {
+                                            weather_save = true;
+                                        }
+                                        let r = field(ui, pal, &mut weather_city, 240.0, "e.g. Madrid", false);
+                                        if r.changed() {
+                                            weather_city_changed = true;
+                                        }
+                                        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                                            weather_save = true;
+                                        }
+                                    },
+                                );
+                                row(ui, pal, "Weather unit", "Temperature unit used by the Weather widget.", |ui| {
+                                    segmented(
+                                        ui,
+                                        pal,
+                                        &mut s.weather.unit,
+                                        &[
+                                            (ferrocast_core::widgets::TemperatureUnit::Celsius, "Celsius"),
+                                            (ferrocast_core::widgets::TemperatureUnit::Fahrenheit, "Fahrenheit"),
+                                        ],
+                                    );
+                                });
+                            });
+                        }
+                        ui.add_space(10.0);
+                        note(ui, pal, "The Weather widget uses a manual city through Open-Meteo and never asks for your device location.");
                         ui.add_space(14.0);
                         section(ui, pal, "Notch player");
                         group(ui, pal, |ui| {
@@ -8878,6 +9061,12 @@ impl App {
             ctx.data_mut(|d| d.remove::<bool>(Id::new("ai_has_key")));
         }
         self.commit_settings_debounced(s);
+        if weather_city_changed || weather_save {
+            self.widget_runtime.city_draft = Some(weather_city.clone());
+        }
+        if weather_save {
+            self.weather_save_city(&weather_city);
+        }
     }
 }
 
@@ -8894,12 +9083,7 @@ fn launcher_widget_rows(widgets: &ferrocast_core::widgets::Widgets) -> Vec<ferro
 
 /// Title of a launcher widget row in Settings (a catalog key).
 fn launcher_widget_label(widget: ferrocast_core::widgets::Widget) -> &'static str {
-    use ferrocast_core::widgets::Widget;
-    match widget {
-        Widget::RecentCommand => "Recent command",
-        Widget::Activity => "Activity",
-        Widget::Music => "Music",
-    }
+    launcher_widgets::widget_label(widget)
 }
 
 /// Description of a launcher widget row in Settings (a catalog key).
@@ -8908,7 +9092,12 @@ fn launcher_widget_description(widget: ferrocast_core::widgets::Widget) -> &'sta
     match widget {
         Widget::RecentCommand => "Runs your most recent command when clicked.",
         Widget::Activity => "Shows how many of the last 7 days you used Ferrocast.",
-        Widget::Music => "Shows the current track with play/pause. Needs Now playing in the notch.",
+        Widget::NowPlaying => "Shows what is playing with previous, play/pause and next. Needs Now playing in the notch.",
+        Widget::Notes => "Shows pinned and recent notes sorted by when they were edited.",
+        Widget::RecentChats => "Shows your most recent Ask AI conversations.",
+        Widget::Weather => "Current temperature and the next 24 hours for a city you set in Settings.",
+        Widget::MySchedule => "Upcoming calendar events, grouped by day.",
+        Widget::NextEvent => "Your next or ongoing calendar event with its time and meeting link.",
     }
 }
 
@@ -10582,6 +10771,7 @@ const RESET_FIELDS: [(usize, &[&str]); 4] = [
             "custom_theme",
             "compact_mode",
             "launcher_widgets",
+            "weather",
             "launch_at_login",
             "drop_wheel",
             "wheel_convert_key",
@@ -10751,6 +10941,7 @@ impl App {
         }
         self.settings_undo = Some((tab, self.settings.clone(), Instant::now()));
         self.commit_settings(new);
+        self.widget_runtime.city_draft = None;
         // the Languages field keeps what was typed in egui temp data: show the restored value
         self.ctx.data_mut(|d| d.remove::<(Vec<String>, String)>(Id::new(TRANSLATE_LANGS_BUF)));
         self.toast(RESET_TOAST);
@@ -10763,6 +10954,7 @@ impl App {
         let Some((tab, old, _)) = self.settings_undo.take() else { return false };
         let back = with_tab_fields_from(&self.settings, &old, tab);
         self.commit_settings(back);
+        self.widget_runtime.city_draft = None;
         self.ctx.data_mut(|d| d.remove::<(Vec<String>, String)>(Id::new(TRANSLATE_LANGS_BUF)));
         self.toast("Previous settings restored");
         true

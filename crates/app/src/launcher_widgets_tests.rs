@@ -139,7 +139,7 @@ fn layout_three_equal_tiles_with_insets_gaps_and_shell_radius() {
     assert_eq!(lw::shell_height(0), lw::HEADER_H);
 
     let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(3)));
-    let layout = lw::layout(shell, &Widget::ALL);
+    let layout = lw::layout(shell, &Widget::ALL[..3]);
     assert_eq!(layout.header, Rect::from_min_max(Pos2::ZERO, Pos2::new(ui::WIDTH, 62.0)));
     assert_eq!(layout.tiles.len(), 3);
     let want_w = (ui::WIDTH - 2.0 * lw::INSET - 2.0 * lw::GAP) / 3.0;
@@ -161,10 +161,10 @@ fn layout_three_equal_tiles_with_insets_gaps_and_shell_radius() {
 #[test]
 fn layout_follows_custom_order_and_count() {
     let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(2)));
-    let order = [Widget::Music, Widget::RecentCommand];
+    let order = [Widget::NowPlaying, Widget::RecentCommand];
     let layout = lw::layout(shell, &order);
     assert_eq!(layout.tiles.len(), 2);
-    assert_eq!(layout.tiles[0].widget, Widget::Music);
+    assert_eq!(layout.tiles[0].widget, Widget::NowPlaying);
     assert_eq!(layout.tiles[1].widget, Widget::RecentCommand);
     let want_w = (ui::WIDTH - 2.0 * lw::INSET - lw::GAP) / 2.0;
     assert!((layout.tiles[0].rect.width() - want_w).abs() < 0.01);
@@ -224,7 +224,7 @@ fn compact_home_renders_branded_header_focus_and_tiles() {
     assert!(has_text(&texts, "⌘↵"), "Quick AI shows its keycap: {texts:?}");
     assert!(has_text(&texts, "Recent command") || has_text(&texts, tr("Recent command").as_ref()), "{texts:?}");
     assert!(has_text(&texts, "Activity"));
-    assert!(has_text(&texts, "Music"));
+    assert!(has_text(&texts, "Now Playing"));
     assert!(has_text(&texts, "Timers"), "recent command title is shown: {texts:?}");
     assert!(!has_text(&texts, "Ferrocast"), "the compact header shows the logo, not the old title");
     assert!(app.ctx.memory(|m| m.has_focus(Id::new("search"))), "the existing search TextEdit keeps focus");
@@ -335,12 +335,12 @@ fn music_tile_respects_disabled_media_with_an_actionable_state() {
     let mut app = compact_app();
     assert!(!app.settings.now_playing);
     let texts = compact_texts(&mut app, vec![]);
-    assert!(has_text(&texts, "Music"));
+    assert!(has_text(&texts, "Now Playing"));
     assert!(has_text(&texts, "Enable in Settings"), "{texts:?}");
     let hook = lw::hook(&app.ctx).unwrap();
     assert!(hook.play.is_none(), "no transport control while media is off");
     assert!(hook.artwork.is_some(), "the music tile still keeps its artwork slot");
-    let tile = hook.tiles.iter().find(|(w, _)| *w == Widget::Music).unwrap().1;
+    let tile = hook.tiles.iter().find(|(w, _)| *w == Widget::NowPlaying).unwrap().1;
     click_compact(&mut app, tile.center());
     assert!(matches!(app.view(), View::Settings));
     assert_eq!(app.ctx.data(|d| d.get_temp::<usize>(Id::new("settings_tab"))), Some(0));
@@ -401,23 +401,23 @@ fn dots_menu_reorders_removes_and_opens_widget_settings() {
     let texts = compact_texts(&mut app, vec![]);
     let remove = text_rect(&texts, "Remove from launcher");
     click_compact(&mut app, remove.center());
-    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::Music]);
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::NowPlaying]);
     let hooked = lw::hook(&app.ctx).unwrap();
-    assert_eq!(hooked.tiles.iter().map(|(w, _)| *w).collect::<Vec<_>>(), vec![Widget::RecentCommand, Widget::Music]);
+    assert_eq!(hooked.tiles.iter().map(|(w, _)| *w).collect::<Vec<_>>(), vec![Widget::RecentCommand, Widget::NowPlaying]);
     let saved: Settings = app.store.load("settings.json");
-    assert_eq!(saved.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::Music], "the change is persisted");
+    assert_eq!(saved.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::NowPlaying], "the change is persisted");
 
-    // move Music left
+    // move Now Playing left
     let hook = lw::hook(&app.ctx).unwrap();
-    click_compact(&mut app, dots_for(&hook, Widget::Music).center());
+    click_compact(&mut app, dots_for(&hook, Widget::NowPlaying).center());
     let texts = compact_texts(&mut app, vec![]);
     let left = text_rect(&texts, "Move left");
     click_compact(&mut app, left.center());
-    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Music, Widget::RecentCommand]);
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::NowPlaying, Widget::RecentCommand]);
 
     // Manage widgets opens General (T3 adds the management section there)
     let hook = lw::hook(&app.ctx).unwrap();
-    click_compact(&mut app, dots_for(&hook, Widget::Music).center());
+    click_compact(&mut app, dots_for(&hook, Widget::NowPlaying).center());
     let texts = compact_texts(&mut app, vec![]);
     let manage = text_rect(&texts, "Manage widgets…");
     click_compact(&mut app, manage.center());
@@ -451,8 +451,8 @@ fn music_play_circle_is_left_of_text_with_cover_right_and_dots_clear() {
     app.ctx.set_theme(egui::ThemePreference::Dark);
     let d = compact_details(&mut app, vec![]);
     let hook = lw::hook(&app.ctx).unwrap();
-    let tile = hook.tiles.iter().find(|(w, _)| *w == Widget::Music).unwrap().1;
-    let dots = hook.dots.iter().find(|(w, _)| *w == Widget::Music).unwrap().1;
+    let tile = hook.tiles.iter().find(|(w, _)| *w == Widget::NowPlaying).unwrap().1;
+    let dots = hook.dots.iter().find(|(w, _)| *w == Widget::NowPlaying).unwrap().1;
     let play = hook.play.expect("play/pause control");
     let art = hook.artwork.expect("cover");
     let title = detail_text_rect(&d, "Song");
@@ -531,7 +531,7 @@ fn every_new_widget_string_is_translated_in_every_language() {
         "Quick AI",
         "Recent command",
         "Activity",
-        "Music",
+        "Now Playing",
         "No recent command",
         "{n} of 7 days",
         "Nothing playing",
@@ -608,7 +608,7 @@ fn settings_general_adds_from_zero_removes_reorders_widgets_and_persists() {
     settle(&mut app);
     let before = app.settings.clone();
     let rows = drawn_rows(&app);
-    for title in ["Compact mode", "Recent command", "Activity", "Music"] {
+    for title in ["Compact mode", "Recent command", "Activity", "Now Playing"] {
         assert!(rows.contains(&(0, title.to_string())), "General draws `{title}`: {rows:?}");
     }
     assert_eq!(app.settings.launcher_widgets, Widgets::empty(), "drawing alone changes nothing");
@@ -619,18 +619,18 @@ fn settings_general_adds_from_zero_removes_reorders_widgets_and_persists() {
     assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand]);
     click_row_button(&mut app, "Activity", "Add");
     assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::Activity]);
-    click_row_button(&mut app, "Music", "Add");
-    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::Activity, Widget::Music]);
+    click_row_button(&mut app, "Now Playing", "Add");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::Activity, Widget::NowPlaying]);
     // adding an already selected card is impossible: the row offers no Add button
-    let row = reach_settings_row(&mut app, "Music");
+    let row = reach_settings_row(&mut app, "Now Playing");
     let texts = render_texts(&mut app, vec![]);
     assert!(!texts.iter().any(|(t, r)| t == "Add" && row.expand(2.0).contains_rect(*r)), "selected widgets show no Add button");
 
     // reorder with both directions of Widgets::move_by
     click_row_button(&mut app, "Recent command", "Move right");
-    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand, Widget::Music]);
-    click_row_button(&mut app, "Music", "Move left");
-    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::Music, Widget::RecentCommand]);
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand, Widget::NowPlaying]);
+    click_row_button(&mut app, "Now Playing", "Move left");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::NowPlaying, Widget::RecentCommand]);
     // edges hide the impossible direction
     let first = reach_settings_row(&mut app, "Activity");
     let first_texts = render_texts(&mut app, vec![]);
@@ -640,11 +640,11 @@ fn settings_general_adds_from_zero_removes_reorders_widgets_and_persists() {
     assert!(!last_texts.iter().any(|(t, r)| t == "Move right" && last.expand(2.0).contains_rect(*r)));
 
     // remove, then add it back at the end
-    click_row_button(&mut app, "Music", "Remove");
+    click_row_button(&mut app, "Now Playing", "Remove");
     assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand]);
-    click_row_button(&mut app, "Music", "Add");
-    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand, Widget::Music]);
-    click_row_button(&mut app, "Music", "Remove");
+    click_row_button(&mut app, "Now Playing", "Add");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand, Widget::NowPlaying]);
+    click_row_button(&mut app, "Now Playing", "Remove");
     assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand]);
 
     assert_eq!(
@@ -659,7 +659,7 @@ fn settings_general_adds_from_zero_removes_reorders_widgets_and_persists() {
 
 #[test]
 fn settings_general_compact_mode_toggle_enables_the_widget_home_and_persists() {
-    let mut app = widget_settings_app(Widgets::new([Widget::Music, Widget::RecentCommand]));
+    let mut app = widget_settings_app(Widgets::new([Widget::NowPlaying, Widget::RecentCommand]));
     let before = app.settings.clone();
     settle(&mut app);
     let row = reach_settings_row(&mut app, "Compact mode");
@@ -676,13 +676,13 @@ fn settings_general_compact_mode_toggle_enables_the_widget_home_and_persists() {
     app.flush_saves_now();
     let saved: Settings = app.store.load("settings.json");
     assert!(saved.compact_mode, "compact mode is persisted");
-    assert_eq!(saved.launcher_widgets.as_slice(), &[Widget::Music, Widget::RecentCommand], "widget order is unchanged");
+    assert_eq!(saved.launcher_widgets.as_slice(), &[Widget::NowPlaying, Widget::RecentCommand], "widget order is unchanged");
 
     app.stack.pop();
     let _ = render_compact(&mut app, vec![]);
     assert!(app.compact_home(), "turning it on from Settings enables the compact widget home");
     let hook = lw::hook(&app.ctx).expect("compact home draws its tiles");
-    assert_eq!(hook.tiles.iter().map(|(w, _)| *w).collect::<Vec<_>>(), vec![Widget::Music, Widget::RecentCommand]);
+    assert_eq!(hook.tiles.iter().map(|(w, _)| *w).collect::<Vec<_>>(), vec![Widget::NowPlaying, Widget::RecentCommand]);
 }
 
 #[test]
@@ -699,7 +699,7 @@ fn general_reset_restores_widget_selection_and_compact_mode_without_touching_oth
 fn settings_search_finds_the_widget_management_rows_in_english_and_spanish() {
     use ferrocast_core::i18n::{with_language, Lang};
     let titles = result_titles(&searching(0, "widgets"));
-    for want in ["Recent command", "Activity", "Music"] {
+    for want in ["Recent command", "Activity", "Now Playing"] {
         assert!(titles.contains(&want.to_string()), "`widgets` finds {want}: {titles:?}");
     }
     let titles = result_titles(&searching(0, "compact mode"));
@@ -709,7 +709,7 @@ fn settings_search_finds_the_widget_management_rows_in_english_and_spanish() {
         let titles = result_titles(&searching(0, &es));
         assert!(titles.contains(&"Recent command".to_string()), "`{es}` finds the row in Spanish: {titles:?}");
         let titles = result_titles(&searching(0, "widgets"));
-        assert!(titles.contains(&"Music".to_string()), "English keywords still work in Spanish: {titles:?}");
+        assert!(titles.contains(&"Now Playing".to_string()), "English keywords still work in Spanish: {titles:?}");
     });
 }
 
@@ -721,7 +721,7 @@ fn widget_management_strings_are_translated_and_rendered_in_every_language() {
         "Show the search bar and selected widgets until you type.",
         "Runs your most recent command when clicked.",
         "Shows how many of the last 7 days you used Ferrocast.",
-        "Shows the current track with play/pause. Needs Now playing in the notch.",
+        "Shows what is playing with previous, play/pause and next. Needs Now playing in the notch.",
         "Shown under the search bar while Compact mode is on. Add, remove or reorder the cards here.",
     ];
     for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
@@ -743,9 +743,14 @@ fn widget_management_strings_are_translated_and_rendered_in_every_language() {
     with_language(Lang::Es, || {
         let mut app = widget_settings_app(Widgets::all());
         settle(&mut app);
-        reach_settings_row(&mut app, "Music");
+        reach_settings_row(&mut app, "Now Playing");
         let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
-        for key in ["Music", "Shows the current track with play/pause. Needs Now playing in the notch.", "Remove", "Move left"] {
+        for key in [
+            "Now Playing",
+            "Shows what is playing with previous, play/pause and next. Needs Now playing in the notch.",
+            "Remove",
+            "Move left",
+        ] {
             let want = tr(key).into_owned();
             assert!(texts.contains(&want), "Spanish Settings draws `{want}`: {texts:?}");
         }
@@ -767,10 +772,708 @@ fn manage_widgets_from_the_launcher_dots_leads_to_general_widget_management() {
     render(&mut app, vec![]);
     render(&mut app, vec![]);
     let rows = drawn_rows(&app);
-    for want in ["Compact mode", "Recent command", "Activity", "Music"] {
+    for want in ["Compact mode", "Recent command", "Activity", "Now Playing"] {
         assert!(rows.contains(&(0, want.to_string())), "General draws `{want}`: {rows:?}");
     }
     let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
     assert!(texts.contains(&"Compact mode".to_string()), "{texts:?}");
     assert!(texts.contains(&"Show the search bar and selected widgets until you type.".to_string()), "{texts:?}");
+}
+
+// ---- T8: useful-parity widgets, detail panels, weather, calendar and settings
+
+use ferrocast_core::calendar::{AccessStatus, CalendarError, CalendarEvent};
+use ferrocast_core::models::{Chat, Note};
+use ferrocast_core::weather::{CurrentWeather, HourlyForecast, Weather, WeatherCondition, WeatherError};
+use ferrocast_core::widgets::{TemperatureUnit, WeatherConfig, WeatherLocation};
+
+fn widget_app(widgets: Widgets) -> App {
+    let mut app = compact_app();
+    app.settings.launcher_widgets = widgets;
+    frame(&mut app);
+    app
+}
+
+fn open_detail(app: &mut App, widget: Widget) {
+    frame(app);
+    let hook = lw::hook(&app.ctx).expect("compact hook");
+    let rect = hook
+        .tiles
+        .iter()
+        .find(|(w, _)| *w == widget)
+        .map(|(_, r)| *r)
+        .unwrap_or_else(|| panic!("no tile for {widget:?}: {:?}", hook.tiles));
+    click_compact(app, rect.center());
+    frame(app);
+    assert_eq!(lw::hook(&app.ctx).unwrap().detail, Some(widget), "detail panel did not open for {widget:?}");
+}
+
+fn detail_row(app: &App, key: &str) -> Rect {
+    let hook = lw::hook(&app.ctx).expect("compact hook");
+    hook.detail_rows
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, r)| *r)
+        .unwrap_or_else(|| panic!("no detail row `{key}`: {:?}", hook.detail_rows.iter().map(|(k, _)| k).collect::<Vec<_>>()))
+}
+
+fn has_detail_row(app: &App, key: &str) -> bool {
+    let hook = lw::hook(&app.ctx).expect("compact hook");
+    hook.detail_rows.iter().any(|(k, r)| k == key && r.width() > 0.0 && r.height() > 0.0)
+}
+
+fn click_detail(app: &mut App, key: &str) {
+    let r = detail_row(app, key);
+    click_compact(app, r.center());
+    frame(app);
+}
+
+fn madrid() -> WeatherLocation {
+    WeatherLocation { latitude: 40.4168, longitude: -3.7038, timezone: "Europe/Madrid".into() }
+}
+
+fn madrid_config(unit: TemperatureUnit) -> WeatherConfig {
+    WeatherConfig { city: "Madrid".into(), location: Some(madrid()), unit }
+}
+
+fn weather_fixture(now: i64, unit: TemperatureUnit) -> Weather {
+    let hourly = (0..24)
+        .map(|h| HourlyForecast {
+            time: now + h * 3600,
+            temperature: 18.0 + h as f64,
+            condition: if h % 2 == 0 { WeatherCondition::Clear } else { WeatherCondition::Rain },
+        })
+        .collect();
+    Weather {
+        location: madrid(),
+        unit,
+        current: CurrentWeather { time: now, temperature: 21.5, condition: WeatherCondition::PartlyCloudy },
+        hourly,
+    }
+}
+
+fn note_fixture(id: &str, text: &str, modified: i64, pinned_at: Option<i64>) -> Note {
+    Note { id: id.into(), text: text.into(), created: 0, modified, pinned_at, deleted_at: None }
+}
+
+fn chat_fixture(id: &str, title: &str, updated: i64) -> Chat {
+    Chat { id: id.into(), title: title.into(), turns: vec![("Question".into(), "Answer".into())], updated }
+}
+
+fn event_fixture(id: &str, title: &str, start: i64, end: i64, meeting: Option<&str>) -> CalendarEvent {
+    CalendarEvent {
+        id: id.into(),
+        title: title.into(),
+        start,
+        end,
+        all_day: false,
+        location: None,
+        meeting_url: meeting.map(str::to_string),
+        calendar: None,
+    }
+}
+
+fn local_ts(date: chrono::NaiveDate, h: u32, min: u32) -> i64 {
+    use chrono::TimeZone;
+    chrono::Local.from_local_datetime(&date.and_hms_opt(h, min, 0).unwrap()).single().expect("unambiguous local time").timestamp()
+}
+
+fn freeze_home_now(app: &mut App, now: i64) {
+    app.ctx.data_mut(|d| d.insert_temp(Id::new("widget-now"), now));
+}
+
+#[test]
+fn four_widgets_use_a_stable_2x2_grid_and_dynamic_shell_height() {
+    assert_eq!(lw::row_count(0), 0);
+    assert_eq!(lw::row_count(1), 1);
+    assert_eq!(lw::row_count(3), 1);
+    assert_eq!(lw::row_count(4), 2);
+    assert_eq!(lw::shell_height(4), lw::HEADER_H + lw::GAP + 2.0 * lw::TILE_H + lw::GAP + lw::INSET);
+    let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(4)));
+    let layout = lw::layout(shell, &Widget::ALL[..4]);
+    assert_eq!(layout.tiles.len(), 4);
+    let want_w = (ui::WIDTH - 2.0 * lw::INSET - lw::GAP) / 2.0;
+    for slot in &layout.tiles {
+        assert!((slot.rect.width() - want_w).abs() < 0.01, "{:?}", slot.rect);
+        assert!((slot.rect.height() - lw::TILE_H).abs() < 0.01);
+    }
+    let top = lw::HEADER_H + lw::GAP;
+    assert!((layout.tiles[0].rect.min.y - top).abs() < 0.01);
+    assert!((layout.tiles[1].rect.min.y - top).abs() < 0.01);
+    assert!((layout.tiles[0].rect.min.x - lw::INSET).abs() < 0.01);
+    assert!((layout.tiles[1].rect.max.x - (ui::WIDTH - lw::INSET)).abs() < 0.01);
+    assert!((layout.tiles[1].rect.min.x - layout.tiles[0].rect.max.x - lw::GAP).abs() < 0.01);
+    assert!((layout.tiles[2].rect.min.y - (top + lw::TILE_H + lw::GAP)).abs() < 0.01);
+    assert!((layout.tiles[2].rect.min.x - lw::INSET).abs() < 0.01);
+    assert!((layout.tiles[3].rect.max.x - (ui::WIDTH - lw::INSET)).abs() < 0.01);
+    assert!((layout.tiles[2].rect.max.y - (shell.max.y - lw::INSET)).abs() < 0.01);
+
+    let mut app = widget_app(Widgets::new([Widget::Weather, Widget::Notes, Widget::RecentChats, Widget::NextEvent]));
+    assert_eq!(app.window_height(), lw::shell_height(4));
+    let _ = compact_texts(&mut app, vec![]);
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(hook.tiles.len(), 4);
+    assert_eq!(hook.shell.height(), lw::shell_height(4));
+    for (i, (w, r)) in hook.tiles.iter().enumerate() {
+        assert_eq!(*w, [Widget::Weather, Widget::Notes, Widget::RecentChats, Widget::NextEvent][i]);
+        assert!(r.max.x <= ui::WIDTH && r.max.y <= lw::shell_height(4));
+    }
+    // Expanded mode and typing keep the normal height
+    app.settings.compact_mode = false;
+    assert_eq!(app.window_height(), ui::HEIGHT);
+}
+
+#[test]
+fn notes_tile_and_panel_show_pinned_and_recent_by_edit_and_open_by_id() {
+    let mut app = widget_app(Widgets::new([Widget::Notes]));
+    app.notes = vec![
+        note_fixture("p1", "Pinned note", 10, Some(5)),
+        note_fixture("r1", "Recent note", 200, None),
+        note_fixture("r2", "Older note", 100, None),
+    ];
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Notes"), "{texts:?}");
+    assert!(has_text(&texts, "Pinned note"), "tile summarises the first pinned/recent note: {texts:?}");
+
+    open_detail(&mut app, Widget::Notes);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Pinned"), "{texts:?}");
+    assert!(has_text(&texts, "Recent"), "{texts:?}");
+    assert!(has_text(&texts, "Pinned note") && has_text(&texts, "Recent note") && has_text(&texts, "Older note"), "{texts:?}");
+    assert!(!texts.iter().any(|(t, _)| t.to_lowercase().contains("recently opened")), "never label as recently opened");
+    assert!(has_detail_row(&app, "note:r2"));
+    click_detail(&mut app, "note:r2");
+    assert_eq!(app.notes_ctl.current.as_deref(), Some("r2"), "clicking a note opens that existing note by id");
+}
+
+#[test]
+fn recent_chats_tile_and_panel_list_and_open_existing_chat_by_id() {
+    let mut app = widget_app(Widgets::new([Widget::RecentChats]));
+    app.chats = vec![chat_fixture("c-old", "Older chat", 100), chat_fixture("c-new", "Newer chat", 300)];
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Recent chats"), "{texts:?}");
+    assert!(has_text(&texts, "Newer chat"), "{texts:?}");
+    open_detail(&mut app, Widget::RecentChats);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Newer chat") && has_text(&texts, "Older chat"), "{texts:?}");
+    click_detail(&mut app, "chat:c-old");
+    assert!(matches!(app.view(), View::Ai { history, .. } if history.len() == 1), "opening chat view: {:?}", app.view_title());
+    assert_eq!(app.ai_chat.as_deref(), Some("c-old"), "existing chat id is restored");
+}
+
+#[test]
+fn now_playing_detail_has_three_controls_progress_and_ignores_pill_visibility() {
+    let mut app = playing_app(PlayState::Playing);
+    app.settings.launcher_widgets = Widgets::new([Widget::NowPlaying]);
+    frame(&mut app);
+    fx_taken();
+    open_detail(&mut app, Widget::NowPlaying);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Song") && has_text(&texts, "Band"), "{texts:?}");
+    assert!(texts.iter().any(|(t, _)| t.contains("0:10 / 3:20")), "progress shown: {texts:?}");
+    assert!(has_detail_row(&app, "play-prev") && has_detail_row(&app, "play-pause") && has_detail_row(&app, "play-next"));
+
+    // Even with the notch pill hidden by fullscreen, the local snapshot stays actionable.
+    let now = ferrocast_core::nowplaying::mono_secs();
+    app.now_playing.set_fullscreen(now + 1.0, true);
+    click_detail(&mut app, "play-prev");
+    click_detail(&mut app, "play-pause");
+    click_detail(&mut app, "play-next");
+    let log = fx_taken();
+    assert!(log.contains(&"np cmd Previous".to_string()), "{log:?}");
+    assert!(log.contains(&"np cmd PlayPause".to_string()), "{log:?}");
+    assert!(log.contains(&"np cmd Next".to_string()), "{log:?}");
+
+    // Disabled media stays actionable from the tile and the detail.
+    let mut disabled = widget_app(Widgets::new([Widget::NowPlaying]));
+    disabled.settings.now_playing = false;
+    frame(&mut disabled);
+    let texts = compact_texts(&mut disabled, vec![]);
+    assert!(has_text(&texts, "Enable in Settings"), "{texts:?}");
+    let tile = lw::hook(&disabled.ctx).unwrap().tiles[0].1;
+    click_compact(&mut disabled, tile.center());
+    assert!(matches!(disabled.view(), View::Settings));
+    assert_eq!(tab_of(&disabled), Some(0));
+}
+
+#[test]
+fn weather_states_are_actionable_and_detail_shows_current_and_24_hourly_rows() {
+    // Unconfigured tile opens Settings.
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Set a city in Settings"), "{texts:?}");
+    let tile = lw::hook(&app.ctx).unwrap().tiles[0].1;
+    click_compact(&mut app, tile.center());
+    assert!(matches!(app.view(), View::Settings));
+    assert_eq!(tab_of(&app), Some(0));
+
+    // Unresolved saved city asks to save it, and clicking opens Settings.
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    app.settings.weather = WeatherConfig { city: "Nowhere".into(), location: None, unit: TemperatureUnit::Celsius };
+    frame(&mut app);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Save the city in Settings"), "{texts:?}");
+
+    // Loading and error states are actionable.
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+    app.widget_runtime.weather.loading = true;
+    frame(&mut app);
+    assert!(has_text(&compact_texts(&mut app, vec![]), "Loading…"));
+    app.widget_runtime.weather.loading = false;
+    app.widget_runtime.weather.error = Some(WeatherError::Offline);
+    frame(&mut app);
+    assert!(has_text(&compact_texts(&mut app, vec![]), "Weather service unreachable"));
+    fx_taken();
+    open_detail(&mut app, Widget::Weather);
+    assert!(has_text(&compact_texts(&mut app, vec![]), "Weather service unreachable"));
+    click_detail(&mut app, "weather-retry");
+    assert!(fx_taken().iter().any(|l| l.starts_with("weather fetch ")), "retry starts an async fetch off the UI thread");
+
+    // Loaded tile shows temperature, city and condition; detail shows current + 24 hours.
+    let now = 1_700_000_000;
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+    app.widget_runtime.weather.weather = Some(weather_fixture(now, TemperatureUnit::Celsius));
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Weather · Madrid"), "{texts:?}");
+    assert!(has_text(&texts, "22° · Partly cloudy"), "{texts:?}");
+    open_detail(&mut app, Widget::Weather);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Next 24 hours"), "{texts:?}");
+    assert!(texts.iter().any(|(t, _)| t.contains("22°C · Partly cloudy")), "{texts:?}");
+    let hourly_rows = texts.iter().filter(|(t, _)| t.contains("  ·  ") && t.contains('°')).count();
+    assert_eq!(hourly_rows, 24, "all 24 hourly rows are drawn: {texts:?}");
+}
+
+#[test]
+fn weather_settings_validate_resolve_persist_and_refetch_without_live_network() {
+    let mut app = settings_app(0, egui::ThemePreference::Dark);
+    settle(&mut app);
+    fx_taken();
+
+    // Invalid city validation, no request.
+    app.weather_save_city(&"a".repeat(101));
+    assert_eq!(app.widget_runtime.weather.resolve_error, Some(WeatherError::InvalidCity));
+    assert!(fx_taken().is_empty());
+
+    // Valid city starts async geocoding only.
+    app.weather_save_city("Madrid");
+    assert_eq!(fx_taken(), vec!["weather resolve 1 Madrid".to_string()]);
+    assert_eq!(app.settings.weather.location, None);
+    app.bus.send(Msg::WeatherResolved { request: 1, city: "Madrid".into(), result: Ok(madrid()) });
+    app.drain();
+    assert_eq!(app.settings.weather.city, "Madrid");
+    assert_eq!(app.settings.weather.location, Some(madrid()), "resolved location persisted");
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.weather.location, Some(madrid()), "resolved location persisted to disk");
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l.starts_with("weather fetch ")), "successful resolve fetches the forecast: {log:?}");
+    app.bus.send(Msg::WeatherLoaded { request: 1, result: Ok(weather_fixture(1_700_000_000, TemperatureUnit::Celsius)) });
+    app.drain();
+
+    // Settings renders the saved location chip and lets the user switch unit.
+    settle(&mut app);
+    assert!(drawn_rows(&app).contains(&(0, "Weather city".to_string())), "General draws Weather city");
+    let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
+    assert!(texts.contains(&"Location saved".to_string()), "{texts:?}");
+    let row = reach_settings_row(&mut app, "Weather unit");
+    let texts = render_texts(&mut app, vec![]);
+    let f = texts.iter().find(|(t, r)| t == "Fahrenheit" && row.expand(2.0).contains_rect(*r)).expect("Fahrenheit control").1;
+    click_at(&mut app, f.center());
+    app.flush_saves_now();
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.weather.unit, TemperatureUnit::Fahrenheit, "temperature unit persisted");
+
+    // Geocoding failure is shown as a validation state and never panics.
+    app.weather_save_city("Nowhere");
+    let req = app.widget_runtime.weather.resolve_request;
+    app.bus.send(Msg::WeatherResolved { request: req, city: "Nowhere".into(), result: Err(WeatherError::NoMatches) });
+    app.drain();
+    assert_eq!(app.widget_runtime.weather.resolve_error, Some(WeatherError::NoMatches));
+    settle(&mut app);
+    let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
+    assert!(texts.contains(&"City not found".to_string()), "{texts:?}");
+
+    // Empty city clears the persisted configuration.
+    app.weather_save_city("   ");
+    assert_eq!(app.settings.weather.city, "");
+    assert_eq!(app.settings.weather.location, None);
+}
+
+#[test]
+fn calendar_status_is_prompt_free_on_startup_and_permission_states_are_localized_and_actionable() {
+    use ferrocast_core::i18n::{with_language, Lang};
+    // Startup queries status only; notDetermined never requests events (so never prompts).
+    let mut app = widget_app(Widgets::new([Widget::MySchedule]));
+    fx_taken();
+    app.widget_tick(Instant::now());
+    assert_eq!(fx_taken(), vec!["calendar status 1".to_string()], "startup only queries status");
+
+    app.bus.send(Msg::CalendarStatus { request: 1, result: Ok(AccessStatus::NotDetermined) });
+    app.drain();
+    assert!(fx_taken().is_empty(), "notDetermined must not request events on its own");
+    assert_eq!(app.widget_runtime.calendar.status, Some(AccessStatus::NotDetermined));
+
+    // Explicit connect is the only path that requests events while notDetermined.
+    app.widget_runtime.calendar.started = true;
+    open_detail(&mut app, Widget::MySchedule);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Allow Ferrocast to read your calendars to show upcoming events"), "{texts:?}");
+    click_detail(&mut app, "calendar-connect");
+    assert_eq!(fx_taken(), vec!["calendar events 1".to_string()], "explicit connect prompts via the helper");
+
+    // Authorized status fetches events automatically in the background.
+    let mut app = widget_app(Widgets::new([Widget::MySchedule]));
+    fx_taken();
+    app.widget_tick(Instant::now());
+    fx_taken();
+    app.bus.send(Msg::CalendarStatus { request: 1, result: Ok(AccessStatus::Authorized) });
+    app.drain();
+    assert_eq!(fx_taken(), vec!["calendar events 1".to_string()]);
+
+    // Denied, restricted, unavailable and error states render with actionable controls.
+    for (status, expected) in [
+        (AccessStatus::Denied, "Calendar access is denied"),
+        (AccessStatus::Restricted, "Calendar access is restricted on this Mac"),
+        (AccessStatus::Unavailable, "Calendar is not available on this Mac"),
+    ] {
+        let mut app = widget_app(Widgets::new([Widget::MySchedule]));
+        app.widget_runtime.calendar.started = true;
+        app.widget_runtime.calendar.status = Some(status);
+        app.widget_runtime.calendar.events_loaded = true;
+        open_detail(&mut app, Widget::MySchedule);
+        assert!(has_text(&compact_texts(&mut app, vec![]), expected), "{status:?}");
+        if status == AccessStatus::Denied {
+            notion_io::take_opened();
+            click_detail(&mut app, "calendar-settings");
+            assert_eq!(
+                notion_io::take_opened(),
+                vec!["x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars".to_string()]
+            );
+        }
+    }
+    let mut app = widget_app(Widgets::new([Widget::MySchedule]));
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.error = Some(CalendarError::Other("boom".into()));
+    open_detail(&mut app, Widget::MySchedule);
+    assert!(has_text(&compact_texts(&mut app, vec![]), "Could not read calendars"));
+    fx_taken();
+    click_detail(&mut app, "calendar-retry");
+    assert!(fx_taken().starts_with(&["calendar status 1".to_string()]), "retry queries status off the UI thread");
+
+    with_language(Lang::Es, || {
+        let mut app = widget_app(Widgets::new([Widget::MySchedule]));
+        app.widget_runtime.calendar.started = true;
+        app.widget_runtime.calendar.status = Some(AccessStatus::Denied);
+        open_detail(&mut app, Widget::MySchedule);
+        let texts: Vec<String> = compact_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
+        assert!(texts.contains(&tr("Calendar access is denied").into_owned()), "{texts:?}");
+        assert!(texts.contains(&tr("Open System Settings").into_owned()), "{texts:?}");
+    });
+}
+
+#[test]
+fn schedule_groups_by_local_day_and_next_event_opens_only_safe_meeting_urls() {
+    use chrono::Local;
+    use ferrocast_core::i18n::tr;
+    let today = Local::now().date_naive();
+    let tomorrow = today.succ_opt().unwrap();
+    let now = local_ts(today, 12, 0);
+    let e_today = event_fixture("today", "Design review", local_ts(today, 15, 0), local_ts(today, 16, 0), Some("https://meet.example/ok"));
+    let e_tomorrow = event_fixture("tom", "Planning", local_ts(tomorrow, 10, 0), local_ts(tomorrow, 11, 0), None);
+    let ongoing = event_fixture("now", "Standup", now - 120, now + 600, Some("javascript:alert(1)"));
+
+    let mut app = widget_app(Widgets::new([Widget::MySchedule, Widget::NextEvent]));
+    freeze_home_now(&mut app, now);
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    app.widget_runtime.calendar.events_loaded = true;
+    app.widget_runtime.calendar.events = vec![e_today.clone(), e_tomorrow.clone()];
+    frame(&mut app);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "2 upcoming events"), "{texts:?}");
+
+    open_detail(&mut app, Widget::MySchedule);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Today") && has_text(&texts, "Tomorrow"), "grouped by local day: {texts:?}");
+    assert!(has_text(&texts, "Design review") && has_text(&texts, "Planning"), "{texts:?}");
+    assert!(has_detail_row(&app, "meeting:today"), "safe meeting link has a Join button");
+    assert!(!lw::hook(&app.ctx).unwrap().detail_rows.iter().any(|(k, _)| k == "meeting:tom"), "no meeting button when absent");
+    notion_io::take_opened();
+    click_detail(&mut app, "meeting:today");
+    assert_eq!(notion_io::take_opened(), vec!["https://meet.example/ok".to_string()]);
+
+    // Next Event prefers an ongoing event, shows its local time, and hides unsafe meeting links.
+    let mut app = widget_app(Widgets::new([Widget::NextEvent]));
+    freeze_home_now(&mut app, now);
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    app.widget_runtime.calendar.events_loaded = true;
+    app.widget_runtime.calendar.events = vec![e_today.clone(), ongoing.clone()];
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Next Event"), "{texts:?}");
+    assert!(texts.iter().any(|(t, _)| t.contains("Standup") && t.contains("Now")), "ongoing event with local time: {texts:?}");
+    open_detail(&mut app, Widget::NextEvent);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Standup"), "{texts:?}");
+    assert!(texts.iter().any(|(t, _)| t.contains(&tr("Now").into_owned())), "{texts:?}");
+    assert!(!lw::hook(&app.ctx).unwrap().detail_rows.iter().any(|(k, _)| k.starts_with("meeting:")), "unsafe scheme gets no link");
+    let _ = e_tomorrow.id.as_str();
+}
+
+#[test]
+fn settings_manages_all_eight_widgets_enforces_four_and_explains_the_cap() {
+    let mut app = widget_settings_app(Widgets::all());
+    settle(&mut app);
+    let rows = drawn_rows(&app);
+    for want in ["Recent command", "Activity", "Now Playing", "Notes", "Recent chats", "Weather", "My Schedule", "Next Event"] {
+        assert!(rows.contains(&(0, want.to_string())), "General lists `{want}`: {rows:?}");
+    }
+    // Add the fourth.
+    click_row_button(&mut app, "Notes", "Add");
+    assert_eq!(app.settings.launcher_widgets.len(), 4);
+    assert!(app.settings.launcher_widgets.contains(Widget::Notes));
+    // The fifth cannot be added: the Add control is disabled and explains the cap.
+    let row = reach_settings_row(&mut app, "Weather");
+    let texts = render_texts(&mut app, vec![]);
+    let add =
+        texts.iter().find(|(t, r)| t == "Add" && row.expand(2.0).contains_rect(*r)).map(|(_, r)| *r).expect("Add button drawn disabled");
+    click_at(&mut app, add.center());
+    assert_eq!(app.settings.launcher_widgets.len(), 4, "a fifth widget is rejected");
+    assert!(!app.settings.launcher_widgets.contains(Widget::Weather));
+    let mut explained = false;
+    for _ in 0..24 {
+        let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
+        if texts.iter().any(|t| t.contains("Up to four widgets are shown at once.")) {
+            explained = true;
+            break;
+        }
+        render(
+            &mut app,
+            vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, -150.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        render(&mut app, vec![]);
+    }
+    assert!(explained, "the cap is explained in the widget management section");
+    // Removing one makes room again.
+    scroll_panel(&mut app, 1200.0);
+    click_row_button(&mut app, "Notes", "Remove");
+    click_row_button(&mut app, "Weather", "Add");
+    assert_eq!(app.settings.launcher_widgets.len(), 4);
+    assert!(app.settings.launcher_widgets.contains(Widget::Weather));
+}
+
+#[test]
+fn general_reset_restores_weather_configuration_too() {
+    let mut app = fixture();
+    app.settings = Settings {
+        compact_mode: true,
+        launcher_widgets: Widgets::empty(),
+        weather: madrid_config(TemperatureUnit::Fahrenheit),
+        ..Settings::default()
+    };
+    assert!(app.reset_settings_tab(0));
+    assert_eq!(app.settings.launcher_widgets, Widgets::all());
+    assert!(!app.settings.compact_mode);
+    assert_eq!(app.settings.weather, WeatherConfig::default());
+}
+
+#[test]
+fn four_widget_home_preserves_branding_badge_and_nested_settings() {
+    use ferrocast_core::update::Channel;
+    let mut app = widget_app(Widgets::new([Widget::RecentCommand, Widget::Activity, Widget::NowPlaying, Widget::Weather]));
+    set_update_env(&app, Channel::Direct, true);
+    app.update_available = Some(fake_release("99.0.0"));
+    app.ctx.data_mut(|d| d.remove::<Vec<(String, Id, Rect, bool)>>(Id::new("ctl-hits")));
+    frame(&mut app);
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(hook.tiles.len(), 4);
+    assert!(app.app_icon.is_some());
+    let badge = badge_rect(&app).expect("update badge still drawn");
+    assert!(hook.quick_ai.max.x < badge.min.x && badge.max.y <= lw::HEADER_H);
+    app.push(View::Settings);
+    assert!(!app.compact_home());
+    assert_eq!(app.window_height(), ui::HEIGHT);
+    app.pop();
+    assert!(app.compact_home());
+    assert_eq!(app.window_height(), lw::shell_height(4));
+}
+
+#[test]
+fn all_new_widgets_and_panels_are_translated_in_every_language() {
+    use ferrocast_core::i18n::{take_misses, with_language, Lang};
+    for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
+        with_language(lang, || {
+            let mut app = widget_app(Widgets::new([Widget::Notes, Widget::RecentChats, Widget::Weather, Widget::MySchedule]));
+            app.notes = vec![note_fixture("n", "Note", 10, Some(1))];
+            app.chats = vec![chat_fixture("c", "Chat", 10)];
+            app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+            app.widget_runtime.weather.weather = Some(weather_fixture(1_700_000_000, TemperatureUnit::Celsius));
+            app.widget_runtime.calendar.started = true;
+            app.widget_runtime.calendar.status = Some(AccessStatus::NotDetermined);
+            let _ = take_misses();
+            let _ = render_compact(&mut app, vec![]);
+            for widget in [Widget::Notes, Widget::RecentChats, Widget::Weather, Widget::MySchedule] {
+                app.widget_runtime.detail = Some(widget);
+                let _ = render_compact(&mut app, vec![]);
+            }
+            app.widget_runtime.detail = None;
+            app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+            app.widget_runtime.calendar.events_loaded = true;
+            app.widget_runtime.calendar.events =
+                vec![event_fixture("e", "Event", 1_700_000_000, 1_700_003_600, Some("https://meet.example/x"))];
+            app.widget_runtime.detail = Some(Widget::NextEvent);
+            let _ = render_compact(&mut app, vec![]);
+            let misses: Vec<String> = take_misses()
+                .into_iter()
+                .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian") && !m.starts_with("http"))
+                .collect();
+            assert!(misses.is_empty(), "{lang:?} widget/detail strings without translation: {misses:?}");
+        });
+    }
+}
+
+// ---- Follow-up regressions: timezone labels and stale weather responses
+
+#[test]
+fn weather_hourly_labels_use_the_city_timezone_instead_of_system_local() {
+    let now = 1_700_000_000; // 2023-11-14 22:13:20 UTC
+    for (timezone, expected) in [("Pacific/Kiritimati", "12:13"), ("Pacific/Pago_Pago", "11:13")] {
+        let mut app = widget_app(Widgets::new([Widget::Weather]));
+        let loc = WeatherLocation { latitude: 0.0, longitude: 0.0, timezone: timezone.into() };
+        app.settings.weather = WeatherConfig { city: timezone.into(), location: Some(loc.clone()), unit: TemperatureUnit::Celsius };
+        let mut weather = weather_fixture(now, TemperatureUnit::Celsius);
+        weather.location = loc;
+        app.widget_runtime.weather.weather = Some(weather);
+        open_detail(&mut app, Widget::Weather);
+        let texts = compact_texts(&mut app, vec![]);
+        let first_row = format!("{expected}  ·  18°  ·  Clear sky");
+        assert!(has_text(&texts, &first_row), "{timezone}: expected `{first_row}` in {texts:?}");
+    }
+}
+
+#[test]
+fn stale_weather_fetch_is_ignored_after_a_new_city_resolves_and_fresh_weather_is_used() {
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+    app.widget_tick(Instant::now());
+    let old_request = app.widget_runtime.weather.request;
+    assert!(app.widget_runtime.weather.loading);
+    fx_taken();
+
+    let barcelona = WeatherLocation { latitude: 41.3874, longitude: 2.1686, timezone: "Europe/Madrid".into() };
+    app.weather_save_city("Barcelona");
+    let resolve_request = app.widget_runtime.weather.resolve_request;
+    app.bus.send(Msg::WeatherResolved { request: resolve_request, city: "Barcelona".into(), result: Ok(barcelona.clone()) });
+    app.drain();
+    assert_eq!(app.settings.weather.city, "Barcelona");
+    assert_eq!(app.settings.weather.location, Some(barcelona.clone()));
+    let new_request = app.widget_runtime.weather.request;
+    assert_ne!(new_request, old_request, "resolved config invalidates the old in-flight fetch");
+    assert!(app.widget_runtime.weather.loading, "the fresh fetch starts immediately");
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l == &format!("weather fetch {new_request} Barcelona")), "{log:?}");
+
+    let old_weather = weather_fixture(1_700_000_000, TemperatureUnit::Celsius);
+    app.bus.send(Msg::WeatherLoaded { request: old_request, result: Ok(old_weather) });
+    app.drain();
+    assert!(app.widget_runtime.weather.weather.is_none(), "late response for the old config is ignored");
+    assert!(app.widget_runtime.weather.loading);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(!texts.iter().any(|(t, _)| t.contains("22°") || t.contains("Weather · Madrid")), "no stale weather rendered: {texts:?}");
+    assert!(has_text(&texts, "Loading…"), "{texts:?}");
+
+    let mut fresh = weather_fixture(1_700_000_000, TemperatureUnit::Celsius);
+    fresh.location = barcelona;
+    fresh.current.temperature = 30.0;
+    app.bus.send(Msg::WeatherLoaded { request: new_request, result: Ok(fresh) });
+    app.drain();
+    assert!(app.widget_runtime.weather.weather.is_some());
+    assert!(!app.widget_runtime.weather.loading);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Weather · Barcelona"), "{texts:?}");
+    assert!(has_text(&texts, "30° · Partly cloudy"), "{texts:?}");
+}
+
+#[test]
+fn stale_weather_fetch_is_ignored_after_clearing_the_city() {
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+    app.widget_tick(Instant::now());
+    let old_request = app.widget_runtime.weather.request;
+    assert!(app.widget_runtime.weather.loading);
+    fx_taken();
+
+    app.weather_save_city("   ");
+    assert_eq!(app.settings.weather.city, "");
+    assert_eq!(app.settings.weather.location, None);
+    assert_ne!(app.widget_runtime.weather.request, old_request, "clearing invalidates the in-flight fetch");
+    assert!(!app.widget_runtime.weather.loading);
+    assert!(fx_taken().is_empty(), "no fetch starts for an empty city");
+
+    app.bus.send(Msg::WeatherLoaded { request: old_request, result: Ok(weather_fixture(1_700_000_000, TemperatureUnit::Celsius)) });
+    app.drain();
+    assert!(app.widget_runtime.weather.weather.is_none(), "late response is ignored after clearing");
+    assert!(!app.widget_runtime.weather.loading);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Set a city in Settings"), "{texts:?}");
+    assert!(!texts.iter().any(|(t, _)| t.contains("22°") || t.contains("Weather · Madrid")), "no stale weather rendered: {texts:?}");
+}
+
+#[test]
+fn stale_weather_fetch_is_ignored_after_a_config_change_and_fresh_fetch_starts() {
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+    app.widget_tick(Instant::now());
+    let old_request = app.widget_runtime.weather.request;
+    assert!(app.widget_runtime.weather.loading);
+    fx_taken();
+
+    app.settings.weather.unit = TemperatureUnit::Fahrenheit;
+    app.widget_tick(Instant::now());
+    let new_request = app.widget_runtime.weather.request;
+    assert_ne!(new_request, old_request, "config change invalidates the old in-flight fetch");
+    assert!(app.widget_runtime.weather.loading, "fresh fetch starts immediately for the new unit");
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l == &format!("weather fetch {new_request} Madrid")), "{log:?}");
+
+    app.bus.send(Msg::WeatherLoaded { request: old_request, result: Ok(weather_fixture(1_700_000_000, TemperatureUnit::Celsius)) });
+    app.drain();
+    assert!(app.widget_runtime.weather.weather.is_none(), "late Celsius response is ignored after switching to Fahrenheit");
+    assert!(app.widget_runtime.weather.loading);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Loading…"), "{texts:?}");
+    assert!(!texts.iter().any(|(t, _)| t.contains("22°")), "no stale Celsius weather rendered: {texts:?}");
+
+    app.bus.send(Msg::WeatherLoaded { request: new_request, result: Ok(weather_fixture(1_700_000_000, TemperatureUnit::Fahrenheit)) });
+    app.drain();
+    assert_eq!(app.widget_runtime.weather.weather.as_ref().map(|w| w.unit), Some(TemperatureUnit::Fahrenheit));
+    assert!(!app.widget_runtime.weather.loading);
+}
+
+#[test]
+fn stale_weather_fetch_is_ignored_when_config_seen_detects_a_reset_config() {
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    app.settings.weather = madrid_config(TemperatureUnit::Celsius);
+    app.widget_tick(Instant::now());
+    let old_request = app.widget_runtime.weather.request;
+    assert!(app.widget_runtime.weather.loading);
+
+    // A config change applied outside weather_save_city (for example a reset) is detected by the tick.
+    app.settings.weather = WeatherConfig::default();
+    app.widget_tick(Instant::now());
+    assert_ne!(app.widget_runtime.weather.request, old_request, "config_seen change invalidates the old fetch");
+    assert!(!app.widget_runtime.weather.loading);
+    app.bus.send(Msg::WeatherLoaded { request: old_request, result: Ok(weather_fixture(1_700_000_000, TemperatureUnit::Celsius)) });
+    app.drain();
+    assert!(app.widget_runtime.weather.weather.is_none(), "late response is ignored after the config reset");
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Set a city in Settings"), "{texts:?}");
+    assert!(!texts.iter().any(|(t, _)| t.contains("22°")), "no stale weather rendered: {texts:?}");
 }

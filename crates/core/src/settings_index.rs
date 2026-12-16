@@ -75,7 +75,7 @@ pub const ENTRIES: &[Entry] = &[
     ),
     e(
         0,
-        "Music",
+        "Now Playing",
         &[
             "widget",
             "widgets",
@@ -92,8 +92,111 @@ pub const ENTRIES: &[Entry] = &[
             "track",
             "media",
             "now playing",
+            "play",
+            "pause",
         ],
     ),
+    e(
+        0,
+        "Notes",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "notes",
+            "pinned",
+            "recent",
+        ],
+    ),
+    e(
+        0,
+        "Recent chats",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "chats",
+            "conversations",
+            "ask ai",
+            "recent",
+        ],
+    ),
+    e(
+        0,
+        "Weather",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "weather",
+            "forecast",
+            "temperature",
+            "hourly",
+        ],
+    ),
+    e(
+        0,
+        "My Schedule",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "calendar",
+            "schedule",
+            "events",
+            "agenda",
+        ],
+    ),
+    e(
+        0,
+        "Next Event",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "calendar",
+            "event",
+            "next",
+            "meeting",
+        ],
+    ),
+    e(0, "Weather city", &["weather", "forecast", "city", "location", "open-meteo", "temperature", "manual", "geocoding"]),
+    e(0, "Weather unit", &["weather", "temperature", "unit", "celsius", "fahrenheit", "degrees", "forecast"]),
     e(0, "Launch at login", &["startup", "start", "boot", "login item", "autostart"]),
     e(
         0,
@@ -474,17 +577,23 @@ mod tests {
         use crate::i18n::{with_language, Lang};
         for q in ["widget", "widgets", "launcher widgets"] {
             let hits = titles(q);
-            for want in ["Recent command", "Activity", "Music"] {
+            for want in ["Recent command", "Activity", "Now Playing"] {
                 assert!(hits.contains(&(0, want)), "{q:?} finds {want:?}: {hits:?}");
             }
         }
         assert!(titles("recent command").contains(&(0, "Recent command")));
         assert!(titles("activity").contains(&(0, "Activity")));
-        assert!(titles("music").contains(&(0, "Music")));
+        assert!(titles("now playing").contains(&(0, "Now Playing")));
+        for q in ["notes", "weather", "calendar", "schedule", "recent chats"] {
+            let hits = titles(q);
+            assert!(hits.iter().any(|(tab, _)| *tab == 0), "{q:?} finds a launcher widget row: {hits:?}");
+        }
+        assert!(titles("weather city").contains(&(0, "Weather city")));
+        assert!(titles("fahrenheit").contains(&(0, "Weather unit")));
         with_language(Lang::Es, || {
-            let es = crate::i18n::tr("Music").to_string();
-            assert_ne!(es, "Music");
-            assert!(titles(&es).contains(&(0, "Music")), "{es:?} finds the music row");
+            let es = crate::i18n::tr("Now Playing").to_string();
+            assert_ne!(es, "Now Playing");
+            assert!(titles(&es).contains(&(0, "Now Playing")), "{es:?} finds the Now Playing row");
             assert!(titles("widgets").contains(&(0, "Activity")), "English keywords still work in Spanish");
         });
     }

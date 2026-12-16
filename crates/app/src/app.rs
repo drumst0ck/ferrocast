@@ -1016,6 +1016,18 @@ pub(crate) enum EntryUndo {
     Calc(usize, ferrocast_core::models::CalcEntry),
 }
 
+/// Current time for the launcher widgets; tests can freeze it in egui temp data.
+fn home_now(app: &App) -> i64 {
+    #[cfg(test)]
+    {
+        if let Some(now) = app.ctx.data(|d| d.get_temp::<i64>(Id::new("widget-now"))) {
+            return now;
+        }
+    }
+    let _ = app;
+    now_secs()
+}
+
 pub struct App {
     /// iCloud sync state (see `sync_ctl`).
     sync: SyncCtl,
@@ -1036,6 +1048,8 @@ pub struct App {
     notes: Vec<Note>,
     /// The floating Notes window: open note, history, palette mode, debounced saving.
     notes_ctl: crate::notes_ctl::NotesCtl,
+    /// Launcher widget runtime state: detail panel, weather and calendar data.
+    widget_runtime: launcher_widgets::WidgetRuntime,
     frecency: Frecency,
     /// Newest release found by a check that is newer than the running version (drives Settings).
     update_available: Option<ferrocast_core::update::Release>,
@@ -1394,6 +1408,7 @@ impl App {
             quicklinks: data.quicklinks,
             notes: data.notes,
             notes_ctl,
+            widget_runtime: launcher_widgets::WidgetRuntime::default(),
             frecency: data.frecency,
             update_available: None,
             update_installing: false,
@@ -2173,10 +2188,15 @@ impl App {
     }
 
     /// Height of the launcher window for the current state: the compact shell (header + selected
-    /// widget row) or the normal expanded height. Used by the window logic every frame.
+    /// widget rows) or the normal expanded height. A detail panel opens at the usable expanded
+    /// height. Used by the window logic every frame.
     pub(crate) fn window_height(&self) -> f32 {
         if self.compact_home() {
-            launcher_widgets::shell_height(self.settings.launcher_widgets.len())
+            if self.widget_runtime.detail.is_some() {
+                ui::HEIGHT
+            } else {
+                launcher_widgets::shell_height(self.settings.launcher_widgets.len())
+            }
         } else {
             ui::HEIGHT
         }
@@ -2185,12 +2205,30 @@ impl App {
     fn home_state(&self) -> launcher_widgets::HomeState {
         let recent =
             ferrocast_core::widgets::recent_command(&self.frecency, |id| self.base.iter().find(|i| i.id == id).map(|i| i.title.clone()));
-        let now = now_secs();
+        let now = home_now(self);
         let activity = ferrocast_core::widgets::activity(&self.frecency, now);
         let media = if self.settings.now_playing {
             ferrocast_core::widgets::media(&self.now_playing, ferrocast_core::nowplaying::mono_secs())
         } else {
             None
+        };
+        let notes = ferrocast_core::widgets::notes_summary(&self.notes, ferrocast_core::widgets::WIDGET_SUMMARY_LIMIT);
+        let chats = ferrocast_core::widgets::chats_summary(&self.chats, ferrocast_core::widgets::WIDGET_SUMMARY_LIMIT);
+        let weather_config = &self.settings.weather;
+        let weather = launcher_widgets::WeatherCard {
+            city: weather_config.city.clone(),
+            configured: !weather_config.city.trim().is_empty() && weather_config.location.is_some(),
+            loading: self.widget_runtime.weather.loading,
+            weather: self.widget_runtime.weather.weather.clone(),
+            error: self.widget_runtime.weather.error,
+        };
+        let calendar = launcher_widgets::CalendarCard {
+            status: self.widget_runtime.calendar.status,
+            status_loading: self.widget_runtime.calendar.status_loading,
+            events: self.widget_runtime.calendar.events.clone(),
+            events_loading: self.widget_runtime.calendar.events_loading,
+            events_loaded: self.widget_runtime.calendar.events_loaded,
+            error: self.widget_runtime.calendar.error.clone(),
         };
         launcher_widgets::HomeState {
             widgets: self.settings.launcher_widgets.as_slice().to_vec(),
@@ -2199,11 +2237,17 @@ impl App {
             activity,
             media_enabled: self.settings.now_playing,
             media,
+            notes,
+            chats,
+            weather,
+            calendar,
+            detail: self.widget_runtime.detail,
+            now,
             dark: self.dark,
         }
     }
 
-    fn apply_home_action(&mut self, action: launcher_widgets::HomeAction) {
+    pub(crate) fn apply_home_action(&mut self, action: launcher_widgets::HomeAction) {
         use launcher_widgets::HomeAction;
         match action {
             HomeAction::RunRecent(id) => {
@@ -2211,16 +2255,70 @@ impl App {
                     self.do_action(item, Act::Run);
                 }
             }
-            HomeAction::PlayPause => {
-                // The widget acts on the same media snapshot the card draws; no notch state changes.
-                if ferrocast_core::widgets::media(&self.now_playing, ferrocast_core::nowplaying::mono_secs()).is_some() {
-                    (self.fx.np_command)(ferrocast_core::nowplaying::Command::PlayPause);
+            HomeAction::OpenDetail(widget) => {
+                self.widget_runtime.detail = Some(widget);
+                if matches!(widget, ferrocast_core::widgets::Widget::MySchedule | ferrocast_core::widgets::Widget::NextEvent) {
+                    self.widget_tick(Instant::now());
                 }
             }
-            HomeAction::OpenMediaSettings | HomeAction::OpenWidgetsSettings => {
-                // Both the Now Playing switch (media) and the widget management section (T3) live on General.
+            HomeAction::CloseDetail => self.widget_runtime.detail = None,
+            HomeAction::PlayPause | HomeAction::PreviousTrack | HomeAction::NextTrack => {
+                // The widget acts on the same media snapshot the card draws; no notch state changes.
+                // Never gate on the notch pill's visibility: the local snapshot is the source.
+                if ferrocast_core::widgets::media(&self.now_playing, ferrocast_core::nowplaying::mono_secs()).is_some() {
+                    let cmd = match action {
+                        HomeAction::PlayPause => ferrocast_core::nowplaying::Command::PlayPause,
+                        HomeAction::PreviousTrack => ferrocast_core::nowplaying::Command::Previous,
+                        _ => ferrocast_core::nowplaying::Command::Next,
+                    };
+                    (self.fx.np_command)(cmd);
+                }
+            }
+            HomeAction::OpenMediaSettings | HomeAction::OpenWidgetsSettings | HomeAction::OpenWeatherSettings => {
+                // Media and widget management and weather configuration all live on General.
                 self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 0usize));
+                self.widget_runtime.detail = None;
                 self.push(View::Settings);
+            }
+            HomeAction::RetryWeather => {
+                self.widget_runtime.weather.last_attempt = None;
+                self.widget_runtime.weather.error = None;
+                self.widget_tick(Instant::now());
+            }
+            HomeAction::ConnectCalendar => {
+                // Explicit connect: the helper may show the EventKit permission prompt here.
+                self.start_calendar_events();
+            }
+            HomeAction::RetryCalendar => {
+                self.widget_runtime.calendar.error = None;
+                if self.widget_runtime.calendar.status == Some(ferrocast_core::calendar::AccessStatus::Authorized) {
+                    self.start_calendar_events();
+                } else {
+                    self.widget_runtime.calendar.trigger = true;
+                    self.widget_tick(Instant::now());
+                }
+            }
+            HomeAction::OpenCalendarSettings => {
+                notion_io::open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars");
+            }
+            HomeAction::OpenMeetingUrl(url) => {
+                if let Some(safe) = ferrocast_core::calendar::eligible_meeting_url(&url) {
+                    notion_io::open_url(&safe);
+                    self.hide();
+                    self.reset_to_root();
+                }
+            }
+            HomeAction::OpenNote(id) => {
+                self.widget_runtime.detail = None;
+                self.open_notes_window(|c, d| c.open_and_show(d, &id));
+            }
+            HomeAction::OpenChat(id) => {
+                self.widget_runtime.detail = None;
+                self.open_ai_chat(&id);
+            }
+            HomeAction::OpenNotes => {
+                self.widget_runtime.detail = None;
+                self.open_notes_window(|c, d| c.toggle(d));
             }
             HomeAction::MoveWidget(widget, delta) => {
                 let mut s = self.settings.clone();
@@ -2231,10 +2329,174 @@ impl App {
             HomeAction::RemoveWidget(widget) => {
                 let mut s = self.settings.clone();
                 if s.launcher_widgets.remove(widget) {
+                    if self.widget_runtime.detail == Some(widget) {
+                        self.widget_runtime.detail = None;
+                    }
                     self.commit_settings(s);
                 }
             }
         }
+    }
+
+    /// Periodic widget tick: query status/refresh data asynchronously without blocking the UI.
+    /// Weather only refreshes for a resolved manual city; calendar status never prompts and events
+    /// are fetched automatically only once access is already authorized.
+    pub(crate) fn widget_tick(&mut self, now: Instant) {
+        use ferrocast_core::widgets::Widget;
+        let detail = self.widget_runtime.detail;
+        let needs_weather = self.settings.launcher_widgets.contains(Widget::Weather) || detail == Some(Widget::Weather);
+        if needs_weather {
+            self.weather_tick(now);
+        }
+        let needs_calendar = self.settings.launcher_widgets.iter().any(|w| matches!(w, Widget::MySchedule | Widget::NextEvent))
+            || matches!(detail, Some(Widget::MySchedule | Widget::NextEvent));
+        if needs_calendar {
+            self.calendar_tick(now);
+        }
+    }
+
+    const WEATHER_TTL: Duration = Duration::from_secs(30 * 60);
+    const WEATHER_ERROR_RETRY: Duration = Duration::from_secs(60);
+    const CALENDAR_TTL: Duration = Duration::from_secs(5 * 60);
+    const CALENDAR_ERROR_RETRY: Duration = Duration::from_secs(60);
+
+    /// Invalidate any weather fetch in flight so a late response for an old configuration is ignored.
+    fn invalidate_weather_fetch(&mut self) {
+        self.widget_runtime.weather.request = self.widget_runtime.weather.request.wrapping_add(1);
+        self.widget_runtime.weather.loading = false;
+        self.widget_runtime.weather.error = None;
+    }
+
+    fn weather_tick(&mut self, now: Instant) {
+        let cfg = self.settings.weather.clone();
+        if self.widget_runtime.weather.config_seen.as_ref() != Some(&cfg) {
+            self.widget_runtime.weather.config_seen = Some(cfg.clone());
+            self.invalidate_weather_fetch();
+            self.widget_runtime.weather.weather = None;
+            self.widget_runtime.weather.last_attempt = None;
+        }
+        let resolved = !cfg.city.trim().is_empty() && cfg.location.is_some() && ferrocast_core::weather::validate_city(&cfg.city).is_ok();
+        if !resolved || self.widget_runtime.weather.loading {
+            return;
+        }
+        let w = &self.widget_runtime.weather;
+        let due = match (w.weather.is_some(), w.error.is_some(), w.last_attempt) {
+            (_, _, None) => true,
+            (true, _, Some(t)) => now.saturating_duration_since(t) >= Self::WEATHER_TTL,
+            (false, true, Some(t)) => now.saturating_duration_since(t) >= Self::WEATHER_ERROR_RETRY,
+            (false, false, Some(t)) => now.saturating_duration_since(t) >= Self::WEATHER_TTL,
+        };
+        if due {
+            self.start_weather_fetch();
+        }
+    }
+
+    fn start_weather_fetch(&mut self) {
+        self.widget_runtime.weather.request += 1;
+        let request = self.widget_runtime.weather.request;
+        self.widget_runtime.weather.loading = true;
+        self.widget_runtime.weather.error = None;
+        self.widget_runtime.weather.last_attempt = Some(Instant::now());
+        let config = self.settings.weather.clone();
+        (self.fx.weather_fetch)(&self.bus, request, config, now_secs());
+    }
+
+    fn calendar_tick(&mut self, now: Instant) {
+        let c = &mut self.widget_runtime.calendar;
+        if std::mem::take(&mut c.trigger) || (!c.started && !c.status_loading) {
+            self.start_calendar_status();
+            return;
+        }
+        if c.status_loading || c.events_loading {
+            return;
+        }
+        if c.status != Some(ferrocast_core::calendar::AccessStatus::Authorized) {
+            return;
+        }
+        let due = match (c.events_loaded, c.error.is_some(), c.events_last) {
+            (_, true, Some(t)) => now.saturating_duration_since(t) >= Self::CALENDAR_ERROR_RETRY,
+            (true, false, Some(t)) => now.saturating_duration_since(t) >= Self::CALENDAR_TTL,
+            (false, _, Some(t)) => now.saturating_duration_since(t) >= Self::CALENDAR_ERROR_RETRY,
+            (_, _, None) => true,
+        };
+        if due {
+            self.start_calendar_events();
+        }
+    }
+
+    fn start_calendar_status(&mut self) {
+        let c = &mut self.widget_runtime.calendar;
+        c.started = true;
+        c.status_request += 1;
+        c.status_loading = true;
+        c.error = None;
+        let request = c.status_request;
+        (self.fx.calendar_status)(&self.bus, request);
+    }
+
+    fn start_calendar_events(&mut self) {
+        let c = &mut self.widget_runtime.calendar;
+        c.events_request += 1;
+        c.events_loading = true;
+        c.error = None;
+        let request = c.events_request;
+        (self.fx.calendar_events)(&self.bus, request);
+    }
+
+    /// Save the manual weather city from Settings: geocode asynchronously; the resolved location is
+    /// persisted when the answer arrives. An empty city clears the persisted configuration.
+    pub(crate) fn weather_save_city(&mut self, raw: &str) {
+        let trimmed = raw.trim().to_string();
+        if trimmed.is_empty() {
+            self.widget_runtime.city_draft = None;
+            self.widget_runtime.weather.resolve_request += 1;
+            self.widget_runtime.weather.resolving = false;
+            self.widget_runtime.weather.resolve_error = None;
+            self.invalidate_weather_fetch();
+            let mut s = self.settings.clone();
+            s.weather.city.clear();
+            s.weather.location = None;
+            self.commit_settings(s);
+            self.widget_runtime.weather.config_seen = None;
+            self.widget_runtime.weather.weather = None;
+            self.widget_runtime.weather.last_attempt = None;
+            return;
+        }
+        match ferrocast_core::weather::validate_city(&trimmed) {
+            Err(e) => {
+                self.widget_runtime.weather.resolve_error = Some(e);
+                self.widget_runtime.weather.resolving = false;
+            }
+            Ok(_) => {
+                self.widget_runtime.weather.resolve_request += 1;
+                let request = self.widget_runtime.weather.resolve_request;
+                self.widget_runtime.weather.resolving = true;
+                self.widget_runtime.weather.resolve_error = None;
+                (self.fx.weather_resolve)(&self.bus, request, trimmed);
+            }
+        }
+    }
+
+    /// Open an existing Ask AI conversation from the Recent chats widget.
+    fn open_ai_chat(&mut self, id: &str) {
+        let Some(chat) = self.chats.iter().find(|c| c.id == id).cloned() else {
+            self.toast(tr("Conversation not found"));
+            return;
+        };
+        self.ai_chat = Some(chat.id.clone());
+        if !self.visible {
+            self.show();
+        }
+        self.reset_to_root();
+        self.push(View::Ai {
+            prompt: String::new(),
+            asked: String::new(),
+            answer: String::new(),
+            history: chat.turns,
+            busy: false,
+            run: 0,
+        });
+        self.ctx.request_repaint();
     }
 
     // ------------------------------------------------------------- full screen
@@ -2315,6 +2577,7 @@ impl App {
         self.shown_at = Instant::now();
         self.show_t = Some(Instant::now());
         self.panel = None;
+        self.widget_runtime.detail = None;
         self.shared.visible.store(true, Ordering::Relaxed);
         if let Some(p) = launcher_origin() {
             self.ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(p));
@@ -3447,6 +3710,7 @@ impl App {
             self.tour_opened();
         }
         self.stack.push(v);
+        self.widget_runtime.detail = None;
         self.query.clear();
         self.prev_query.clear();
         self.selected = 0;
@@ -3515,6 +3779,7 @@ impl App {
         self.nav_at = Instant::now();
         if self.stack.len() > 1 {
             self.stack.pop();
+            self.widget_runtime.detail = None;
             self.query.clear();
             self.prev_query.clear();
             self.selected = 0;
@@ -3745,6 +4010,7 @@ impl App {
         self.sec_dirty = true;
         self.nav_at = Instant::now();
         self.stack = vec![View::Root];
+        self.widget_runtime.detail = None;
         self.query.clear();
         self.selected = 0;
         self.scroll_to_sel = true;
@@ -4469,6 +4735,78 @@ impl App {
                 Msg::Rates(r) => {
                     let _ = self.store.save("rates.json", &r);
                     self.rates = r;
+                }
+                Msg::WeatherLoaded { request, result } => {
+                    if request == self.widget_runtime.weather.request {
+                        self.widget_runtime.weather.loading = false;
+                        match result {
+                            Ok(weather) => {
+                                self.widget_runtime.weather.weather = Some(weather);
+                                self.widget_runtime.weather.error = None;
+                            }
+                            Err(e) => self.widget_runtime.weather.error = Some(e),
+                        }
+                    }
+                }
+                Msg::WeatherResolved { request, city, result } => {
+                    if request != self.widget_runtime.weather.resolve_request {
+                        continue;
+                    }
+                    self.widget_runtime.weather.resolving = false;
+                    match result {
+                        Ok(location) => {
+                            self.widget_runtime.weather.resolve_error = None;
+                            self.widget_runtime.city_draft = None;
+                            let mut s = self.settings.clone();
+                            s.weather.city = city;
+                            s.weather.location = Some(location);
+                            self.commit_settings(s);
+                            self.widget_runtime.weather.config_seen = None;
+                            self.invalidate_weather_fetch();
+                            self.widget_runtime.weather.weather = None;
+                            self.widget_runtime.weather.last_attempt = None;
+                            self.start_weather_fetch();
+                        }
+                        Err(e) => {
+                            self.widget_runtime.weather.resolve_error = Some(e);
+                        }
+                    }
+                }
+                Msg::CalendarStatus { request, result } => {
+                    if request == self.widget_runtime.calendar.status_request {
+                        self.widget_runtime.calendar.status_loading = false;
+                        match result {
+                            Ok(status) => {
+                                self.widget_runtime.calendar.status = Some(status);
+                                self.widget_runtime.calendar.error = None;
+                                if status == ferrocast_core::calendar::AccessStatus::Authorized {
+                                    self.start_calendar_events();
+                                }
+                            }
+                            Err(e) => {
+                                self.widget_runtime.calendar.error = Some(e);
+                                self.widget_runtime.calendar.status = None;
+                            }
+                        }
+                    }
+                }
+                Msg::CalendarEvents { request, result } => {
+                    if request == self.widget_runtime.calendar.events_request {
+                        let c = &mut self.widget_runtime.calendar;
+                        c.events_loading = false;
+                        c.events_last = Some(Instant::now());
+                        match result {
+                            Ok(events) => {
+                                c.status = Some(events.status);
+                                c.events = events.events;
+                                c.events_loaded = true;
+                                c.error = None;
+                            }
+                            Err(e) => {
+                                c.error = Some(e);
+                            }
+                        }
+                    }
                 }
                 Msg::Tiling(e) => self.tiling_event(e),
                 Msg::NowPlaying(e) => {
@@ -8579,6 +8917,14 @@ pub(crate) struct Effects {
     pub(crate) exit: fn(i32),
     /// Start the relaunch of the updated bundle at this path (it waits for this process to exit).
     pub(crate) relaunch: fn(&std::path::Path),
+    /// Fetch weather for a saved configuration off the UI thread.
+    pub(crate) weather_fetch: fn(&Bus, u64, ferrocast_core::widgets::WeatherConfig, i64),
+    /// Resolve a manual city through Open-Meteo geocoding off the UI thread.
+    pub(crate) weather_resolve: fn(&Bus, u64, String),
+    /// Query EventKit authorization status (never prompts).
+    pub(crate) calendar_status: fn(&Bus, u64),
+    /// Query EventKit events (explicit connect only).
+    pub(crate) calendar_events: fn(&Bus, u64),
 }
 
 impl Effects {
@@ -8681,6 +9027,10 @@ impl Effects {
                     .stderr(std::process::Stdio::null())
                     .spawn();
             },
+            weather_fetch: |bus, request, config, now| services::spawn_weather_fetch(bus.clone(), request, config, now),
+            weather_resolve: |bus, request, city| services::spawn_weather_resolve(bus.clone(), request, city),
+            calendar_status: |bus, request| services::spawn_calendar_status(bus.clone(), request),
+            calendar_events: |bus, request| services::spawn_calendar_events(bus.clone(), request),
         }
     }
 }

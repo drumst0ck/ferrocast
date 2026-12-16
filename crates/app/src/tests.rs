@@ -69,6 +69,7 @@ fn fixture() -> App {
         quicklinks: vec![],
         notes: vec![],
         notes_ctl: crate::notes_ctl::NotesCtl::new(Box::new(crate::notes_ctl::fake::FakeFx::new().0)),
+        widget_runtime: Default::default(),
         frecency: Frecency::default(),
         update_available: None,
         update_installing: false,
@@ -296,6 +297,12 @@ impl Effects {
             notify: |title, msg| FX_LOG.with(|l| l.borrow_mut().push(format!("notify {title}: {msg}"))),
             exit: |code| FX_LOG.with(|l| l.borrow_mut().push(format!("exit {code}"))),
             relaunch: |p| FX_LOG.with(|l| l.borrow_mut().push(format!("relaunch {}", p.display()))),
+            weather_fetch: |_bus, request, config, _now| {
+                FX_LOG.with(|l| l.borrow_mut().push(format!("weather fetch {request} {}", config.city)))
+            },
+            weather_resolve: |_bus, request, city| FX_LOG.with(|l| l.borrow_mut().push(format!("weather resolve {request} {city}"))),
+            calendar_status: |_bus, request| FX_LOG.with(|l| l.borrow_mut().push(format!("calendar status {request}"))),
+            calendar_events: |_bus, request| FX_LOG.with(|l| l.borrow_mut().push(format!("calendar events {request}"))),
         }
     }
 }
@@ -7009,7 +7016,11 @@ fn general_and_ai_tabs_no_longer_draw_the_translation_rows() {
     }
     // Segmented bars, top to bottom. General lost the 3-cell Translate key and the 4-cell After
     // translating bars; AI lost the 5-cell Translation engine bar.
-    assert_eq!(tab_bars(0), vec![3, 4, 4, 4, 2, 3], "General: theme, convert, tools, actions, update install, sensitivity");
+    assert_eq!(
+        tab_bars(0),
+        vec![3, 4, 4, 4, 2, 2, 3],
+        "General: theme, convert, tools, actions, weather unit, update install, sensitivity"
+    );
     assert_eq!(tab_bars(3), vec![4], "AI: only the chat provider bar");
     assert_eq!(tab_bars(4), vec![3, 4, 5], "Translate: wheel key, after translating, provider");
 }
@@ -7194,7 +7205,7 @@ fn every_settings_text_field_and_combo_goes_through_the_field_helper() {
     use ferrocast_core::models::AiProvider as P;
     // (tab, chat provider, translate provider) -> expected (text fields, combos, drag fields)
     let cases: [(usize, P, Option<P>, usize, usize, usize); 13] = [
-        (0, P::OpenAiCompatible, None, 1, 2, 0),
+        (0, P::OpenAiCompatible, None, 2, 2, 0),
         (1, P::OpenAiCompatible, None, 0, 1, 0),
         (2, P::OpenAiCompatible, None, 0, 0, 0),
         (3, P::OpenAiCompatible, None, 2, 1, 0),
@@ -8096,6 +8107,15 @@ fn sd4_scrambled() -> Settings {
     s.custom_theme = Some("Ocean".into());
     s.compact_mode = true;
     s.launcher_widgets = ferrocast_core::widgets::Widgets::empty();
+    s.weather = ferrocast_core::widgets::WeatherConfig {
+        city: "Madrid".into(),
+        location: Some(ferrocast_core::widgets::WeatherLocation {
+            latitude: 40.4168,
+            longitude: -3.7038,
+            timezone: "Europe/Madrid".into(),
+        }),
+        unit: ferrocast_core::widgets::TemperatureUnit::Fahrenheit,
+    };
     s.launch_at_login = true;
     s.drop_wheel = false;
     s.wheel_convert_key = "Option".into();

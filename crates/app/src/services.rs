@@ -256,6 +256,27 @@ pub enum Msg {
     Record(crate::record_ctl::RecordMsg),
     /// The studio editor's render worker (T26): the project loaded, or a preview frame came back.
     Editor(Box<crate::editor_ctl::EditorMsg>),
+    /// Weather forecast fetched in the background (`request` drops stale answers).
+    WeatherLoaded {
+        request: u64,
+        result: Result<ferrocast_core::weather::Weather, ferrocast_core::weather::WeatherError>,
+    },
+    /// Manual city resolved through Open-Meteo geocoding (`request` drops stale answers).
+    WeatherResolved {
+        request: u64,
+        city: String,
+        result: Result<ferrocast_core::widgets::WeatherLocation, ferrocast_core::weather::WeatherError>,
+    },
+    /// EventKit authorization status queried without prompting.
+    CalendarStatus {
+        request: u64,
+        result: Result<ferrocast_core::calendar::AccessStatus, ferrocast_core::calendar::CalendarError>,
+    },
+    /// Calendar events queried by the native helper (may prompt only on an explicit connect).
+    CalendarEvents {
+        request: u64,
+        result: Result<ferrocast_core::calendar::CalendarEvents, ferrocast_core::calendar::CalendarError>,
+    },
 }
 
 /// What the Obsidian scan found.
@@ -1498,6 +1519,47 @@ pub fn decode_png(bytes: &[u8]) -> Option<egui::ColorImage> {
     let img = image::load_from_memory(bytes).ok()?.to_rgba8();
     let size = [img.width() as usize, img.height() as usize];
     Some(egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()))
+}
+
+/// Fetch weather for a saved configuration off the UI thread. Errors arrive as a typed result.
+pub fn spawn_weather_fetch(bus: Bus, request: u64, config: ferrocast_core::widgets::WeatherConfig, now: i64) {
+    std::thread::spawn(move || {
+        let result = ferrocast_core::weather::fetch_weather(&ferrocast_core::weather::CurlTransport, &config, now);
+        bus.send(Msg::WeatherLoaded { request, result });
+    });
+}
+
+/// Resolve a manual city through Open-Meteo geocoding off the UI thread.
+pub fn spawn_weather_resolve(bus: Bus, request: u64, city: String) {
+    std::thread::spawn(move || {
+        let result = ferrocast_core::weather::resolve_city(&ferrocast_core::weather::CurlTransport, &city);
+        bus.send(Msg::WeatherResolved { request, city, result });
+    });
+}
+
+/// Query EventKit authorization status off the UI thread. Never prompts.
+pub fn spawn_calendar_status(bus: Bus, request: u64) {
+    std::thread::spawn(move || {
+        let result = if ferrocast_macos::calendar::available() {
+            ferrocast_macos::calendar::status()
+        } else {
+            Err(ferrocast_core::calendar::CalendarError::Unavailable)
+        };
+        bus.send(Msg::CalendarStatus { request, result });
+    });
+}
+
+/// Query the next seven days of calendar events off the UI thread. The helper only prompts when
+/// EventKit reports not-determined, so call this from an explicit connect/refresh action.
+pub fn spawn_calendar_events(bus: Bus, request: u64) {
+    std::thread::spawn(move || {
+        let result = if ferrocast_macos::calendar::available() {
+            ferrocast_macos::calendar::events()
+        } else {
+            Err(ferrocast_core::calendar::CalendarError::Unavailable)
+        };
+        bus.send(Msg::CalendarEvents { request, result });
+    });
 }
 
 /// Refresh exchange rates in the background (ECB data via frankfurter.dev, no API key).
