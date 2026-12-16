@@ -5,8 +5,10 @@
 //! empty list. Legacy persisted `"music"` entries migrate transparently to [`Widget::NowPlaying`].
 //! [`WeatherConfig`] holds the persisted weather setup used by the weather widget. The data APIs
 //! only read the existing stores: [`Frecency`] for the latest usable command and recorded activity
-//! days, and [`crate::nowplaying::Ctl::media`] for local media.
+//! days, [`crate::models::Note`] for pinned/recent notes, [`crate::models::Chat`] for recent chats,
+//! and [`crate::nowplaying::Ctl::media`] for local media. None of them writes storage or polls.
 
+use crate::models::{Chat, Note};
 use crate::nowplaying::Ctl;
 use crate::ranking::Frecency;
 use serde::{Deserialize, Serialize};
@@ -346,9 +348,122 @@ pub fn media(ctl: &Ctl, now: f64) -> Option<crate::nowplaying::Media> {
     ctl.media(now)
 }
 
+/// Upper bound applied to each row list returned by the compact widget summaries.
+pub const WIDGET_SUMMARY_LIMIT: usize = 5;
+
+fn summary_limit(limit: usize) -> usize {
+    limit.min(WIDGET_SUMMARY_LIMIT)
+}
+
+/// One compact, read-only note row for the Notes widget; it never includes the note body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteSummary {
+    pub id: String,
+    pub title: String,
+    pub pinned: bool,
+    /// Unix seconds of the last text change (`Note::modified`).
+    pub modified: i64,
+}
+
+/// Pinned and recent notes for the Notes widget.
+///
+/// Ordering: `pinned` keeps the existing pin order (`pinned_at` ascending, input order on ties);
+/// `recent` is `modified` descending (input order on ties) and excludes pinned and deleted notes.
+/// The notes store has no opened-at timestamp, so [`NotesSummary::has_opened_at`] is always `false`
+/// and recent order falls back to `modified`; storage is not changed. Each list is bounded to
+/// `limit.min(WIDGET_SUMMARY_LIMIT)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotesSummary {
+    pub pinned: Vec<NoteSummary>,
+    pub recent: Vec<NoteSummary>,
+    /// Always `false`: notes persist `created`, `modified` and `pinned_at`, never an opened time.
+    pub has_opened_at: bool,
+}
+
+/// Bounded read-only summary of the notes store. Uses [`crate::notes::browse`] ordering so the
+/// existing pin and modified semantics are preserved; notes with blank ids are skipped because they
+/// cannot be opened, and duplicate ids appear once in the first usable position.
+pub fn notes_summary(notes: &[Note], limit: usize) -> NotesSummary {
+    let limit = summary_limit(limit);
+    let mut summary = NotesSummary { pinned: Vec::new(), recent: Vec::new(), has_opened_at: false };
+    if limit == 0 {
+        return summary;
+    }
+    let mut seen = std::collections::HashSet::new();
+    for note in crate::notes::browse(notes, "") {
+        if note.id.trim().is_empty() || !seen.insert(note.id.as_str()) {
+            continue;
+        }
+        let row = NoteSummary {
+            id: note.id.clone(),
+            title: crate::notes::display_title(note),
+            pinned: note.pinned_at.is_some(),
+            modified: note.modified,
+        };
+        if note.pinned_at.is_some() {
+            if summary.pinned.len() < limit {
+                summary.pinned.push(row);
+            }
+        } else if summary.recent.len() < limit {
+            summary.recent.push(row);
+        }
+    }
+    summary
+}
+
+/// One compact, read-only conversation row for the recent chats widget.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatSummary {
+    /// Stable conversation id for opening it.
+    pub id: String,
+    pub title: String,
+    /// Unix seconds of the last answer (`Chat::updated`).
+    pub updated: i64,
+}
+
+fn summary_title(raw: &str) -> Option<String> {
+    let line = raw.lines().find(|line| !line.trim().is_empty())?;
+    let trimmed: String = line.trim().chars().take(80).collect();
+    let trimmed = trimmed.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+fn chat_summary_title(chat: &Chat) -> String {
+    summary_title(&chat.title)
+        .or_else(|| chat.turns.iter().find_map(|(question, _)| summary_title(question)))
+        .unwrap_or_else(|| "Untitled".into())
+}
+
+/// Bounded recent conversations from the existing chat list, `updated` descending with stable id
+/// ascending tie-break. Blank ids cannot be opened and are skipped; duplicate ids keep the newest
+/// entry (first on equal `updated`). Titles are trimmed to one line and at most 80 characters,
+/// falling back to the first usable question or `"Untitled"`. The input list is not mutated.
+/// At most `limit.min(WIDGET_SUMMARY_LIMIT)` rows are returned.
+pub fn chats_summary(chats: &[Chat], limit: usize) -> Vec<ChatSummary> {
+    let limit = summary_limit(limit);
+    if limit == 0 {
+        return Vec::new();
+    }
+    let mut candidates: Vec<&Chat> = chats.iter().filter(|chat| !chat.id.trim().is_empty()).collect();
+    candidates.sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| a.id.cmp(&b.id)));
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for chat in candidates {
+        if !seen.insert(chat.id.as_str()) {
+            continue;
+        }
+        out.push(ChatSummary { id: chat.id.clone(), title: chat_summary_title(chat), updated: chat.updated });
+        if out.len() == limit {
+            break;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::{Chat, Note};
     use crate::nowplaying::{Ctl, PlayState, Snapshot};
     use crate::ranking::Frecency;
 
@@ -746,5 +861,165 @@ mod tests {
         let out = c.tick(4.0 + crate::nowplaying::IDLE_HIDE_SECS + 1.0);
         assert!(out.render.is_some_and(|m| !m.visible), "the idle tick hid the pill");
         assert_eq!(c.media(50.0).unwrap().title, "Paused");
+    }
+
+    // ---------------------------------------------------------------- notes widget data
+
+    fn note(id: &str, text: &str, modified: i64, pinned_at: Option<i64>, deleted_at: Option<i64>) -> Note {
+        Note { id: id.into(), text: text.into(), created: 0, modified, pinned_at, deleted_at }
+    }
+
+    #[test]
+    fn notes_summary_empty_and_all_deleted_have_no_rows_and_report_no_opened_at() {
+        let empty = notes_summary(&[], 10);
+        assert_eq!(empty, NotesSummary { pinned: vec![], recent: vec![], has_opened_at: false });
+        assert!(!empty.has_opened_at, "the notes store has no opened-at timestamp");
+
+        let deleted = vec![note("p", "Pinned but deleted", 10, Some(1), Some(20)), note("r", "Deleted", 30, None, Some(40))];
+        let summary = notes_summary(&deleted, 10);
+        assert!(summary.pinned.is_empty() && summary.recent.is_empty());
+        assert!(!summary.has_opened_at);
+    }
+
+    #[test]
+    fn notes_summary_orders_pinned_first_by_pin_time_then_recent_by_modified_without_bodies() {
+        let notes = vec![
+            note("p-late", "Late pin\nprivate body one", 10, Some(20), None),
+            note("p-early", "# Early pin\nprivate body two", 5, Some(10), None),
+            note("r-old", "Older recent", 100, None, None),
+            note("r-new", "###\nNewer recent\nprivate body three", 300, None, None),
+            note("gone", "Deleted body", 999, None, Some(500)),
+            note("p-deleted", "Deleted pin", 998, Some(1), Some(600)),
+        ];
+        let before = notes.clone();
+        let summary = notes_summary(&notes, 10);
+        assert_eq!(notes, before, "summarizing does not mutate the notes store");
+        assert!(!summary.has_opened_at);
+
+        let pinned_ids: Vec<&str> = summary.pinned.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(pinned_ids, ["p-early", "p-late"], "pinned notes keep the existing pin-time order");
+        assert_eq!(summary.pinned[0].title, "Early pin");
+        assert!(summary.pinned.iter().all(|n| n.pinned));
+
+        let recent_ids: Vec<&str> = summary.recent.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(recent_ids, ["r-new", "r-old"], "recent uses modified descending because opened-at is absent");
+        assert_eq!(summary.recent[0].title, "Untitled", "blank note content still has a usable title");
+        assert_eq!((summary.recent[0].modified, summary.recent[0].pinned), (300, false));
+        assert_eq!(summary.recent[1].title, "Older recent");
+        assert!(summary.recent.iter().all(|n| !n.pinned));
+
+        let debug = format!("{summary:?}");
+        assert!(!debug.contains("private body"), "note body text is not part of the compact summary");
+        assert!(!debug.contains("Deleted body") && !debug.contains("Deleted pin"), "deleted notes are excluded");
+        let all_recent_ids: Vec<&str> = summary.recent.iter().map(|n| n.id.as_str()).collect();
+        assert!(!all_recent_ids.contains(&"p-late") && !all_recent_ids.contains(&"p-early"), "pinned notes are not repeated in recent");
+    }
+
+    #[test]
+    fn notes_summary_deduplicates_stable_ids_and_skips_blank_ids() {
+        let notes = vec![
+            note("dup", "Pinned copy\nbody", 1, Some(5), None),
+            note("dup", "Unpinned duplicate\nbody", 900, None, None),
+            note("", "Blank id", 950, None, None),
+            note("keep", "Keep", 100, None, None),
+            note("keep", "Older duplicate", 50, None, None),
+        ];
+        let before = notes.clone();
+        let summary = notes_summary(&notes, 10);
+        assert_eq!(notes, before);
+        let pinned_ids: Vec<&str> = summary.pinned.iter().map(|n| n.id.as_str()).collect();
+        let recent_ids: Vec<&str> = summary.recent.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(pinned_ids, ["dup"]);
+        assert_eq!(recent_ids, ["keep"], "the newer version of a stable id wins and pinned ids do not duplicate");
+        assert_eq!(summary.pinned[0].title, "Pinned copy");
+        assert_eq!(summary.recent[0].title, "Keep");
+        assert!(summary.pinned.iter().chain(&summary.recent).all(|n| !n.id.is_empty()));
+    }
+
+    #[test]
+    fn notes_summary_bounds_zero_short_and_oversized_limits_per_section() {
+        let mut notes = Vec::new();
+        for i in 0..8 {
+            notes.push(note(&format!("p{i}"), &format!("Pinned {i}"), i, Some(100 + i as i64), None));
+        }
+        for i in 0..8 {
+            notes.push(note(&format!("r{i}"), &format!("Recent {i}"), 1000 + i as i64, None, None));
+        }
+        let zero = notes_summary(&notes, 0);
+        assert!(zero.pinned.is_empty() && zero.recent.is_empty(), "a zero limit returns no rows");
+
+        let short = notes_summary(&notes, 2);
+        let pinned: Vec<&str> = short.pinned.iter().map(|n| n.id.as_str()).collect();
+        let recent: Vec<&str> = short.recent.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(pinned, ["p0", "p1"]);
+        assert_eq!(recent, ["r7", "r6"]);
+
+        let capped = notes_summary(&notes, usize::MAX);
+        assert_eq!(capped.pinned.len(), WIDGET_SUMMARY_LIMIT);
+        assert_eq!(capped.recent.len(), WIDGET_SUMMARY_LIMIT);
+        let pinned: Vec<&str> = capped.pinned.iter().map(|n| n.id.as_str()).collect();
+        let recent: Vec<&str> = capped.recent.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(pinned, ["p0", "p1", "p2", "p3", "p4"]);
+        assert_eq!(recent, ["r7", "r6", "r5", "r4", "r3"]);
+    }
+
+    // ---------------------------------------------------------------- recent chat widget data
+
+    fn chat(id: &str, title: &str, turns: &[(&str, &str)], updated: i64) -> Chat {
+        Chat { id: id.into(), title: title.into(), turns: turns.iter().map(|(q, a)| (q.to_string(), a.to_string())).collect(), updated }
+    }
+
+    #[test]
+    fn chats_summary_empty_and_usable_title_fallbacks() {
+        assert_eq!(chats_summary(&[], 10), Vec::<ChatSummary>::new());
+
+        let chats = vec![
+            chat("stored", "  Stored title  ", &[("question", "answer")], 50),
+            chat("turn", "   ", &[("", "answer"), ("  Real question\nsecond line  ", "answer")], 40),
+            chat("untitled", " \n ", &[], 30),
+            chat("", "Blank id", &[("q", "a")], 20),
+            chat("long", &"t".repeat(200), &[], 10),
+        ];
+        let before = chats.clone();
+        let summary = chats_summary(&chats, 10);
+        assert_eq!(chats, before, "summarizing does not reorder or mutate the chats store");
+        let rows: Vec<(&str, &str)> = summary.iter().map(|c| (c.id.as_str(), c.title.as_str())).collect();
+        assert_eq!(
+            rows,
+            [("stored", "Stored title"), ("turn", "Real question"), ("untitled", "Untitled"), ("long", &"t".repeat(80)),],
+            "stored titles win, trimmed; blank titles fall back to a usable turn or Untitled; blank ids are skipped"
+        );
+        assert!(summary.iter().all(|c| !c.id.is_empty() && !c.title.is_empty()));
+    }
+
+    #[test]
+    fn chats_summary_sorts_updated_desc_deduplicates_ties_and_preserves_ids() {
+        let chats = vec![
+            chat("old", "Old", &[], 10),
+            chat("b", "Tie B", &[], 40),
+            chat("a", "Tie A", &[], 40),
+            chat("dup", "Old duplicate", &[], 20),
+            chat("dup", "New duplicate", &[], 60),
+            chat("newest", "Newest", &[], 90),
+        ];
+        let before = chats.clone();
+        let summary = chats_summary(&chats, 10);
+        assert_eq!(chats, before);
+        let ids: Vec<&str> = summary.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["newest", "dup", "a", "b", "old"], "updated descending with deterministic id tie-break and newest duplicate");
+        assert_eq!(summary.iter().map(|c| c.updated).collect::<Vec<_>>(), [90, 60, 40, 40, 10]);
+        assert_eq!(summary[1].title, "New duplicate");
+    }
+
+    #[test]
+    fn chats_summary_bounds_zero_short_and_oversized_limits() {
+        let chats: Vec<Chat> = (0..9).map(|i| chat(&format!("c{i}"), &format!("Chat {i}"), &[], i as i64)).collect();
+        assert!(chats_summary(&chats, 0).is_empty(), "a zero limit returns no chats");
+        let short = chats_summary(&chats, 2);
+        assert_eq!(short.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["c8", "c7"]);
+        let capped = chats_summary(&chats, usize::MAX);
+        assert_eq!(capped.len(), WIDGET_SUMMARY_LIMIT);
+        assert_eq!(capped.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["c8", "c7", "c6", "c5", "c4"]);
+        assert!(capped.iter().all(|c| c.updated > 0));
     }
 }
