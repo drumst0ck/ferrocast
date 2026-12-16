@@ -1737,6 +1737,67 @@ mod tests {
     }
 
     #[test]
+    fn weather_and_migrated_widgets_round_trip_through_shared_settings_sync_items() {
+        let custom: Settings = serde_json::from_str(
+            r#"{"launcher_widgets":["music","notes"],"weather":{"city":"Madrid","location":{"latitude":40.4168,"longitude":-3.7038,"timezone":"Europe/Madrid"},"unit":"fahrenheit"}}"#,
+        )
+        .unwrap();
+        let items = settings_items(&custom);
+        assert!(
+            items.iter().any(|(k, v)| k == "launcher_widgets" && v == &json!(["now_playing", "notes"])),
+            "legacy music migrates before settings items are published"
+        );
+        assert!(
+            items.iter().any(|(k, v)| {
+                k == "weather"
+                    && v == &json!({"city":"Madrid","location":{"latitude":40.4168,"longitude":-3.7038,"timezone":"Europe/Madrid"},"unit":"fahrenheit"})
+            }),
+            "weather is a shared settings item"
+        );
+        let merged = settings_from_items(&items, &Settings::default()).unwrap();
+        assert_eq!(serde_json::to_string(&merged.launcher_widgets).unwrap(), r#"["now_playing","notes"]"#);
+        assert_eq!(
+            serde_json::to_value(&merged).unwrap()["weather"],
+            serde_json::json!({"city":"Madrid","location":{"latitude":40.4168,"longitude":-3.7038,"timezone":"Europe/Madrid"},"unit":"fahrenheit"})
+        );
+    }
+
+    #[test]
+    fn remote_legacy_music_oversized_widgets_and_bad_weather_merge_leniently() {
+        let mut local: Settings = serde_json::from_str(
+            r#"{"launcher_widgets":["weather"],"weather":{"city":"Lima","location":{"latitude":-12.0464,"longitude":-77.0428,"timezone":"America/Lima"},"unit":"celsius"}}"#,
+        )
+        .unwrap();
+        let mut items = settings_items(&local);
+        items.retain(|(k, _)| k != "launcher_widgets" && k != "weather");
+        items.push(("launcher_widgets".into(), json!(["music"])));
+        let merged = settings_from_items(&items, &local).unwrap();
+        assert_eq!(serde_json::to_string(&merged.launcher_widgets).unwrap(), r#"["now_playing"]"#);
+
+        let mut items = settings_items(&local);
+        items.retain(|(k, _)| k != "launcher_widgets");
+        items.push(("launcher_widgets".into(), json!(["notes", "weather", "my_schedule", "next_event", "recent_chats"])));
+        let merged = settings_from_items(&items, &local).unwrap();
+        assert_eq!(
+            serde_json::to_string(&merged.launcher_widgets).unwrap(),
+            r#"["notes","weather","my_schedule","next_event"]"#,
+            "an oversized shared list is capped on merge"
+        );
+
+        local.capture.fps = 30;
+        let mut items = settings_items(&local);
+        items.retain(|(k, _)| k != "weather");
+        items.push(("weather".into(), json!({"city": 7, "unit": "kelvin"})));
+        let merged = settings_from_items(&items, &local).unwrap();
+        assert_eq!(
+            serde_json::to_value(&merged).unwrap()["weather"],
+            serde_json::to_value(&local).unwrap()["weather"],
+            "an unreadable shared weather item keeps this Mac's weather config"
+        );
+        assert_eq!(merged.capture.fps, 30);
+    }
+
+    #[test]
     fn launcher_widgets_round_trip_through_settings_sync_items_including_empty_and_custom_order() {
         let mut local = Settings::default();
         let empty = Settings { launcher_widgets: crate::widgets::Widgets::empty(), ..Settings::default() };
@@ -1745,12 +1806,12 @@ mod tests {
         assert!(settings_from_items(&items, &local).unwrap().launcher_widgets.is_empty());
 
         let mut wanted = crate::widgets::Widgets::empty();
-        wanted.add(crate::widgets::Widget::Music);
+        wanted.add(crate::widgets::Widget::NowPlaying);
         wanted.add(crate::widgets::Widget::Activity);
         local.launcher_widgets = wanted.clone();
         let items = settings_items(&local);
         let merged = settings_from_items(&items, &Settings::default()).unwrap();
-        assert_eq!(merged.launcher_widgets.as_slice(), &[crate::widgets::Widget::Music, crate::widgets::Widget::Activity]);
+        assert_eq!(merged.launcher_widgets.as_slice(), &[crate::widgets::Widget::NowPlaying, crate::widgets::Widget::Activity]);
 
         let mut bad = settings_items(&Settings::default());
         bad.retain(|(k, _)| k != "launcher_widgets");
@@ -1758,7 +1819,7 @@ mod tests {
         let merged = settings_from_items(&bad, &local).unwrap();
         assert_eq!(
             merged.launcher_widgets.as_slice(),
-            &[crate::widgets::Widget::Music, crate::widgets::Widget::Activity],
+            &[crate::widgets::Widget::NowPlaying, crate::widgets::Widget::Activity],
             "a value this build cannot read keeps the local selection"
         );
     }

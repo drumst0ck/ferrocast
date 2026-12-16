@@ -314,8 +314,11 @@ pub struct Settings {
     pub tiling_border_color: String,
     pub fallback_search_url: String,
     pub favorites: Vec<String>,
-    /// Launcher widget cards in display order: all three by default, an explicit empty list allowed.
+    /// Launcher widget cards in display order: recent command, activity and now playing by default,
+    /// at most four, an explicit empty list allowed.
     pub launcher_widgets: crate::widgets::Widgets,
+    /// Launcher weather widget configuration: manual city, resolved location and temperature unit.
+    pub weather: crate::widgets::WeatherConfig,
     #[serde(deserialize_with = "lenient_map")]
     pub commands: HashMap<String, CommandConfig>,
     pub show_menu_bar_icon: bool,
@@ -503,6 +506,7 @@ impl Default for Settings {
             fallback_search_url: "https://www.google.com/search?q={argument name=\"query\"}".into(),
             favorites: vec![],
             launcher_widgets: crate::widgets::Widgets::all(),
+            weather: crate::widgets::WeatherConfig::default(),
             commands: HashMap::new(),
             show_menu_bar_icon: true,
             now_playing: false,
@@ -674,16 +678,16 @@ mod tests {
         assert!(round.launcher_widgets.is_empty(), "an explicit empty selection survives a round trip");
 
         let json = serde_json::to_string(&d).unwrap();
-        assert!(json.contains(r#""launcher_widgets":["recent_command","activity","music"]"#), "{json}");
+        assert!(json.contains(r#""launcher_widgets":["recent_command","activity","now_playing"]"#), "{json}");
         let custom: Settings = serde_json::from_str(r#"{"launcher_widgets":["music","recent_command"]}"#).unwrap();
         assert_eq!(
             custom.launcher_widgets.as_slice(),
-            &[crate::widgets::Widget::Music, crate::widgets::Widget::RecentCommand],
-            "custom order is kept"
+            &[crate::widgets::Widget::NowPlaying, crate::widgets::Widget::RecentCommand],
+            "custom order is kept and legacy music migrates to now playing"
         );
         let dup: Settings =
             serde_json::from_str(r#"{"launcher_widgets":["music","music","future_card","activity"],"compact_mode":true}"#).unwrap();
-        assert_eq!(dup.launcher_widgets.as_slice(), &[crate::widgets::Widget::Music, crate::widgets::Widget::Activity]);
+        assert_eq!(dup.launcher_widgets.as_slice(), &[crate::widgets::Widget::NowPlaying, crate::widgets::Widget::Activity]);
         assert!(dup.compact_mode, "one odd card does not reset other fields");
         let wrong: Settings = serde_json::from_str(r#"{"launcher_widgets":"music","compact_mode":true}"#).unwrap();
         assert_eq!(wrong.launcher_widgets, crate::widgets::Widgets::all(), "a wrong type resets only this field");
@@ -691,11 +695,72 @@ mod tests {
     }
 
     #[test]
+    fn weather_defaults_serialize_and_old_or_corrupt_files_keep_it_safe() {
+        let default = serde_json::to_value(Settings::default()).unwrap();
+        assert_eq!(
+            default["weather"],
+            serde_json::json!({"city": "", "location": null, "unit": "celsius"}),
+            "an empty weather configuration is valid and explicit"
+        );
+
+        let old: Settings = serde_json::from_str(r#"{"launcher_hotkey":"Alt+Space","compact_mode":true}"#).unwrap();
+        assert!(old.compact_mode);
+        let old_json = serde_json::to_value(&old).unwrap();
+        assert_eq!(old_json["weather"], default["weather"], "old settings files get the empty weather config");
+
+        let configured: Settings = serde_json::from_str(
+            r#"{"weather":{"city":"Madrid","location":{"latitude":40.4168,"longitude":-3.7038,"timezone":"Europe/Madrid"},"unit":"fahrenheit"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&configured).unwrap()["weather"],
+            serde_json::json!({
+                "city": "Madrid",
+                "location": {"latitude": 40.4168, "longitude": -3.7038, "timezone": "Europe/Madrid"},
+                "unit": "fahrenheit"
+            })
+        );
+        let round: Settings = serde_json::from_str(&serde_json::to_string(&configured).unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(&round).unwrap()["weather"], serde_json::to_value(&configured).unwrap()["weather"]);
+
+        let unresolved: Settings = serde_json::from_str(r#"{"weather":{"city":"Nowhere"}}"#).unwrap();
+        assert_eq!(
+            serde_json::to_value(&unresolved).unwrap()["weather"],
+            serde_json::json!({"city": "Nowhere", "location": null, "unit": "celsius"})
+        );
+
+        let corrupt: Settings = serde_json::from_str(r#"{"weather":{"unit":"kelvin"},"compact_mode":true}"#).unwrap();
+        assert!(corrupt.compact_mode, "an unreadable weather field resets only weather");
+        assert_eq!(serde_json::to_value(&corrupt).unwrap()["weather"], default["weather"]);
+
+        let wrong_type: Settings = serde_json::from_str(r#"{"weather":"Madrid","launcher_hotkey":"Ctrl+Space"}"#).unwrap();
+        assert_eq!(wrong_type.launcher_hotkey, "Ctrl+Space");
+        assert_eq!(serde_json::to_value(&wrong_type).unwrap()["weather"], default["weather"]);
+    }
+
+    #[test]
+    fn launcher_widgets_migrate_legacy_music_and_cap_oversized_persisted_lists() {
+        let old: Settings = serde_json::from_str(r#"{"launcher_widgets":["music","recent_command"],"compact_mode":true}"#).unwrap();
+        assert!(old.compact_mode);
+        assert_eq!(
+            serde_json::to_string(&old.launcher_widgets).unwrap(),
+            r#"["now_playing","recent_command"]"#,
+            "legacy music deserializes as now playing and serializes canonically"
+        );
+
+        let oversized: Settings = serde_json::from_str(
+            r#"{"launcher_widgets":["notes","weather","my_schedule","next_event","recent_chats"],"compact_mode":true}"#,
+        )
+        .unwrap();
+        assert_eq!(serde_json::to_string(&oversized.launcher_widgets).unwrap(), r#"["notes","weather","my_schedule","next_event"]"#);
+    }
+
+    #[test]
     fn widgets_field_keeps_existing_lenient_settings_reads() {
         let s: Settings = serde_json::from_str(r#"{"theme":"Sepia","launcher_widgets":["music"],"compact_mode":true}"#).unwrap();
         assert!(s.compact_mode);
         assert_eq!(s.theme, Theme::System);
-        assert_eq!(s.launcher_widgets.as_slice(), &[crate::widgets::Widget::Music]);
+        assert_eq!(s.launcher_widgets.as_slice(), &[crate::widgets::Widget::NowPlaying]);
     }
 
     #[test]

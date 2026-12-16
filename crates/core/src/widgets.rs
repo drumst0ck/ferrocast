@@ -1,36 +1,94 @@
-//! Launcher widgets: persisted selection/order and read-only local data for the three cards.
+//! Launcher widgets: catalog, persisted selection/order and read-only local data for the cards.
 //!
-//! The persisted preference is [`Widgets`] (all three by default, an explicit empty list allowed,
-//! unique and ordered). The data APIs only read the existing stores: [`Frecency`] for the latest
-//! usable command and recorded activity days, and [`crate::nowplaying::Ctl::media`] for local media.
+//! The persisted preference is [`Widgets`]: at most [`Widgets::MAX`] unique kinds in display order,
+//! defaulting to [`Widget::DEFAULT`] (recent command, activity, now playing) and allowing an explicit
+//! empty list. Legacy persisted `"music"` entries migrate transparently to [`Widget::NowPlaying`].
+//! [`WeatherConfig`] holds the persisted weather setup used by the weather widget. The data APIs
+//! only read the existing stores: [`Frecency`] for the latest usable command and recorded activity
+//! days, and [`crate::nowplaying::Ctl::media`] for local media.
 
 use crate::nowplaying::Ctl;
 use crate::ranking::Frecency;
 use serde::{Deserialize, Serialize};
 
-/// One card in the launcher widget strip.
+/// One card kind in the launcher widget catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Widget {
     RecentCommand,
     Activity,
-    Music,
+    /// Now Playing card; persisted id `"now_playing"`, legacy `"music"` is read transparently.
+    #[serde(alias = "music")]
+    NowPlaying,
+    Notes,
+    RecentChats,
+    Weather,
+    MySchedule,
+    NextEvent,
 }
 
 impl Widget {
-    /// Every widget, in the default order.
-    pub const ALL: [Widget; 3] = [Widget::RecentCommand, Widget::Activity, Widget::Music];
+    /// Every supported widget kind, in catalog order.
+    pub const ALL: [Widget; 8] = [
+        Widget::RecentCommand,
+        Widget::Activity,
+        Widget::NowPlaying,
+        Widget::Notes,
+        Widget::RecentChats,
+        Widget::Weather,
+        Widget::MySchedule,
+        Widget::NextEvent,
+    ];
+
+    /// The original three cards, selected by default and in the default display order.
+    pub const DEFAULT: [Widget; 3] = [Widget::RecentCommand, Widget::Activity, Widget::NowPlaying];
+
+    /// Stable persisted id of this widget kind.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Widget::RecentCommand => "recent_command",
+            Widget::Activity => "activity",
+            Widget::NowPlaying => "now_playing",
+            Widget::Notes => "notes",
+            Widget::RecentChats => "recent_chats",
+            Widget::Weather => "weather",
+            Widget::MySchedule => "my_schedule",
+            Widget::NextEvent => "next_event",
+        }
+    }
+
+    /// Parse a stable id; legacy `"music"` also resolves to [`Widget::NowPlaying`].
+    pub fn from_id(id: &str) -> Option<Widget> {
+        match id {
+            "recent_command" => Some(Widget::RecentCommand),
+            "activity" => Some(Widget::Activity),
+            "now_playing" | "music" => Some(Widget::NowPlaying),
+            "notes" => Some(Widget::Notes),
+            "recent_chats" => Some(Widget::RecentChats),
+            "weather" => Some(Widget::Weather),
+            "my_schedule" => Some(Widget::MySchedule),
+            "next_event" => Some(Widget::NextEvent),
+            _ => None,
+        }
+    }
 }
 
-/// The selected widgets in display order. The list is unique; [`Widgets::add`] appends and
-/// [`Widgets::remove`] allows an explicit empty selection.
+/// Maximum number of displayed launcher widgets.
+pub const MAX_WIDGETS: usize = 4;
+
+/// The selected widgets in display order. The list is unique and holds at most
+/// [`MAX_WIDGETS`] cards; [`Widgets::add`] rejects cards past the cap and [`Widgets::remove`]
+/// allows an explicit empty selection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Widgets(Vec<Widget>);
 
 impl Widgets {
-    /// All three widgets in the default order.
+    /// Maximum number of displayed launcher widgets.
+    pub const MAX: usize = MAX_WIDGETS;
+
+    /// The default selection: recent command, activity and now playing.
     pub fn all() -> Self {
-        Widgets(Widget::ALL.to_vec())
+        Widgets(Widget::DEFAULT.to_vec())
     }
 
     /// No widgets.
@@ -38,12 +96,15 @@ impl Widgets {
         Widgets(Vec::new())
     }
 
-    /// De-duplicate while keeping the first occurrence of each widget.
+    /// De-duplicate while keeping the first occurrence of each widget, capped at [`Widgets::MAX`].
     pub fn new(items: impl IntoIterator<Item = Widget>) -> Self {
         let mut out = Vec::new();
         for widget in items {
             if !out.contains(&widget) {
                 out.push(widget);
+                if out.len() == Self::MAX {
+                    break;
+                }
             }
         }
         Widgets(out)
@@ -73,9 +134,20 @@ impl Widgets {
         self.0.iter()
     }
 
-    /// Append a widget at the end if it is not selected yet. Returns whether the list changed.
+    /// Whether the list already shows [`Widgets::MAX`] cards.
+    pub fn is_full(&self) -> bool {
+        self.0.len() >= Self::MAX
+    }
+
+    /// Whether [`Widgets::add`] would add `widget`.
+    pub fn can_add(&self, widget: Widget) -> bool {
+        !self.contains(widget) && !self.is_full()
+    }
+
+    /// Append a widget at the end if it is not selected yet and the cap allows it.
+    /// Returns whether the list changed; a full list rejects new cards without evicting any.
     pub fn add(&mut self, widget: Widget) -> bool {
-        if self.contains(widget) {
+        if !self.can_add(widget) {
             return false;
         }
         self.0.push(widget);
@@ -161,6 +233,43 @@ impl<'de> Deserialize<'de> for Widgets {
         let known = items.into_iter().filter_map(|item| serde_json::from_value::<Widget>(item).ok());
         Ok(Widgets::new(known))
     }
+}
+
+/// Temperature unit shown by the weather widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TemperatureUnit {
+    #[default]
+    Celsius,
+    Fahrenheit,
+}
+
+/// Resolved forecast location for the weather widget.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WeatherLocation {
+    /// Latitude in degrees (north positive).
+    pub latitude: f64,
+    /// Longitude in degrees (east positive).
+    pub longitude: f64,
+    /// IANA time zone name (for example `"Europe/Madrid"`) used to group the hourly forecast by day.
+    pub timezone: String,
+}
+
+/// Persisted weather widget configuration.
+///
+/// An empty configuration (`city == ""` and `location == None`) and a manually entered city that
+/// has not been resolved yet (`city != ""` and `location == None`) are both valid; the weather
+/// widget shows its unavailable state without fetching until both a city and a resolved location
+/// exist. `unit` is always explicit (`celsius` or `fahrenheit`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WeatherConfig {
+    /// Manual city label entered by the user; empty means no location is configured.
+    pub city: String,
+    /// Coordinates and IANA timezone resolved for `city`, or `None` while unresolved.
+    pub location: Option<WeatherLocation>,
+    /// Temperature unit shown by the weather widget.
+    pub unit: TemperatureUnit,
 }
 
 /// The most recent usable command, resolved from [`Frecency`].
@@ -250,12 +359,110 @@ mod tests {
     #[test]
     fn default_has_all_three_in_order() {
         let w = Widgets::default();
-        assert_eq!(w.as_slice(), &[Widget::RecentCommand, Widget::Activity, Widget::Music]);
-        assert_eq!(w.len(), Widget::ALL.len());
+        assert_eq!(w.as_slice(), &[Widget::RecentCommand, Widget::Activity, Widget::NowPlaying]);
+        assert_eq!(w.as_slice(), &Widget::DEFAULT);
+        assert_eq!(w.len(), Widget::DEFAULT.len());
         assert!(!w.is_empty());
-        for kind in Widget::ALL {
+        for kind in Widget::DEFAULT {
             assert!(w.contains(kind));
         }
+    }
+
+    #[test]
+    fn catalog_has_stable_ids_and_default_keeps_the_original_three() {
+        let ids: Vec<_> = Widget::ALL.iter().map(|w| w.id()).collect();
+        assert_eq!(ids, ["recent_command", "activity", "now_playing", "notes", "recent_chats", "weather", "my_schedule", "next_event"]);
+        for kind in Widget::ALL {
+            assert_eq!(Widget::from_id(kind.id()), Some(kind));
+            assert_eq!(serde_json::to_string(&kind).unwrap(), format!(r#""{}""#, kind.id()));
+        }
+        assert_eq!(Widget::from_id("music"), Some(Widget::NowPlaying), "legacy id is accepted by the parser");
+        assert_eq!(Widget::from_id("future_card"), None);
+        assert_eq!(Widgets::default().as_slice(), &[Widget::RecentCommand, Widget::Activity, Widget::NowPlaying]);
+        assert_eq!(Widgets::all(), Widgets::default(), "all() keeps the original default selection for existing callers");
+        assert_eq!(Widgets::MAX, 4);
+        assert_eq!(MAX_WIDGETS, 4);
+    }
+
+    #[test]
+    fn cap_rejects_adds_reorders_and_keeps_membership_without_eviction() {
+        let mut w = Widgets::new(Widget::ALL);
+        assert_eq!(w.as_slice(), &Widget::ALL[..4], "constructing from the catalog keeps the first four in order");
+        assert!(w.is_full());
+        assert!(!w.can_add(Widget::Weather));
+        assert!(!w.add(Widget::Weather), "a full selection rejects another card");
+        assert_eq!(w.as_slice(), &Widget::ALL[..4], "rejected add changes nothing and evicts nothing");
+        assert!(!w.add(Widget::Notes), "duplicate add is still a no-op");
+        assert!(!w.can_add(Widget::Notes));
+
+        assert!(w.move_to(0, 3));
+        assert_eq!(w.as_slice(), &[Widget::Activity, Widget::NowPlaying, Widget::Notes, Widget::RecentCommand]);
+        assert!(w.move_by(Widget::Notes, -2));
+        assert_eq!(w.as_slice(), &[Widget::Notes, Widget::Activity, Widget::NowPlaying, Widget::RecentCommand]);
+        assert_eq!(w.len(), Widgets::MAX, "reordering preserves the cap and exact membership");
+
+        assert!(w.remove(Widget::Activity));
+        assert!(!w.is_full());
+        assert!(w.can_add(Widget::Weather));
+        assert!(w.add(Widget::Weather));
+        assert!(w.is_full());
+        assert_eq!(w.as_slice(), &[Widget::Notes, Widget::NowPlaying, Widget::RecentCommand, Widget::Weather]);
+        assert!(!w.add(Widget::MySchedule));
+        assert_eq!(w.as_slice(), &[Widget::Notes, Widget::NowPlaying, Widget::RecentCommand, Widget::Weather]);
+    }
+
+    #[test]
+    fn constructor_and_deserialize_deduplicate_before_the_cap() {
+        let w = Widgets::new([
+            Widget::RecentCommand,
+            Widget::RecentCommand,
+            Widget::Activity,
+            Widget::NowPlaying,
+            Widget::Notes,
+            Widget::Weather,
+        ]);
+        assert_eq!(w.as_slice(), &Widget::ALL[..4]);
+
+        let legacy_duplicate: Widgets = serde_json::from_str(r#"["music","now_playing","activity"]"#).unwrap();
+        assert_eq!(legacy_duplicate.as_slice(), &[Widget::NowPlaying, Widget::Activity]);
+
+        let oversized: Widgets = serde_json::from_str(r#"["notes","recent_chats","weather","my_schedule","next_event"]"#).unwrap();
+        assert_eq!(oversized.as_slice(), &Widget::ALL[3..7]);
+        assert_eq!(serde_json::to_string(&oversized).unwrap(), r#"["notes","recent_chats","weather","my_schedule"]"#);
+    }
+
+    #[test]
+    fn weather_config_defaults_allow_empty_and_unresolved_and_round_trip_explicitly() {
+        let empty = WeatherConfig::default();
+        assert_eq!(empty.city, "");
+        assert_eq!(empty.location, None);
+        assert_eq!(empty.unit, TemperatureUnit::Celsius);
+        assert_eq!(
+            serde_json::to_string(&empty).unwrap(),
+            r#"{"city":"","location":null,"unit":"celsius"}"#,
+            "an unavailable/empty weather config is valid and serializes explicitly"
+        );
+
+        let unresolved: WeatherConfig = serde_json::from_str(r#"{"city":"Nowhere"}"#).unwrap();
+        assert_eq!(unresolved.city, "Nowhere");
+        assert_eq!(unresolved.location, None);
+        assert_eq!(unresolved.unit, TemperatureUnit::Celsius);
+
+        let full_json =
+            r#"{"city":"Madrid","location":{"latitude":40.4168,"longitude":-3.7038,"timezone":"Europe/Madrid"},"unit":"fahrenheit"}"#;
+        let full: WeatherConfig = serde_json::from_str(full_json).unwrap();
+        assert_eq!(full.city, "Madrid");
+        assert_eq!(full.location, Some(WeatherLocation { latitude: 40.4168, longitude: -3.7038, timezone: "Europe/Madrid".into() }));
+        assert_eq!(full.unit, TemperatureUnit::Fahrenheit);
+        assert_eq!(serde_json::to_string(&full).unwrap(), full_json);
+
+        let celsius: WeatherConfig = serde_json::from_str(r#"{"unit":"celsius"}"#).unwrap();
+        assert_eq!(celsius.unit, TemperatureUnit::Celsius);
+        assert!(serde_json::from_str::<WeatherConfig>(r#"{"unit":"kelvin"}"#).is_err());
+        assert!(
+            serde_json::from_str::<WeatherConfig>(r#"{"location":{"latitude":1.0,"longitude":2.0}}"#).is_err(),
+            "a resolved location requires coordinates and timezone"
+        );
     }
 
     #[test]
@@ -263,10 +470,10 @@ mod tests {
         let mut w = Widgets::empty();
         assert!(w.is_empty());
         assert_eq!(w.len(), 0);
-        assert!(w.add(Widget::Music));
-        assert_eq!(w.as_slice(), &[Widget::Music]);
+        assert!(w.add(Widget::NowPlaying));
+        assert_eq!(w.as_slice(), &[Widget::NowPlaying]);
         let mut all = Widgets::default();
-        for kind in Widget::ALL {
+        for kind in Widget::DEFAULT {
             assert!(all.remove(kind));
         }
         assert!(all.is_empty(), "removing every card leaves an explicit empty selection");
@@ -277,48 +484,77 @@ mod tests {
     fn add_appends_once_and_remove_reports_whether_it_was_there() {
         let mut w = Widgets::empty();
         assert!(w.add(Widget::Activity));
-        assert!(w.add(Widget::Music));
+        assert!(w.add(Widget::NowPlaying));
         assert!(!w.add(Widget::Activity), "adding an existing card is a no-op");
-        assert_eq!(w.as_slice(), &[Widget::Activity, Widget::Music]);
+        assert_eq!(w.as_slice(), &[Widget::Activity, Widget::NowPlaying]);
         assert!(w.remove(Widget::Activity));
         assert!(!w.remove(Widget::Activity));
-        assert_eq!(w.as_slice(), &[Widget::Music]);
+        assert_eq!(w.as_slice(), &[Widget::NowPlaying]);
     }
 
     #[test]
     fn move_by_and_move_to_reorder_without_duplicating() {
         let mut w = Widgets::default();
-        assert!(w.move_by(Widget::Music, -2));
-        assert_eq!(w.as_slice(), &[Widget::Music, Widget::RecentCommand, Widget::Activity]);
-        assert!(w.move_by(Widget::Music, 99), "the destination clamps to the end");
-        assert_eq!(w.as_slice(), &[Widget::RecentCommand, Widget::Activity, Widget::Music]);
-        assert!(!w.move_by(Widget::Music, 1), "already at the edge: nothing changed");
-        assert!(!w.move_by(Widget::Music, 0));
+        assert!(w.move_by(Widget::NowPlaying, -2));
+        assert_eq!(w.as_slice(), &[Widget::NowPlaying, Widget::RecentCommand, Widget::Activity]);
+        assert!(w.move_by(Widget::NowPlaying, 99), "the destination clamps to the end");
+        assert_eq!(w.as_slice(), &[Widget::RecentCommand, Widget::Activity, Widget::NowPlaying]);
+        assert!(!w.move_by(Widget::NowPlaying, 1), "already at the edge: nothing changed");
+        assert!(!w.move_by(Widget::NowPlaying, 0));
 
         assert!(w.move_to(0, 2));
-        assert_eq!(w.as_slice(), &[Widget::Activity, Widget::Music, Widget::RecentCommand]);
+        assert_eq!(w.as_slice(), &[Widget::Activity, Widget::NowPlaying, Widget::RecentCommand]);
         assert!(!w.move_to(2, 2));
         assert!(!w.move_to(3, 0), "out of range leaves the order alone");
         assert!(!w.move_to(0, 3));
-        assert_eq!(w.as_slice(), &[Widget::Activity, Widget::Music, Widget::RecentCommand]);
+        assert_eq!(w.as_slice(), &[Widget::Activity, Widget::NowPlaying, Widget::RecentCommand]);
 
         let mut empty = Widgets::empty();
-        assert!(!empty.move_by(Widget::Music, 1));
+        assert!(!empty.move_by(Widget::NowPlaying, 1));
         assert!(!empty.move_to(0, 1));
-        assert!(!Widgets::default().move_by(Widget::Music, 0), "absent from a custom list");
+        assert!(!Widgets::default().move_by(Widget::NowPlaying, 0), "absent from a custom list");
     }
 
     #[test]
     fn serde_keeps_declared_order_deduplicates_and_ignores_unknown_cards() {
         let w: Widgets = serde_json::from_str(r#"["music","music","future_card","activity"]"#).unwrap();
-        assert_eq!(w.as_slice(), &[Widget::Music, Widget::Activity]);
-        assert_eq!(serde_json::to_string(&w).unwrap(), r#"["music","activity"]"#);
+        assert_eq!(w.as_slice(), &[Widget::NowPlaying, Widget::Activity]);
+        assert_eq!(serde_json::to_string(&w).unwrap(), r#"["now_playing","activity"]"#);
 
         let empty = serde_json::from_str::<Widgets>("[]").unwrap();
         assert_eq!(empty, Widgets::empty());
-        assert_eq!(serde_json::to_string(&Widgets::default()).unwrap(), r#"["recent_command","activity","music"]"#);
+        assert_eq!(serde_json::to_string(&Widgets::default()).unwrap(), r#"["recent_command","activity","now_playing"]"#);
 
         assert!(serde_json::from_str::<Widgets>(r#""music""#).is_err(), "a scalar is not a widget list");
+    }
+
+    #[test]
+    fn serde_migrates_legacy_music_and_canonicalizes_all_catalog_ids() {
+        let legacy: Widgets = serde_json::from_str(r#"["music"]"#).unwrap();
+        assert_eq!(serde_json::to_string(&legacy).unwrap(), r#"["now_playing"]"#);
+
+        let all_ids = r#"["recent_command","activity","now_playing","notes","recent_chats","weather","my_schedule","next_event"]"#;
+        let all: Widgets = serde_json::from_str(all_ids).unwrap();
+        assert_eq!(
+            serde_json::to_string(&all).unwrap(),
+            r#"["recent_command","activity","now_playing","notes"]"#,
+            "the catalog serializes canonically and keeps at most the first four selected kinds"
+        );
+
+        let exact: Widgets = serde_json::from_str(r#"["notes","recent_chats","weather","my_schedule"]"#).unwrap();
+        assert_eq!(serde_json::to_string(&exact).unwrap(), r#"["notes","recent_chats","weather","my_schedule"]"#);
+        assert_eq!(serde_json::to_string(&Widgets::default()).unwrap(), r#"["recent_command","activity","now_playing"]"#);
+    }
+
+    #[test]
+    fn serde_cap_counts_unique_known_cards_in_declared_order() {
+        let w: Widgets =
+            serde_json::from_str(r#"["weather","future_card","notes","weather","recent_chats","my_schedule","next_event"]"#).unwrap();
+        assert_eq!(
+            serde_json::to_string(&w).unwrap(),
+            r#"["weather","notes","recent_chats","my_schedule"]"#,
+            "unknown entries are ignored before the four-card cap and duplicates do not take slots"
+        );
     }
 
     // ---------------------------------------------------------------- recent command data
