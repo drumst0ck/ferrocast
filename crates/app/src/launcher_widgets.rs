@@ -852,9 +852,14 @@ fn draw_calendar_gate(
         }
         Some(AccessStatus::Denied) => {
             detail_note(ui, pal, &tr("Calendar access is denied"));
-            if detail_button(ui, pal, state.dark, &tr("Open System Settings"), "calendar-settings", rows, false) {
-                *action = Some(HomeAction::OpenCalendarSettings);
-            }
+            ui.horizontal(|ui| {
+                if detail_button(ui, pal, state.dark, &tr("Open System Settings"), "calendar-settings", rows, false) {
+                    *action = Some(HomeAction::OpenCalendarSettings);
+                }
+                if detail_button(ui, pal, state.dark, &tr("Retry"), "calendar-retry", rows, true) {
+                    *action = Some(HomeAction::RetryCalendar);
+                }
+            });
             true
         }
         Some(AccessStatus::Restricted) => {

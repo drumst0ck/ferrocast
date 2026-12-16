@@ -1477,3 +1477,86 @@ fn stale_weather_fetch_is_ignored_when_config_seen_detects_a_reset_config() {
     assert!(has_text(&texts, "Set a city in Settings"), "{texts:?}");
     assert!(!texts.iter().any(|(t, _)| t.contains("22°")), "no stale weather rendered: {texts:?}");
 }
+
+// ---- Follow-up regressions: first-time calendar connect and denied retry
+
+fn calendar_events(status: AccessStatus, events: Vec<CalendarEvent>) -> ferrocast_core::calendar::CalendarEvents {
+    ferrocast_core::calendar::CalendarEvents { status, events }
+}
+
+#[test]
+fn first_time_connect_refetches_once_after_empty_authorized_prompt_response() {
+    let mut app = widget_app(Widgets::new([Widget::MySchedule]));
+    freeze_home_now(&mut app, 1_700_000_000);
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::NotDetermined);
+    app.widget_runtime.calendar.status_loading = false;
+    open_detail(&mut app, Widget::MySchedule);
+    fx_taken();
+
+    click_detail(&mut app, "calendar-connect");
+    assert_eq!(fx_taken(), vec!["calendar events 1".to_string()], "explicit connect sends the prompt-capable events request");
+    // EventKit's prompt response reports Authorized but no events yet.
+    app.bus.send(Msg::CalendarEvents { request: 1, result: Ok(calendar_events(AccessStatus::Authorized, vec![])) });
+    app.drain();
+    assert_eq!(fx_taken(), vec!["calendar events 2".to_string()], "transition refreshes immediately without waiting for TTL");
+    assert!(app.widget_runtime.calendar.events_loading, "fresh authorized fetch is in flight");
+
+    let event = event_fixture("e1", "Standup", 1_700_000_100, 1_700_003_600, None);
+    app.bus.send(Msg::CalendarEvents { request: 2, result: Ok(calendar_events(AccessStatus::Authorized, vec![event])) });
+    app.drain();
+    assert!(!app.widget_runtime.calendar.events_loading);
+    assert_eq!(app.widget_runtime.calendar.events.len(), 1);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Standup"), "fresh authorized events populate the schedule: {texts:?}");
+    assert!(!has_text(&texts, "No upcoming events"), "{texts:?}");
+}
+
+#[test]
+fn genuinely_empty_authorized_calendar_does_not_retry_forever() {
+    let mut app = widget_app(Widgets::new([Widget::MySchedule]));
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::NotDetermined);
+    app.widget_runtime.calendar.status_loading = false;
+    open_detail(&mut app, Widget::MySchedule);
+    fx_taken();
+
+    click_detail(&mut app, "calendar-connect");
+    assert_eq!(fx_taken(), vec!["calendar events 1".to_string()]);
+    app.bus.send(Msg::CalendarEvents { request: 1, result: Ok(calendar_events(AccessStatus::Authorized, vec![])) });
+    app.drain();
+    assert_eq!(fx_taken(), vec!["calendar events 2".to_string()], "one immediate refresh after the prompt transition");
+    app.bus.send(Msg::CalendarEvents { request: 2, result: Ok(calendar_events(AccessStatus::Authorized, vec![])) });
+    app.drain();
+    assert!(fx_taken().is_empty(), "an empty authorized calendar must not trigger another immediate fetch");
+    assert!(!app.widget_runtime.calendar.events_loading);
+    assert!(has_text(&compact_texts(&mut app, vec![]), "No upcoming events"));
+    // The periodic TTL path is not due yet, so a tick does not loop either.
+    app.widget_tick(Instant::now());
+    assert!(fx_taken().is_empty(), "no immediate tick retry for a genuinely empty calendar");
+}
+
+#[test]
+fn denied_gate_offers_retry_that_requeries_status_and_populates_after_grant() {
+    let mut app = widget_app(Widgets::new([Widget::MySchedule]));
+    freeze_home_now(&mut app, 1_700_000_000);
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::Denied);
+    app.widget_runtime.calendar.status_loading = false;
+    open_detail(&mut app, Widget::MySchedule);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Calendar access is denied"), "{texts:?}");
+    assert!(has_detail_row(&app, "calendar-retry"), "Denied gate exposes Retry / Check again");
+    fx_taken();
+
+    click_detail(&mut app, "calendar-retry");
+    assert_eq!(fx_taken(), vec!["calendar status 1".to_string()], "retry re-queries prompt-free status");
+    app.bus.send(Msg::CalendarStatus { request: 1, result: Ok(AccessStatus::Authorized) });
+    app.drain();
+    assert_eq!(fx_taken(), vec!["calendar events 1".to_string()], "authorized status fetches events");
+    let event = event_fixture("e2", "Planning", 1_700_000_100, 1_700_003_600, None);
+    app.bus.send(Msg::CalendarEvents { request: 1, result: Ok(calendar_events(AccessStatus::Authorized, vec![event])) });
+    app.drain();
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Planning"), "calendar populates after access is granted: {texts:?}");
+}

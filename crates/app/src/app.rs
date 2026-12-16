@@ -4792,19 +4792,33 @@ impl App {
                 }
                 Msg::CalendarEvents { request, result } => {
                     if request == self.widget_runtime.calendar.events_request {
-                        let c = &mut self.widget_runtime.calendar;
-                        c.events_loading = false;
-                        c.events_last = Some(Instant::now());
-                        match result {
-                            Ok(events) => {
-                                c.status = Some(events.status);
-                                c.events = events.events;
-                                c.events_loaded = true;
-                                c.error = None;
+                        let previous_status = self.widget_runtime.calendar.status;
+                        let mut refresh_after_prompt = false;
+                        {
+                            let c = &mut self.widget_runtime.calendar;
+                            c.events_loading = false;
+                            c.events_last = Some(Instant::now());
+                            match result {
+                                Ok(events) => {
+                                    // First-time Connect may return Authorized with an empty list from
+                                    // the prompt-capable call itself. Fetch once more for the real
+                                    // data; the next response sees an Authorized previous status, so
+                                    // a genuinely empty calendar never loops.
+                                    let prompt_transition = previous_status == Some(ferrocast_core::calendar::AccessStatus::NotDetermined)
+                                        && events.status == ferrocast_core::calendar::AccessStatus::Authorized;
+                                    c.status = Some(events.status);
+                                    c.events = events.events;
+                                    c.events_loaded = true;
+                                    c.error = None;
+                                    refresh_after_prompt = prompt_transition && c.events.is_empty();
+                                }
+                                Err(e) => {
+                                    c.error = Some(e);
+                                }
                             }
-                            Err(e) => {
-                                c.error = Some(e);
-                            }
+                        }
+                        if refresh_after_prompt {
+                            self.start_calendar_events();
                         }
                     }
                 }
