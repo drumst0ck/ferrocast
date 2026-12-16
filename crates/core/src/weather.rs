@@ -275,6 +275,16 @@ pub fn parse_geocoding(json: &str) -> Result<WeatherLocation, WeatherError> {
     Ok(WeatherLocation { latitude, longitude, timezone: timezone.to_string() })
 }
 
+impl WeatherLocation {
+    /// Format a Unix timestamp as `HH:MM` in this location's IANA time zone.
+    /// Returns `None` for an out-of-range timestamp or an invalid timezone name.
+    pub fn hour_label(&self, timestamp: i64) -> Option<String> {
+        let timezone = self.timezone.parse::<chrono_tz::Tz>().ok()?;
+        let instant = chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0)?;
+        Some(instant.with_timezone(&timezone).format("%H:%M").to_string())
+    }
+}
+
 /// Resolve a manual city via Open-Meteo geocoding.
 pub fn resolve_city(transport: &dyn Transport, city: &str) -> Result<WeatherLocation, WeatherError> {
     let url = geocoding_url(city)?;
@@ -751,6 +761,24 @@ mod tests {
         let oversized = " ".repeat(MAX_RESPONSE_BYTES + 1);
         let t = MockTransport::constant(200, oversized);
         assert_eq!(resolve_city(&t, "Madrid"), Err(WeatherError::Parse));
+    }
+
+    #[test]
+    fn hourly_time_label_uses_the_validated_location_timezone() {
+        let location = |timezone: &str| WeatherLocation { latitude: 0.0, longitude: 0.0, timezone: timezone.into() };
+        let ts = 1_700_000_000; // 2023-11-14 22:13:20 UTC
+        assert_eq!(location("UTC").hour_label(ts).as_deref(), Some("22:13"));
+        assert_eq!(location("Europe/Madrid").hour_label(ts).as_deref(), Some("23:13"));
+        assert_eq!(location("Asia/Tokyo").hour_label(ts).as_deref(), Some("07:13"));
+        assert_eq!(location("Pacific/Kiritimati").hour_label(ts).as_deref(), Some("12:13"));
+        assert_eq!(location("Pacific/Pago_Pago").hour_label(ts).as_deref(), Some("11:13"));
+        assert_eq!(location("Pacific/Kiritimati").hour_label(i64::MAX), None);
+        assert_eq!(location("Pacific/Kiritimati").hour_label(i64::MIN), None);
+        assert_eq!(location("Bad/Zone").hour_label(ts), None);
+        assert_eq!(location("").hour_label(ts), None);
+        // DST: July in Madrid is UTC+2 while January is UTC+1.
+        let summer = chrono::DateTime::parse_from_rfc3339("2024-07-01T12:00:00Z").unwrap().timestamp();
+        assert_eq!(location("Europe/Madrid").hour_label(summer).as_deref(), Some("14:00"));
     }
 
     #[test]
