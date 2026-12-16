@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "01-obsidian-glass.html",
+  "handoffs": {
+    "01-obsidian-glass.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-16T21:48:01.668Z",
+      "startedAt": "2026-12-16T21:48:22.018Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/launcher-widget-polish.md",
+      "note": "Implementando Obsidian Glass en egui: barra translúcida, tarjetas con datos reales, menús y reordenación por arrastre."
+    }
+  }
+}

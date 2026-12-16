@@ -1,0 +1,1543 @@
+<!doctype html>
+<html lang="es" data-direction="quiet" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>Ferrocast · Lanzador · 03 Quiet Bento</title>
+<style>
+:root{
+  --accent:#F0535F;
+  --focus:#17181c;
+  --text:#17181c;
+  --text-2:#484c55;
+  --text-3:#656a74;
+  --ink-rgb:20,22,28;
+  --shell-rgb:248,247,243;
+  --sheen-a:.36;
+  --shell-border:rgba(var(--ink-rgb), calc(.12 + var(--boost) * .15));
+  --hairline:rgba(var(--ink-rgb), calc(.10 + var(--boost) * .10));
+  --hairline-strong:rgba(var(--ink-rgb), calc(.22 + var(--boost) * .12));
+  --card-bg:rgba(255,254,250, .92);
+  --card-solid:#fffefa;
+  --graphic:#24262c;
+  --graphic-fill:rgba(36,38,44,.08);
+  --track:rgba(20,22,28,.10);
+  --hover:rgba(20,22,28,.055);
+  --kbd-bg:rgba(20,22,28,.05);
+  --bar-rgb:255,254,250;
+  --bar-border:rgba(20,22,28,.14);
+  --menu-rgb:255,254,250;
+  --menu-border:rgba(20,22,28,.15);
+  --menu-shadow:0 18px 44px rgba(40,36,28,.18);
+  --sheet-rgb:255,254,250;
+  --sheet-border:rgba(20,22,28,.15);
+  --overlay:rgba(28,26,22,.30);
+  --toast-rgb:255,254,250;
+  --drop-ring:#d83a48;
+  --drop-ring-soft:rgba(216,58,72,.22);
+  --ghost-bg:rgba(240,83,95,.07);
+  --ribbon-color:#9d998f;
+  --ribbon-accent:#e0707a;
+  --ribbon-opacity:.55;
+  --bg-center:#fbfaf6;
+  --bg-mid:#edeae3;
+  --bg-edge:#d4cfc5;
+  --vignette:rgba(70,64,52,.16);
+  --on-inverse:#fbfaf6;
+  --shadow-rgb:40,36,28;
+  --inverse-bg:#17181c;
+  --inverse-fg:#f7f6f2;
+  /* prototype-tunable values (defaults) */
+  --glass-a:.94;
+  --blur:0px;
+  --radius:18px;
+  --boost:.30;
+}
+html[data-theme="dark"]{
+  --focus:#ffffff;
+  --text:#f0f1f3;
+  --text-2:#b7bac2;
+  --text-3:#8f939d;
+  --ink-rgb:255,255,255;
+  --shell-rgb:22,23,27;
+  --sheen-a:.035;
+  --shell-border:rgba(255,255,255, calc(.12 + var(--boost) * .16));
+  --hairline:rgba(255,255,255, calc(.09 + var(--boost) * .10));
+  --hairline-strong:rgba(255,255,255, calc(.20 + var(--boost) * .14));
+  --card-bg:rgba(31,32,37, .92);
+  --card-solid:#1e1f24;
+  --graphic:#eceef2;
+  --graphic-fill:rgba(236,238,242,.09);
+  --track:rgba(255,255,255,.12);
+  --hover:rgba(255,255,255,.075);
+  --kbd-bg:rgba(255,255,255,.07);
+  --bar-rgb:19,20,24;
+  --bar-border:rgba(255,255,255,.13);
+  --menu-rgb:24,25,30;
+  --menu-border:rgba(255,255,255,.15);
+  --menu-shadow:0 22px 56px rgba(0,0,0,.62);
+  --sheet-rgb:24,25,30;
+  --sheet-border:rgba(255,255,255,.15);
+  --overlay:rgba(4,5,7,.60);
+  --toast-rgb:24,25,30;
+  --drop-ring:#ff6f7a;
+  --drop-ring-soft:rgba(240,83,95,.28);
+  --ghost-bg:rgba(240,83,95,.09);
+  --ribbon-color:#7e838f;
+  --ribbon-accent:#b84853;
+  --ribbon-opacity:.45;
+  --bg-center:#17191f;
+  --bg-mid:#0d0e12;
+  --bg-edge:#050608;
+  --vignette:rgba(0,0,0,.5);
+  --on-inverse:#101114;
+  --shadow-rgb:0,0,0;
+  --inverse-bg:#f0f1f3;
+  --inverse-fg:#121317;
+}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none !important}
+html,body{width:1440px;height:960px;overflow:hidden}
+body{
+  position:relative;background:var(--bg-mid);color:var(--text);
+  font:13px/1.4 ui-sans-serif,-apple-system,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
+button:disabled{cursor:not-allowed}
+input{font:inherit;color:inherit}
+ul{list-style:none;padding:0}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+kbd{font:600 9.5px/1 ui-monospace,"SF Mono",Menlo,monospace;background:var(--kbd-bg);border:1px solid var(--hairline);border-radius:4px;padding:3px 5px;color:var(--text-2);white-space:nowrap}
+
+/* ---------- backdrop ---------- */
+.backdrop{
+  position:absolute;inset:0;overflow:hidden;pointer-events:none;color:var(--ribbon-color);
+  background:radial-gradient(900px 640px at 50% 40%, var(--bg-center) 0%, var(--bg-mid) 60%, var(--bg-edge) 100%);
+}
+.backdrop .arch{position:absolute;inset:0;width:1440px;height:960px;opacity:var(--ribbon-opacity)}
+.backdrop::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 44%, transparent 42%, var(--vignette) 100%)}
+
+/* ---------- launcher shell ---------- */
+.stage{position:absolute;inset:0}
+.launcher{
+  position:absolute;left:50%;top:470px;transform:translate(-50%,-50%);
+  width:750px;padding:16px 18px 13px;z-index:5;
+  border-radius:var(--radius);
+  background:
+    radial-gradient(540px 160px at 50% -12%, rgba(255,255,255, calc(var(--sheen-a) + var(--boost) * .12)), transparent 74%),
+    linear-gradient(180deg, rgba(255,255,255, calc(var(--sheen-a) * .7 + var(--boost) * .10)), rgba(255,255,255,0) 30%),
+    rgba(var(--shell-rgb), var(--glass-a));
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(115%);
+  backdrop-filter:blur(var(--blur)) saturate(115%);
+  border:1px solid var(--shell-border);
+  box-shadow:
+    0 calc(24px + var(--boost) * 26px) calc(64px + var(--boost) * 44px) -32px rgba(var(--shadow-rgb), calc(.18 + var(--boost) * .32)),
+    0 2px 8px rgba(var(--shadow-rgb), .10),
+    inset 0 1px 0 rgba(255,255,255, calc(var(--sheen-a) + var(--boost) * .35));
+  transition:border-color .18s ease, box-shadow .18s ease;
+}
+.launcher > *{position:relative;z-index:1}
+.launcher::after{
+  content:"";position:absolute;left:18px;right:18px;top:0;height:1px;pointer-events:none;
+  background:linear-gradient(90deg, transparent, var(--accent) calc(var(--boost) * 70%), transparent);
+  opacity:calc(.25 + var(--boost) * .6);
+}
+
+.l-header{display:flex;align-items:center;justify-content:space-between;gap:12px;height:28px}
+.l-brand{display:flex;align-items:center;gap:8px}
+.brand-mark{display:inline-flex;width:25px;height:25px}
+.brand-mark svg{display:block;width:25px;height:25px}
+.brand-name{font-size:14px;font-weight:680;letter-spacing:-.015em}
+.l-header-actions{display:flex;align-items:center;gap:10px}
+.usage{
+  font:600 10px/1 ui-monospace,"SF Mono",Menlo,monospace;color:var(--text-3);
+  padding:4px 7px;border-radius:4px;background:transparent;border:1px solid var(--hairline);
+}
+.edit-toggle{
+  display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;
+  border-radius:6px;font-size:11.5px;font-weight:600;color:var(--text);
+  background:transparent;border:1px solid var(--hairline-strong);
+  transition:background .15s ease,border-color .15s ease,color .15s ease;
+}
+.edit-toggle:hover{background:var(--hover);border-color:var(--text-2)}
+.edit-toggle[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#180609}
+.edit-toggle[aria-pressed="true"]:hover{background:#ff6470;border-color:#ff6470}
+.edit-toggle svg{width:13px;height:13px;display:block}
+
+.l-search{
+  margin-top:11px;height:46px;display:flex;align-items:center;gap:9px;
+  padding:0 6px 0 13px;border-radius:calc(var(--radius) * .50);
+  background:var(--card-bg);
+  border:1px solid var(--hairline);
+  transition:border-color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.l-search:focus-within{border-color:var(--text-2);box-shadow:0 0 0 3px rgba(240,83,95,.14)}
+.search-icon{flex:none;color:var(--text-3)}
+.search-input{
+  flex:1;min-width:0;height:100%;background:none;border:0;outline:none;
+  font-size:14.5px;letter-spacing:-.008em;color:var(--text);
+}
+.search-input::placeholder{color:var(--text-3);opacity:1}
+.ai-btn{
+  flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;
+  border-radius:6px;font-size:11.5px;font-weight:650;letter-spacing:.005em;
+  background:var(--inverse-bg);color:var(--inverse-fg);border:1px solid var(--inverse-bg);
+  transition:opacity .15s ease;
+}
+.ai-btn:hover{opacity:.86}
+.ai-btn kbd{background:transparent;border-color:rgba(255,255,255,.25);color:inherit;opacity:.85}
+html[data-theme="light"] .ai-btn kbd{border-color:rgba(255,255,255,.28)}
+html[data-theme="dark"] .ai-btn kbd{border-color:rgba(0,0,0,.22)}
+.ai-btn svg{display:block}
+
+/* ---------- grid + tiles ---------- */
+.grid{
+  margin-top:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-auto-rows:172px;gap:12px;
+}
+.tile{
+  position:relative;display:flex;flex-direction:column;min-width:0;overflow:hidden;
+  padding:12px 14px 12px;border-radius:calc(var(--radius) * .55);
+  background:var(--card-bg);
+  border:1px solid var(--hairline);
+  box-shadow:0 1px 2px rgba(var(--shadow-rgb),.06);
+  transition:transform .16s ease, box-shadow .16s ease, border-color .16s ease, opacity .16s ease, background .16s ease;
+}
+.tile:hover{border-color:var(--hairline-strong);box-shadow:0 6px 18px -14px rgba(var(--shadow-rgb),.38)}
+.tile-head{display:flex;align-items:center;gap:6px;height:20px;flex:none}
+.tile-grip{
+  display:none;align-items:center;justify-content:center;width:16px;height:22px;flex:none;
+  color:var(--text-3);cursor:grab;margin-left:-3px;
+}
+.tile-grip svg{display:block}
+.tile-title{
+  display:flex;align-items:center;gap:6px;min-width:0;flex:1;
+  font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.tile-title span{overflow:hidden;text-overflow:ellipsis}
+.tile-ic{flex:none;color:var(--text-2)}
+.tile-actions{display:flex;align-items:center;gap:2px;flex:none;margin-right:-4px}
+.tile-move,.tile-menu-btn{
+  display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;
+  border-radius:5px;color:var(--text-3);
+  transition:background .14s ease,color .14s ease;
+}
+.tile-move{display:none}
+.tile-menu-btn:hover,.tile-move:hover:not(:disabled){background:var(--hover);color:var(--text)}
+.tile-menu-btn[aria-expanded="true"]{background:var(--hover);color:var(--text)}
+.tile-move:disabled{opacity:.26}
+.tile-content{flex:1;display:flex;flex-direction:column;justify-content:flex-end;min-height:0;gap:8px;margin-top:5px}
+
+/* edit mode */
+html.edit-mode .tile-grip{display:inline-flex}
+html.edit-mode .tile-move{display:inline-flex}
+html.edit-mode .tile{cursor:grab;border-color:var(--hairline-strong);touch-action:none}
+html.edit-mode .tile:hover{box-shadow:0 0 0 1px var(--drop-ring-soft),0 10px 24px -18px rgba(var(--shadow-rgb),.45)}
+html.edit-mode .tile .tile-content{pointer-events:none}
+.l-hint{
+  margin-top:9px;height:16px;display:flex;align-items:center;justify-content:center;
+  font-size:10.5px;color:var(--text-3);letter-spacing:.005em;white-space:nowrap;
+}
+html.edit-mode .l-hint{color:var(--text-2)}
+
+/* drag states */
+.tile.drag-ghost{
+  opacity:1;background:var(--ghost-bg);border:1.5px dashed var(--drop-ring);
+  box-shadow:none;cursor:grabbing;
+}
+.tile.drag-ghost > *{visibility:hidden}
+.tile.drop-target{
+  border-color:var(--drop-ring);
+  box-shadow:0 0 0 2px var(--drop-ring-soft), inset 0 0 0 1px var(--drop-ring-soft);
+}
+.drag-clone{
+  position:fixed;z-index:80;pointer-events:none;list-style:none;
+  box-shadow:0 30px 56px -18px rgba(var(--shadow-rgb),.55),0 2px 8px rgba(var(--shadow-rgb),.22),0 0 0 1px var(--drop-ring);
+  cursor:grabbing;transform-origin:50% 50%;will-change:transform;
+}
+.drag-clone .tile-menu-btn{pointer-events:none}
+.drag-active, .drag-active *{user-select:none !important;cursor:grabbing !important}
+
+/* ---------- widget: recent command ---------- */
+.recent-content{justify-content:space-between}
+.recent-main{display:flex;align-items:center;gap:11px;min-width:0}
+.recent-badge{
+  flex:none;width:34px;height:34px;border-radius:8px;display:grid;place-items:center;
+  background:transparent;border:1px solid var(--hairline-strong);color:var(--text);
+}
+.recent-copy{min-width:0}
+.recent-name{font-size:23px;font-weight:620;letter-spacing:-.035em;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent-sub{font-size:11px;color:var(--text-3);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:7px;border-top:1px solid var(--hairline)}
+.chip{
+  display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:4px;
+  font:600 9.5px/1 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);
+  background:transparent;border:1px solid var(--hairline);
+}
+.key-hint{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+
+/* ---------- widget: now playing ---------- */
+.np-content{justify-content:space-between;gap:9px}
+.np-main{display:flex;align-items:center;gap:11px;min-width:0}
+.np-cover{
+  position:relative;flex:none;width:56px;height:56px;border-radius:8px;overflow:hidden;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);
+}
+.np-cover svg{display:block;width:100%;height:100%}
+.np-meta{min-width:0;flex:1}
+.np-title{font-size:17.5px;font-weight:640;letter-spacing:-.025em;line-height:1.18;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-artist{font-size:11px;color:var(--text-3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-controls{display:flex;align-items:center;gap:8px;margin-top:7px}
+.np-play{
+  display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;
+  border-radius:6px;background:var(--inverse-bg);color:var(--inverse-fg);
+  transition:opacity .14s ease;
+}
+.np-play:hover{opacity:.82}
+.np-play svg{display:block;width:11px;height:11px}
+.np-play .ic-play{display:none}
+.is-paused .np-play .ic-play{display:block}
+.is-paused .np-play .ic-pause{display:none}
+.np-state{font-size:10px;color:var(--text-3);letter-spacing:.02em;text-transform:uppercase}
+.np-progress{flex:none}
+.np-bar{height:4px;border-radius:2px;background:var(--track);overflow:hidden;position:relative}
+.np-fill{display:block;height:100%;border-radius:2px;background:var(--accent)}
+.np-times{display:flex;justify-content:space-between;margin-top:5px;font:500 10px/1 ui-monospace,"SF Mono",Menlo,monospace;color:var(--text-3);font-variant-numeric:tabular-nums}
+.hide-controls .np-controls{display:none}
+
+/* ---------- widget: weather ---------- */
+.wx-content{justify-content:space-between;gap:6px}
+.wx-main{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.wx-now{display:flex;align-items:center;gap:9px;min-width:0}
+.wx-icon{flex:none;display:inline-flex}
+.wx-icon svg{display:block;width:38px;height:38px}
+.wx-temp{font-size:36px;font-weight:600;letter-spacing:-.055em;line-height:.94;font-variant-numeric:tabular-nums}
+.wx-cond{font-size:11px;color:var(--text-2);margin-top:4px;white-space:nowrap}
+.wx-range{font-size:10px;color:var(--text-3);white-space:nowrap;text-align:right;line-height:1.4;padding-top:2px;font-variant-numeric:tabular-nums}
+.wx-hourly{position:relative;padding-top:6px;border-top:1px solid var(--hairline)}
+.wx-graph{display:block;width:100%;height:38px;overflow:visible;color:var(--graphic)}
+.wx-hours{display:grid;grid-template-columns:repeat(5,1fr);margin-top:2px;font-size:9px;color:var(--text-3);text-align:center;font-variant-numeric:tabular-nums}
+.wx-line{fill:none;stroke:var(--graphic);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.wx-dot{fill:var(--card-solid);stroke:var(--graphic);stroke-width:1.5}
+.wx-dot-now{fill:var(--accent);stroke:var(--accent)}
+.wx-area{fill:var(--graphic-fill)}
+.hide-hourly .wx-hourly{display:none}
+
+/* ---------- widget: schedule ---------- */
+.ag-content{justify-content:space-between;gap:6px}
+.ag-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.ag-next{display:flex;align-items:stretch;gap:9px;min-width:0}
+.ag-mark{flex:none;width:3px;background:var(--accent)}
+.ag-event{font-size:16px;font-weight:640;letter-spacing:-.02em;line-height:1.18;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag-time{font-size:10.5px;color:var(--text-2);margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ag-today{
+  flex:none;font-size:9px;font-weight:700;letter-spacing:.10em;text-transform:uppercase;
+  color:var(--text-2);background:transparent;border:1px solid var(--hairline);
+  border-radius:4px;padding:3px 6px;margin-top:1px;
+}
+.ag-days{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.ag-day{
+  display:flex;align-items:baseline;justify-content:center;gap:4px;height:23px;border-radius:4px;
+  font-size:10px;color:var(--text-3);font-variant-numeric:tabular-nums;border:1px solid transparent;
+}
+.ag-day b{font-weight:700;font-size:8.5px;letter-spacing:.06em;text-transform:uppercase}
+.ag-day i{font-style:normal}
+.ag-day.is-today{background:var(--inverse-bg);color:var(--on-inverse);border-color:var(--inverse-bg)}
+.ag-day.is-today b{color:inherit}
+.ag-track{position:relative;height:7px;border-radius:2px;background:var(--track);overflow:hidden}
+.ag-block{position:absolute;top:0;bottom:0;border-radius:2px;background:var(--inverse-bg)}
+.ag-now{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--accent);border-radius:1px}
+.ag-ticks{display:grid;grid-template-columns:repeat(6,1fr);font:500 9px/1 ui-monospace,"SF Mono",Menlo,monospace;color:var(--text-3);margin-top:4px}
+.ag-ticks span:last-child{text-align:right}
+.ag-more{font-size:10.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hide-more .ag-more{display:none}
+
+/* ---------- popover menu ---------- */
+.widget-menu{
+  position:fixed;z-index:70;min-width:236px;padding:5px;
+  border-radius:12px;background:rgba(var(--menu-rgb), .97);
+  -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
+  border:1px solid var(--menu-border);box-shadow:var(--menu-shadow);
+}
+.menu-item{
+  width:100%;display:flex;align-items:center;gap:9px;height:33px;padding:0 9px;
+  border-radius:6px;font-size:12.5px;color:var(--text);text-align:left;white-space:nowrap;
+}
+.menu-item svg{flex:none;width:14px;height:14px;color:var(--text-3)}
+.menu-item .menu-label{flex:1}
+.menu-item kbd{margin-left:auto;font-size:9.5px;padding:2px 4px;background:transparent;border-color:transparent;color:var(--text-3)}
+.menu-item:hover:not(:disabled),.menu-item:focus-visible{background:var(--hover)}
+.menu-item:hover:not(:disabled) svg,.menu-item:focus-visible svg{color:var(--text)}
+.menu-item:disabled{opacity:.34}
+.menu-item[data-action="hide"]{color:var(--text-2)}
+.menu-sep{height:1px;background:var(--hairline);margin:5px 6px}
+
+/* ---------- dialogs ---------- */
+.overlay{
+  position:fixed;inset:0;z-index:90;display:grid;place-items:center;
+  background:var(--overlay);
+}
+.sheet{
+  width:360px;max-width:calc(100% - 48px);padding:16px;border-radius:14px;
+  background:rgba(var(--sheet-rgb), .98);border:1px solid var(--sheet-border);
+  box-shadow:0 26px 70px -20px rgba(var(--shadow-rgb),.50);color:var(--text);
+}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sheet h2{font-size:14px;font-weight:660;letter-spacing:-.015em}
+.icon-close{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:5px;color:var(--text-3)}
+.icon-close:hover{background:var(--hover);color:var(--text)}
+.sheet-sub{font-size:11.5px;color:var(--text-2);margin-top:4px;line-height:1.45}
+.manage-list{margin-top:12px;display:flex;flex-direction:column;gap:6px}
+.manage-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:9px 11px;border-radius:6px;border:1px solid var(--hairline);background:transparent;
+  font-size:12.5px;cursor:pointer;
+}
+.manage-row span{display:flex;align-items:center;gap:8px}
+.manage-row svg{color:var(--text-3);flex:none}
+.manage-row input{width:16px;height:16px;accent-color:var(--accent);cursor:pointer}
+.sheet-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 12px;
+  border-radius:6px;font-size:12px;font-weight:600;color:var(--text);
+  background:transparent;border:1px solid var(--hairline-strong);
+  transition:background .14s ease,border-color .14s ease;
+}
+.btn:hover{background:var(--hover);border-color:var(--text-2)}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:#180609}
+.btn-primary:hover{background:#ff6470;border-color:#ff6470}
+.settings-row{
+  margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 11px;border-radius:6px;border:1px solid var(--hairline);background:transparent;
+  font-size:12.5px;cursor:pointer;
+}
+.settings-row input{width:16px;height:16px;accent-color:var(--accent);cursor:pointer}
+
+/* ---------- toast ---------- */
+.toast{
+  position:fixed;left:50%;bottom:92px;transform:translate(-50%,8px);z-index:85;
+  display:flex;align-items:center;gap:10px;padding:8px 10px 8px 13px;border-radius:8px;
+  background:rgba(var(--toast-rgb), .97);border:1px solid var(--menu-border);
+  box-shadow:0 18px 44px -16px rgba(var(--shadow-rgb),.36);color:var(--text);font-size:12px;
+  opacity:0;transition:opacity .16s ease,transform .16s ease;max-width:620px;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toast button{
+  height:24px;padding:0 8px;border-radius:5px;font-size:11px;font-weight:650;
+  color:var(--text);background:transparent;border:1px solid var(--hairline-strong);
+}
+.toast button:hover{background:var(--hover)}
+
+/* ---------- prototype-only toolbar ---------- */
+.proto-bar{
+  position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:40;
+  display:flex;align-items:center;gap:14px;height:54px;padding:0 12px;
+  border-radius:10px;background:rgba(var(--bar-rgb), .86);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  border:1px solid var(--bar-border);
+  box-shadow:0 14px 36px -24px rgba(var(--shadow-rgb),.38);
+  color:var(--text-2);font-size:11px;white-space:nowrap;
+}
+.proto-label{
+  display:flex;flex-direction:column;line-height:1.25;padding-right:12px;border-right:1px solid var(--bar-border);
+  font-size:9.5px;font-weight:700;letter-spacing:.10em;text-transform:uppercase;color:var(--text-3);
+}
+.proto-label b{font-size:10.5px;letter-spacing:.06em;color:var(--text-2)}
+.proto-theme{display:flex;align-items:center;gap:2px;padding:2px;border-radius:6px;background:transparent;border:1px solid var(--hairline)}
+.proto-theme button{height:24px;padding:0 8px;border-radius:4px;font-size:10.5px;font-weight:600;color:var(--text-3);transition:background .14s ease,color .14s ease}
+.proto-theme button[aria-pressed="true"]{background:var(--inverse-bg);color:var(--inverse-fg)}
+.proto-control{display:flex;align-items:center;gap:6px;height:28px}
+.proto-control label{color:var(--text-2);font-size:10.5px}
+.proto-control input[type="range"]{width:68px;height:18px;accent-color:var(--accent);cursor:pointer;background:none}
+.proto-control output{min-width:34px;text-align:right;font-size:10.5px;color:var(--text);font-variant-numeric:tabular-nums}
+.proto-actions{display:flex;align-items:center;gap:6px}
+.proto-actions button{
+  height:28px;padding:0 10px;border-radius:6px;font-size:10.5px;font-weight:600;color:var(--text);
+  background:transparent;border:1px solid var(--hairline-strong);transition:background .14s ease,border-color .14s ease;
+}
+.proto-actions button:hover{background:var(--hover);border-color:var(--text-2)}
+.proto-actions .copy-btn{background:var(--accent);border-color:var(--accent);color:#180609;font-weight:650}
+.proto-actions .copy-btn:hover{background:#ff6470;border-color:#ff6470}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{transition:none !important;animation:none !important;scroll-behavior:auto !important}
+  .toast{transform:translate(-50%,0)}
+}
+</style>
+</head>
+<body data-direction-label="Quiet Bento">
+<div class="backdrop" aria-hidden="true">
+  <svg class="arch" viewBox="0 0 1440 960" preserveAspectRatio="xMidYMid slice">
+    <g fill="none" stroke="currentColor" stroke-width="1">
+      <circle cx="720" cy="500" r="330" opacity=".30"/>
+      <circle cx="720" cy="500" r="470" opacity=".16"/>
+      <circle cx="720" cy="500" r="610" opacity=".09"/>
+      <path d="M0 148H1440M0 812H1440" opacity=".22"/>
+      <path d="M212 0V960M1228 0V960" opacity=".18"/>
+      <path d="M-40 870C220 640 470 760 720 560S1210 250 1480 400" opacity=".26"/>
+      <path d="M-40 918C240 700 500 812 740 628S1226 330 1480 474" opacity=".14"/>
+    </g>
+    <path d="M-40 870C220 640 470 760 720 560S1210 250 1480 400" fill="none" stroke="var(--ribbon-accent)" stroke-width="1.4" opacity=".50"/>
+  </svg>
+</div>
+
+<main class="stage" aria-label="Prototipo del lanzador de Ferrocast">
+  <section class="launcher" id="launcher" aria-labelledby="launcherTitle">
+    <h1 id="launcherTitle" class="sr-only">Lanzador de Ferrocast</h1>
+
+    <header class="l-header">
+      <div class="l-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28">
+            <defs>
+              <linearGradient id="fmark03" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#ff7a84"/>
+                <stop offset="1" stop-color="#d83847"/>
+              </linearGradient>
+            </defs>
+            <rect width="28" height="28" rx="7" fill="url(#fmark03)"/>
+            <path d="M9 8.5h10v3h-6.6v2.2h5.2v2.8h-5.2v3H9z" fill="#fff" opacity=".96"/>
+            <circle cx="19.4" cy="19.1" r="1.5" fill="#fff" opacity=".92"/>
+          </svg>
+        </span>
+        <span class="brand-name">Ferrocast</span>
+      </div>
+      <div class="l-header-actions">
+        <span class="usage" id="usage">4 de 4</span>
+        <button class="edit-toggle" id="editToggle" type="button" aria-pressed="false">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 13.2 4.1 9.8l7.2-7.2 2.1 2.1-7.2 7.2L3 13.2Z"/><path d="M9.8 4.1l2.1 2.1"/>
+          </svg>
+          <span class="edit-label">Editar widgets</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="l-search" role="search">
+      <svg class="search-icon" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <circle cx="8.6" cy="8.6" r="5.4"/><path d="M12.7 12.7 17 17" stroke-linecap="round"/>
+      </svg>
+      <input id="searchInput" class="search-input" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Busca apps, comandos, archivos… o calcula"
+             aria-label="Buscar apps, comandos, archivos o calcular">
+      <button class="ai-btn" id="aiBtn" type="button" aria-label="IA rápida, atajo Comando y Enter">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 2.5c.5 4 1.9 5.4 5.9 5.9-4 .5-5.4 1.9-5.9 5.9-.5-4-1.9-5.4-5.9-5.9 4-.5 5.4-1.9 5.9-5.9Z"/>
+          <path d="M15.6 13.4c.2 1.5.8 2.1 2.3 2.3-1.5.2-2.1.8-2.3 2.3-.2-1.5-.8-2.1-2.3-2.3 1.5-.2 2.1-.8 2.3-2.3Z"/>
+        </svg>
+        <span>IA rápida</span>
+        <kbd aria-hidden="true">⌘↵</kbd>
+      </button>
+    </div>
+
+    <ul class="grid" id="grid" aria-label="Widgets del lanzador">
+      <li class="tile" data-widget="recent">
+        <div class="tile-head">
+          <span class="tile-grip" aria-hidden="true">
+            <svg viewBox="0 0 14 18" width="10" height="14" fill="currentColor"><circle cx="4" cy="4" r="1.4"/><circle cx="10" cy="4" r="1.4"/><circle cx="4" cy="9" r="1.4"/><circle cx="10" cy="9" r="1.4"/><circle cx="4" cy="14" r="1.4"/><circle cx="10" cy="14" r="1.4"/></svg>
+          </span>
+          <h2 class="tile-title">
+            <svg class="tile-ic" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+              <circle cx="8" cy="9" r="5"/><path d="M8 6.4V9l1.8 1.1M6.2 2h3.6"/>
+            </svg>
+            <span>Comando reciente</span>
+          </h2>
+          <div class="tile-actions">
+            <button class="tile-move" type="button" data-move="-1" aria-label="Mover Comando reciente a la izquierda" disabled>
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.6 3.4 5 8l4.6 4.6"/></svg>
+            </button>
+            <button class="tile-move" type="button" data-move="1" aria-label="Mover Comando reciente a la derecha">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 3.4 11 8l-4.6 4.6"/></svg>
+            </button>
+            <button class="tile-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="widgetMenu" aria-label="Opciones de Comando reciente">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="4.5" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="15.5" cy="10" r="1.5"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="tile-content recent-content">
+          <div class="recent-main">
+            <span class="recent-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                <circle cx="12" cy="13.5" r="7"/><path d="M12 9.8v3.7l2.6 1.6M9.4 3.6h5.2"/>
+              </svg>
+            </span>
+            <div class="recent-copy">
+              <p class="recent-name">Temporizadores</p>
+              <p class="recent-sub">Última ejecución · hace 2 min</p>
+            </div>
+          </div>
+          <div class="recent-foot">
+            <span class="chip">Comando</span>
+            <span class="key-hint"><kbd aria-hidden="true">↵</kbd> Repetir</span>
+          </div>
+        </div>
+      </li>
+
+      <li class="tile" data-widget="now">
+        <div class="tile-head">
+          <span class="tile-grip" aria-hidden="true">
+            <svg viewBox="0 0 14 18" width="10" height="14" fill="currentColor"><circle cx="4" cy="4" r="1.4"/><circle cx="10" cy="4" r="1.4"/><circle cx="4" cy="9" r="1.4"/><circle cx="10" cy="9" r="1.4"/><circle cx="4" cy="14" r="1.4"/><circle cx="10" cy="14" r="1.4"/></svg>
+          </span>
+          <h2 class="tile-title">
+            <svg class="tile-ic" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 2.6v10.8l8-5.4-8-5.4Z"/><path d="M3 3.4v9.2"/>
+            </svg>
+            <span>Reproduciendo ahora</span>
+          </h2>
+          <div class="tile-actions">
+            <button class="tile-move" type="button" data-move="-1" aria-label="Mover Reproduciendo ahora a la izquierda">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.6 3.4 5 8l4.6 4.6"/></svg>
+            </button>
+            <button class="tile-move" type="button" data-move="1" aria-label="Mover Reproduciendo ahora a la derecha">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 3.4 11 8l-4.6 4.6"/></svg>
+            </button>
+            <button class="tile-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="widgetMenu" aria-label="Opciones de Reproduciendo ahora">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="4.5" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="15.5" cy="10" r="1.5"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="tile-content np-content">
+          <div class="np-main">
+            <div class="np-cover" aria-hidden="true">
+              <svg viewBox="0 0 64 64" preserveAspectRatio="xMidYMid slice">
+                <rect width="64" height="64" fill="#17181c"/>
+                <circle cx="44" cy="19" r="8.5" fill="#F0535F"/>
+                <rect x="0" y="47" width="64" height="17" fill="#0f1013"/>
+                <path d="M6 47V38h6v9zM15 47V33h7v14zM26 47V41h5v6zM34 47V36h6v11zM44 47V30h7v17zM54 47V39h6v8z" fill="#e9e6df"/>
+                <path d="M17 33h3v-1.4h-3zM46 30h3v-1.4h-3z" fill="#F0535F"/>
+                <rect x="0" y="0" width="64" height="64" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="1"/>
+              </svg>
+            </div>
+            <div class="np-meta">
+              <p class="np-title">Midnight City</p>
+              <p class="np-artist">M83 · Hurry Up, We're Dreaming</p>
+              <div class="np-controls">
+                <button class="np-play" type="button" aria-label="Pausar Midnight City">
+                  <svg class="ic-pause" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="2" y="1.5" width="2.8" height="9" rx=".6"/><rect x="7.2" y="1.5" width="2.8" height="9" rx=".6"/></svg>
+                  <svg class="ic-play" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M3 1.6 10.4 6 3 10.4z"/></svg>
+                </button>
+                <span class="np-state">En reproducción</span>
+              </div>
+            </div>
+          </div>
+          <div class="np-progress">
+            <div class="np-bar" role="progressbar" aria-label="Progreso de Midnight City" aria-valuemin="0" aria-valuemax="243" aria-valuenow="161" aria-valuetext="2 minutos 41 segundos de 4 minutos 3 segundos">
+              <span class="np-fill" style="width:66.3%"></span>
+            </div>
+            <div class="np-times" aria-hidden="true"><span>2:41</span><span>4:03</span></div>
+          </div>
+        </div>
+      </li>
+
+      <li class="tile" data-widget="weather">
+        <div class="tile-head">
+          <span class="tile-grip" aria-hidden="true">
+            <svg viewBox="0 0 14 18" width="10" height="14" fill="currentColor"><circle cx="4" cy="4" r="1.4"/><circle cx="10" cy="4" r="1.4"/><circle cx="4" cy="9" r="1.4"/><circle cx="10" cy="9" r="1.4"/><circle cx="4" cy="14" r="1.4"/><circle cx="10" cy="14" r="1.4"/></svg>
+          </span>
+          <h2 class="tile-title">
+            <svg class="tile-ic" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="6" cy="6" r="2.4"/><path d="M6 1.8v1.1M1.8 6h1.1M3 3l.8.8M9 3l-.8.8M9.7 9.5a2.4 2.4 0 0 0-2.3-3.1 2.7 2.7 0 0 0-2.6 1.9 2 2 0 0 0 .3 4h5.1a1.9 1.9 0 0 0-.5-2.8Z"/>
+            </svg>
+            <span>Tiempo · Madrid</span>
+          </h2>
+          <div class="tile-actions">
+            <button class="tile-move" type="button" data-move="-1" aria-label="Mover Tiempo · Madrid a la izquierda">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.6 3.4 5 8l4.6 4.6"/></svg>
+            </button>
+            <button class="tile-move" type="button" data-move="1" aria-label="Mover Tiempo · Madrid a la derecha">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 3.4 11 8l-4.6 4.6"/></svg>
+            </button>
+            <button class="tile-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="widgetMenu" aria-label="Opciones de Tiempo · Madrid">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="4.5" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="15.5" cy="10" r="1.5"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="tile-content wx-content">
+          <div class="wx-main">
+            <div class="wx-now">
+              <span class="wx-icon" aria-hidden="true">
+                <svg viewBox="0 0 40 40">
+                  <circle cx="26" cy="14" r="6" fill="#F0535F"/>
+                  <path d="M26 4.2v2.6M26 21.2v2.6M36 14h-2.6M18.6 14H16M33.1 6.9l-1.8 1.8M33.1 21.1l-1.8-1.8" stroke="#F0535F" stroke-width="1.5" stroke-linecap="round" opacity=".7"/>
+                  <path d="M11 31a6.6 6.6 0 0 1 1.2-13 8.4 8.4 0 0 1 15.7 2.6A5.3 5.3 0 0 1 27 31H11Z" fill="currentColor" opacity=".82"/>
+                </svg>
+              </span>
+              <div>
+                <p class="wx-temp">18°</p>
+                <p class="wx-cond">Parcialmente nublado</p>
+              </div>
+            </div>
+            <p class="wx-range">Máx 21°<br>Mín 14°</p>
+          </div>
+          <div class="wx-hourly">
+            <svg class="wx-graph" viewBox="0 0 260 46" preserveAspectRatio="none" role="img" aria-label="Previsión por horas en Madrid: 18 grados a las 12, 20 a las 14, 21 a las 16, 19 a las 18 y 17 a las 20.">
+              <path class="wx-area" d="M26 29 L78 19 L130 13 L182 24 L234 35 L234 44 L26 44 Z"/>
+              <path class="wx-line" d="M26 29 L78 19 L130 13 L182 24 L234 35"/>
+              <circle class="wx-dot-now" cx="26" cy="29" r="3"/>
+              <circle class="wx-dot" cx="78" cy="19" r="2.5"/>
+              <circle class="wx-dot" cx="130" cy="13" r="2.5"/>
+              <circle class="wx-dot" cx="182" cy="24" r="2.5"/>
+              <circle class="wx-dot" cx="234" cy="35" r="2.5"/>
+            </svg>
+            <div class="wx-hours" aria-hidden="true"><span>12</span><span>14</span><span>16</span><span>18</span><span>20</span></div>
+          </div>
+        </div>
+      </li>
+
+      <li class="tile" data-widget="schedule">
+        <div class="tile-head">
+          <span class="tile-grip" aria-hidden="true">
+            <svg viewBox="0 0 14 18" width="10" height="14" fill="currentColor"><circle cx="4" cy="4" r="1.4"/><circle cx="10" cy="4" r="1.4"/><circle cx="4" cy="9" r="1.4"/><circle cx="10" cy="9" r="1.4"/><circle cx="4" cy="14" r="1.4"/><circle cx="10" cy="14" r="1.4"/></svg>
+          </span>
+          <h2 class="tile-title">
+            <svg class="tile-ic" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.2" y="3" width="11.6" height="10.8" rx="2.2"/><path d="M2.2 6.4h11.6M5.2 1.8v2.4M10.8 1.8v2.4"/>
+            </svg>
+            <span>Mi agenda</span>
+          </h2>
+          <div class="tile-actions">
+            <button class="tile-move" type="button" data-move="-1" aria-label="Mover Mi agenda a la izquierda">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.6 3.4 5 8l4.6 4.6"/></svg>
+            </button>
+            <button class="tile-move" type="button" data-move="1" aria-label="Mover Mi agenda a la derecha">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 3.4 11 8l-4.6 4.6"/></svg>
+            </button>
+            <button class="tile-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="widgetMenu" aria-label="Opciones de Mi agenda">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="4.5" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="15.5" cy="10" r="1.5"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="tile-content ag-content">
+          <div class="ag-top">
+            <div class="ag-next">
+              <span class="ag-mark" aria-hidden="true"></span>
+              <div>
+                <p class="ag-event">Design review</p>
+                <p class="ag-time">10:30 – 11:00 · en 24 min</p>
+              </div>
+            </div>
+            <span class="ag-today">Hoy</span>
+          </div>
+          <div class="ag-days" aria-hidden="true">
+            <span class="ag-day"><b>L</b><i>27</i></span>
+            <span class="ag-day"><b>M</b><i>28</i></span>
+            <span class="ag-day"><b>X</b><i>29</i></span>
+            <span class="ag-day is-today"><b>J</b><i>30</i></span>
+            <span class="ag-day"><b>V</b><i>31</i></span>
+          </div>
+          <div class="ag-track" role="img" aria-label="Línea del día de 9:00 a 14:00: Design review de 10:30 a 11:00; hora actual 10:06.">
+            <span class="ag-block" style="left:30%;width:10%"></span>
+            <span class="ag-now" style="left:22%"></span>
+          </div>
+          <div class="ag-ticks" aria-hidden="true"><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span></div>
+          <p class="ag-more">Después · 12:30 Comida de equipo</p>
+        </div>
+      </li>
+    </ul>
+
+    <p class="l-hint" id="editHint">Prototipo interactivo · usa ⋯ para opciones y «Editar widgets» para reordenar</p>
+  </section>
+</main>
+
+<!-- Shared widget menu -->
+<div class="widget-menu" id="widgetMenu" role="menu" aria-label="Acciones del widget" hidden>
+  <button class="menu-item" type="button" role="menuitem" data-action="open" tabindex="-1">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3H3.4A1.4 1.4 0 0 0 2 4.4v8.2A1.4 1.4 0 0 0 3.4 14h8.2a1.4 1.4 0 0 0 1.4-1.4V10"/><path d="M9.2 2H14v4.8M14 2 7.4 8.6"/></svg>
+    <span class="menu-label">Abrir</span><kbd aria-hidden="true">↵</kbd>
+  </button>
+  <button class="menu-item" type="button" role="menuitem" data-action="left" tabindex="-1">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.6 3.4 5 8l4.6 4.6"/><path d="M13 8H5.4"/></svg>
+    <span class="menu-label">Mover a la izquierda</span>
+  </button>
+  <button class="menu-item" type="button" role="menuitem" data-action="right" tabindex="-1">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 3.4 11 8l-4.6 4.6"/><path d="M3 8h7.6"/></svg>
+    <span class="menu-label">Mover a la derecha</span>
+  </button>
+  <div class="menu-sep" role="separator"></div>
+  <button class="menu-item" type="button" role="menuitem" data-action="settings" tabindex="-1">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 8h1.8M7.3 8h6.2M2.5 11.5h5M10.5 11.5h3"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="5.8" cy="8" r="1.5"/><circle cx="9" cy="11.5" r="1.5"/></svg>
+    <span class="menu-label">Ajustes del widget…</span>
+  </button>
+  <button class="menu-item" type="button" role="menuitem" data-action="hide" tabindex="-1">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8s2.3-4.2 6-4.2S14 8 14 8s-2.3 4.2-6 4.2S2 8 2 8Z"/><circle cx="8" cy="8" r="1.6"/><path d="M2.8 13.2 13.2 2.8"/></svg>
+    <span class="menu-label">Ocultar widget</span>
+  </button>
+  <div class="menu-sep" role="separator"></div>
+  <button class="menu-item" type="button" role="menuitem" data-action="manage" tabindex="-1">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+    <span class="menu-label">Gestionar widgets…</span><kbd aria-hidden="true">⌘,</kbd>
+  </button>
+</div>
+
+<!-- Manage widgets dialog -->
+<div class="overlay" id="manageOverlay" hidden>
+  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="manageTitle">
+    <div class="sheet-head">
+      <h2 id="manageTitle">Gestionar widgets</h2>
+      <button class="icon-close" id="manageClose" type="button" aria-label="Cerrar gestión de widgets">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>
+      </button>
+    </div>
+    <p class="sheet-sub" id="manageCount">Tienes 4 de 4 widgets activos. Desmarca uno para ocultarlo del lanzador.</p>
+    <ul class="manage-list">
+      <li><label class="manage-row"><span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="9" r="5"/><path d="M8 6.4V9l1.8 1.1M6.2 2h3.6"/></svg>Comando reciente</span><input type="checkbox" data-manage="recent" checked></label></li>
+      <li><label class="manage-row"><span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.6v10.8l8-5.4-8-5.4Z"/><path d="M3 3.4v9.2"/></svg>Reproduciendo ahora</span><input type="checkbox" data-manage="now" checked></label></li>
+      <li><label class="manage-row"><span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.4"/><path d="M6 1.8v1.1M1.8 6h1.1M3 3l.8.8M9 3l-.8.8M9.7 9.5a2.4 2.4 0 0 0-2.3-3.1 2.7 2.7 0 0 0-2.6 1.9 2 2 0 0 0 .3 4h5.1a1.9 1.9 0 0 0-.5-2.8Z"/></svg>Tiempo · Madrid</span><input type="checkbox" data-manage="weather" checked></label></li>
+      <li><label class="manage-row"><span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.2" y="3" width="11.6" height="10.8" rx="2.2"/><path d="M2.2 6.4h11.6M5.2 1.8v2.4M10.8 1.8v2.4"/></svg>Mi agenda</span><input type="checkbox" data-manage="schedule" checked></label></li>
+    </ul>
+    <div class="sheet-foot">
+      <button class="btn" id="manageReset" type="button">Restablecer widgets</button>
+      <button class="btn btn-primary" id="manageDone" type="button">Hecho</button>
+    </div>
+  </section>
+</div>
+
+<!-- Widget settings dialog -->
+<div class="overlay" id="settingsOverlay" hidden>
+  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="sheet-head">
+      <h2 id="settingsTitle">Ajustes del widget</h2>
+      <button class="icon-close" id="settingsClose" type="button" aria-label="Cerrar ajustes del widget">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>
+      </button>
+    </div>
+    <p class="sheet-sub" id="settingsDesc">Elige qué muestra este widget.</p>
+    <label class="settings-row"><span id="settingsLabel">Mostrar detalle</span><input type="checkbox" id="settingsToggle" checked></label>
+    <div class="sheet-foot">
+      <button class="btn btn-primary" id="settingsDone" type="button">Hecho</button>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast" hidden>
+  <span id="toastText"></span>
+  <button id="toastUndo" type="button" hidden>Deshacer</button>
+</div>
+<div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+<!-- Prototype-only toolbar -->
+<aside class="proto-bar" aria-label="Herramientas de prototipo">
+  <div class="proto-label"><span>Prototipo</span><b>Ajustes de diseño</b></div>
+  <div class="proto-theme" role="group" aria-label="Tema">
+    <button type="button" data-theme-set="dark" aria-pressed="false">Oscuro</button>
+    <button type="button" data-theme-set="light" aria-pressed="true">Claro</button>
+  </div>
+  <div class="proto-control">
+    <label for="opacidad">Opacidad</label>
+    <input id="opacidad" type="range" min="30" max="98" step="1" value="94" aria-valuetext="94 %">
+    <output id="out-opacidad" for="opacidad">94 %</output>
+  </div>
+  <div class="proto-control">
+    <label for="desenfoque">Desenfoque</label>
+    <input id="desenfoque" type="range" min="0" max="40" step="1" value="0" aria-valuetext="0 px">
+    <output id="out-desenfoque" for="desenfoque">0 px</output>
+  </div>
+  <div class="proto-control">
+    <label for="radio">Radio</label>
+    <input id="radio" type="range" min="8" max="36" step="1" value="18" aria-valuetext="18 px">
+    <output id="out-radio" for="radio">18 px</output>
+  </div>
+  <div class="proto-control">
+    <label for="realce">Realce</label>
+    <input id="realce" type="range" min="0" max="100" step="1" value="30" aria-valuetext="30 %">
+    <output id="out-realce" for="realce">30 %</output>
+  </div>
+  <div class="proto-actions">
+    <button type="button" id="resetBtn" title="Restablecer los valores de diseño">Restablecer</button>
+    <button type="button" class="copy-btn" id="copyBtn">Copiar como prompt</button>
+  </div>
+</aside>
+
+<script>
+(function(){
+  'use strict';
+  var root = document.documentElement;
+  var grid = document.getElementById('grid');
+  var usage = document.getElementById('usage');
+  var editToggle = document.getElementById('editToggle');
+  var editHint = document.getElementById('editHint');
+  var live = document.getElementById('live');
+  var searchInput = document.getElementById('searchInput');
+  var aiBtn = document.getElementById('aiBtn');
+
+  var WIDGET_IDS = ['recent','now','weather','schedule'];
+  var WIDGET_NAMES = {
+    recent:'Comando reciente',
+    now:'Reproduciendo ahora',
+    weather:'Tiempo · Madrid',
+    schedule:'Mi agenda'
+  };
+  var OPEN_MSG = {
+    recent:'Reabriendo «Temporizadores»…',
+    now:'Abriendo el reproductor…',
+    weather:'Abriendo la previsión de Madrid…',
+    schedule:'Abriendo Mi agenda…'
+  };
+  var WIDGET_SETTINGS = {
+    now:{title:'Ajustes de Reproduciendo ahora', desc:'Elige qué información acompaña a la pista.', label:'Mostrar controles de reproducción', css:'hide-controls'},
+    weather:{title:'Ajustes de Tiempo', desc:'Ajusta la tarjeta del tiempo en Madrid.', label:'Mostrar previsión por horas', css:'hide-hourly'},
+    schedule:{title:'Ajustes de Mi agenda', desc:'Elige el nivel de detalle de tu agenda.', label:'Mostrar próximos eventos', css:'hide-more'}
+  };
+  var HINT_NORMAL = 'Prototipo interactivo · usa ⋯ para opciones y «Editar widgets» para reordenar';
+  var HINT_EDIT = 'Modo edición · arrastra una tarjeta o usa sus botones de mover a izquierda y derecha';
+
+  var storageKey = 'ferrocast-launcher-design-' + root.dataset.direction + '-order-v1';
+  var editMode = false;
+  var pendingSettingsId = null;
+  var overlayOpener = null;
+  var toastTimer = null;
+  var toastHideTimer = null;
+  var announceTimer = null;
+
+  function tiles(){
+    return Array.prototype.slice.call(grid.querySelectorAll('.tile'));
+  }
+  function tileFor(id){
+    return tiles().filter(function(t){ return t.dataset.widget === id; })[0] || null;
+  }
+  function visibleTiles(){
+    return tiles().filter(function(t){ return !t.hidden; });
+  }
+  function getOrder(){
+    return tiles().map(function(t){ return t.dataset.widget; });
+  }
+  function saveOrder(){
+    try { localStorage.setItem(storageKey, JSON.stringify(getOrder())); } catch(e){}
+  }
+  function loadOrder(){
+    try {
+      var raw = localStorage.getItem(storageKey);
+      if(!raw) return null;
+      var parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : null;
+    } catch(e){ return null; }
+  }
+  function applyOrder(order){
+    if(!order) return;
+    var map = {};
+    tiles().forEach(function(t){ map[t.dataset.widget] = t; });
+    order.forEach(function(id){
+      if(map[id]){ grid.appendChild(map[id]); delete map[id]; }
+    });
+    Object.keys(map).forEach(function(id){ grid.appendChild(map[id]); });
+  }
+
+  /* ---------- announcements + toast ---------- */
+  function announce(msg){
+    live.textContent = '';
+    window.requestAnimationFrame(function(){ live.textContent = msg; });
+  }
+  function hideToast(){
+    var toast = document.getElementById('toast');
+    if(toast.contains(document.activeElement) && document.getElementById('toastUndo')){
+      editToggle.focus();
+    }
+    toast.classList.remove('show');
+    window.clearTimeout(toastHideTimer);
+    toastHideTimer = window.setTimeout(function(){ if(!toast.classList.contains('show')) toast.hidden = true; }, 180);
+  }
+  function showToast(msg, opts){
+    opts = opts || {};
+    var toast = document.getElementById('toast');
+    var text = document.getElementById('toastText');
+    var undo = document.getElementById('toastUndo');
+    text.textContent = msg;
+    undo.hidden = !opts.undo;
+    undo.onclick = opts.undo ? function(){
+      opts.undo();
+      hideToast();
+    } : null;
+    window.clearTimeout(toastTimer);
+    window.clearTimeout(toastHideTimer);
+    toast.hidden = false;
+    window.requestAnimationFrame(function(){ toast.classList.add('show'); });
+    toastTimer = window.setTimeout(hideToast, opts.undo ? 6000 : 4200);
+  }
+
+  /* ---------- sync UI ---------- */
+  function syncTiles(){
+    var vis = visibleTiles();
+    vis.forEach(function(t, i){
+      var name = WIDGET_NAMES[t.dataset.widget];
+      var left = t.querySelector('[data-move="-1"]');
+      var right = t.querySelector('[data-move="1"]');
+      if(left){ left.disabled = i === 0; left.setAttribute('aria-label', 'Mover ' + name + ' a la izquierda'); }
+      if(right){ right.disabled = i === vis.length - 1; right.setAttribute('aria-label', 'Mover ' + name + ' a la derecha'); }
+    });
+    document.querySelectorAll('[data-manage]').forEach(function(cb){
+      var t = tileFor(cb.dataset.manage);
+      cb.checked = !!(t && !t.hidden);
+    });
+    usage.textContent = vis.length + ' de 4';
+    var count = document.getElementById('manageCount');
+    if(count) count.textContent = 'Tienes ' + vis.length + ' de 4 widgets activos. Desmarca uno para ocultarlo del lanzador.';
+  }
+
+  function rebuildVisibleOrder(ids){
+    var hidden = tiles().filter(function(t){ return t.hidden; });
+    ids.forEach(function(t){ grid.appendChild(t); });
+    hidden.forEach(function(t){ grid.appendChild(t); });
+  }
+
+  function moveTile(tile, dir){
+    var vis = visibleTiles();
+    var i = vis.indexOf(tile);
+    var j = i + dir;
+    if(i < 0 || j < 0 || j >= vis.length) return false;
+    var next = vis.slice();
+    next[i] = vis[j];
+    next[j] = vis[i];
+    rebuildVisibleOrder(next);
+    saveOrder();
+    syncTiles();
+    announce('«' + WIDGET_NAMES[tile.dataset.widget] + '» movido a la posición ' + (j + 1) + ' de ' + vis.length + '.');
+    return true;
+  }
+
+  function setWidgetVisible(id, visible){
+    var tile = tileFor(id);
+    if(!tile) return;
+    if(visible){
+      tile.hidden = false;
+      grid.appendChild(tile);
+    } else {
+      tile.hidden = true;
+    }
+    saveOrder();
+    syncTiles();
+  }
+
+  /* ---------- edit mode ---------- */
+  function setEditMode(on){
+    editMode = !!on;
+    root.classList.toggle('edit-mode', editMode);
+    editToggle.setAttribute('aria-pressed', String(editMode));
+    editToggle.querySelector('.edit-label').textContent = editMode ? 'Hecho' : 'Editar widgets';
+    editHint.textContent = editMode ? HINT_EDIT : HINT_NORMAL;
+    syncTiles();
+    announce(editMode ? 'Modo edición activado. Arrastra las tarjetas o usa los botones de mover a izquierda y derecha.' : 'Modo edición desactivado.');
+  }
+  editToggle.addEventListener('click', function(){ setEditMode(!editMode); });
+
+  tiles().forEach(function(tile){
+    tile.querySelectorAll('.tile-move').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var dir = Number(btn.dataset.move);
+        if(moveTile(tile, dir)){
+          window.requestAnimationFrame(function(){ btn.focus(); });
+        }
+      });
+    });
+  });
+
+  /* ---------- menu ---------- */
+  var menu = document.getElementById('widgetMenu');
+  var openMenuTile = null;
+  var openMenuTrigger = null;
+
+  function enabledMenuItems(){
+    return Array.prototype.slice.call(menu.querySelectorAll('[role="menuitem"]:not([disabled]):not([hidden])'));
+  }
+  function positionMenu(trigger){
+    var r = trigger.getBoundingClientRect();
+    menu.style.visibility = 'hidden';
+    menu.hidden = false;
+    var mw = menu.offsetWidth;
+    var mh = menu.offsetHeight;
+    var left = Math.min(window.innerWidth - mw - 12, Math.max(12, r.right - mw));
+    var top = r.bottom + 8;
+    if(top + mh > window.innerHeight - 12) top = Math.max(12, r.top - mh - 8);
+    menu.style.left = Math.round(left) + 'px';
+    menu.style.top = Math.round(top) + 'px';
+    menu.style.visibility = 'visible';
+  }
+  function closeMenu(restoreFocus){
+    if(menu.hidden) return;
+    menu.hidden = true;
+    if(openMenuTrigger) openMenuTrigger.setAttribute('aria-expanded', 'false');
+    var trigger = openMenuTrigger;
+    openMenuTile = null;
+    openMenuTrigger = null;
+    if(restoreFocus && trigger && document.contains(trigger) && !trigger.closest('[hidden]')){
+      trigger.focus();
+    }
+  }
+  function openMenuFor(tile, trigger){
+    var id = tile.dataset.widget;
+    var vis = visibleTiles();
+    var idx = vis.indexOf(tile);
+    closeMenu(false);
+    openMenuTile = tile;
+    openMenuTrigger = trigger;
+
+    var left = menu.querySelector('[data-action="left"]');
+    var right = menu.querySelector('[data-action="right"]');
+    var settingsItem = menu.querySelector('[data-action="settings"]');
+    left.disabled = idx <= 0;
+    right.disabled = idx < 0 || idx >= vis.length - 1;
+    settingsItem.hidden = !Object.prototype.hasOwnProperty.call(WIDGET_SETTINGS, id);
+
+    positionMenu(trigger);
+    trigger.setAttribute('aria-expanded', 'true');
+    var items = enabledMenuItems();
+    items.forEach(function(it, i){ it.tabIndex = i === 0 ? 0 : -1; });
+    if(items[0]) items[0].focus({preventScroll:true});
+  }
+
+  document.querySelectorAll('.tile-menu-btn').forEach(function(trigger){
+    trigger.addEventListener('click', function(e){
+      e.stopPropagation();
+      var tile = trigger.closest('.tile');
+      if(openMenuTile === tile && !menu.hidden){ closeMenu(true); return; }
+      openMenuFor(tile, trigger);
+    });
+  });
+
+  menu.addEventListener('keydown', function(e){
+    var items = enabledMenuItems();
+    var i = items.indexOf(document.activeElement);
+    if(e.key === 'ArrowDown'){ e.preventDefault(); if(items.length) items[(i + 1) % items.length].focus(); }
+    else if(e.key === 'ArrowUp'){ e.preventDefault(); if(items.length) items[(i - 1 + items.length) % items.length].focus(); }
+    else if(e.key === 'Home'){ e.preventDefault(); if(items.length) items[0].focus(); }
+    else if(e.key === 'End'){ e.preventDefault(); if(items.length) items[items.length - 1].focus(); }
+    else if(e.key === 'Tab'){ closeMenu(false); }
+  });
+  menu.addEventListener('focusin', function(e){
+    enabledMenuItems().forEach(function(it){ it.tabIndex = it === e.target ? 0 : -1; });
+  });
+  document.addEventListener('pointerdown', function(e){
+    if(menu.hidden) return;
+    if(menu.contains(e.target)) return;
+    if(openMenuTrigger && openMenuTrigger.contains(e.target)) return;
+    closeMenu(false);
+  }, true);
+
+  /* ---------- overlays ---------- */
+  var manageOverlay = document.getElementById('manageOverlay');
+  var settingsOverlay = document.getElementById('settingsOverlay');
+  var overlays = [manageOverlay, settingsOverlay];
+  var settingsTitle = document.getElementById('settingsTitle');
+  var settingsDesc = document.getElementById('settingsDesc');
+  var settingsLabel = document.getElementById('settingsLabel');
+  var settingsToggle = document.getElementById('settingsToggle');
+  var settingsState = {};
+
+  function focusableIn(rootEl){
+    return Array.prototype.slice.call(rootEl.querySelectorAll('button:not([disabled]),input:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])'))
+      .filter(function(el){ return el.offsetParent !== null; });
+  }
+  function openOverlay(overlay, opener){
+    overlayOpener = opener || null;
+    overlay.hidden = false;
+    var f = focusableIn(overlay);
+    if(f[0]) f[0].focus();
+  }
+  function closeOverlay(overlay){
+    overlay.hidden = true;
+    var opener = overlayOpener;
+    overlayOpener = null;
+    if(opener && document.contains(opener) && opener.offsetParent !== null){
+      opener.focus();
+    } else {
+      editToggle.focus();
+    }
+  }
+  overlays.forEach(function(overlay){
+    overlay.addEventListener('pointerdown', function(e){
+      if(e.target === overlay) closeOverlay(overlay);
+    });
+  });
+  document.getElementById('manageClose').addEventListener('click', function(){ closeOverlay(manageOverlay); });
+  document.getElementById('manageDone').addEventListener('click', function(){ closeOverlay(manageOverlay); });
+  document.getElementById('settingsClose').addEventListener('click', function(){ closeOverlay(settingsOverlay); });
+  document.getElementById('settingsDone').addEventListener('click', function(){ closeOverlay(settingsOverlay); });
+
+  document.querySelectorAll('[data-manage]').forEach(function(cb){
+    cb.addEventListener('change', function(){
+      var id = cb.dataset.manage;
+      setWidgetVisible(id, cb.checked);
+      announce('«' + WIDGET_NAMES[id] + '» ' + (cb.checked ? 'activado y añadido al lanzador.' : 'ocultado del lanzador.'));
+    });
+  });
+  document.getElementById('manageReset').addEventListener('click', function(){
+    tiles().forEach(function(t){
+      t.hidden = false;
+      t.classList.remove('hide-controls', 'hide-hourly', 'hide-more');
+    });
+    WIDGET_IDS.forEach(function(id){
+      var t = tileFor(id);
+      if(t) grid.appendChild(t);
+    });
+    settingsState = {};
+    saveOrder();
+    syncTiles();
+    announce('Widgets y orden restablecidos.');
+  });
+
+  function openSettingsFor(id, opener){
+    var cfg = WIDGET_SETTINGS[id];
+    if(!cfg) return;
+    pendingSettingsId = id;
+    var tile = tileFor(id);
+    var hasClass = !!(tile && tile.classList.contains(cfg.css));
+    settingsTitle.textContent = cfg.title;
+    settingsDesc.textContent = cfg.desc;
+    settingsLabel.textContent = cfg.label;
+    settingsToggle.checked = settingsState[id] !== undefined ? settingsState[id] : !hasClass;
+    openOverlay(settingsOverlay, opener);
+  }
+  settingsToggle.addEventListener('change', function(){
+    var id = pendingSettingsId;
+    var cfg = WIDGET_SETTINGS[id];
+    if(!cfg) return;
+    var tile = tileFor(id);
+    settingsState[id] = settingsToggle.checked;
+    if(tile) tile.classList.toggle(cfg.css, !settingsToggle.checked);
+    announce(cfg.label + ': ' + (settingsToggle.checked ? 'activado.' : 'desactivado.'));
+  });
+
+  function openWidget(tile){
+    var msg = OPEN_MSG[tile.dataset.widget] || ('Abriendo ' + WIDGET_NAMES[tile.dataset.widget] + '…');
+    showToast(msg);
+    announce(msg);
+  }
+
+  menu.addEventListener('click', function(e){
+    var btn = e.target.closest('[role="menuitem"]');
+    if(!btn || btn.disabled) return;
+    var action = btn.dataset.action;
+    var tile = openMenuTile;
+    var trigger = openMenuTrigger;
+    if(!tile) return;
+
+    if(action === 'open'){
+      closeMenu(false);
+      openWidget(tile);
+      if(trigger && document.contains(trigger)) trigger.focus();
+    } else if(action === 'left' || action === 'right'){
+      moveTile(tile, action === 'left' ? -1 : 1);
+      closeMenu(true);
+    } else if(action === 'settings'){
+      closeMenu(false);
+      openSettingsFor(tile.dataset.widget, trigger);
+    } else if(action === 'hide'){
+      closeMenu(false);
+      var id = tile.dataset.widget;
+      tile.hidden = true;
+      saveOrder();
+      syncTiles();
+      var msg = '«' + WIDGET_NAMES[id] + '» ocultado del lanzador.';
+      showToast(msg, {undo:function(){
+        tile.hidden = false;
+        grid.appendChild(tile);
+        saveOrder();
+        syncTiles();
+        announce('«' + WIDGET_NAMES[id] + '» restaurado en el lanzador.');
+        var menuBtn = tile.querySelector('.tile-menu-btn');
+        if(menuBtn) menuBtn.focus();
+      }});
+      announce(msg + ' Pulsa Deshacer para recuperarlo.');
+      window.requestAnimationFrame(function(){
+        var undoBtn = document.getElementById('toastUndo');
+        if(undoBtn && !undoBtn.hidden) undoBtn.focus();
+        else editToggle.focus();
+      });
+    } else if(action === 'manage'){
+      closeMenu(false);
+      openOverlay(manageOverlay, trigger);
+    }
+  });
+
+  /* ---------- drag and drop (edit mode) ---------- */
+  var drag = null;
+  function clearDropTargets(){
+    tiles().forEach(function(t){ t.classList.remove('drop-target'); });
+  }
+  function findDropTarget(x, y){
+    var candidates = visibleTiles().filter(function(t){ return t !== drag.tile; });
+    for(var i = 0; i < candidates.length; i++){
+      var t = candidates[i];
+      var r = t.getBoundingClientRect();
+      if(x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return t;
+    }
+    var best = null, bestDist = Infinity;
+    candidates.forEach(function(t){
+      var r = t.getBoundingClientRect();
+      var dx = Math.max(r.left - x, 0, x - r.right);
+      var dy = Math.max(r.top - y, 0, y - r.bottom);
+      var cx = r.left + r.width / 2;
+      var cy = r.top + r.height / 2;
+      var d = dx + dy + Math.hypot(x - cx, y - cy) * 0.04;
+      if(d < bestDist){ bestDist = d; best = t; }
+    });
+    return bestDist < 110 ? best : null;
+  }
+
+  grid.addEventListener('pointerdown', function(e){
+    if(!editMode || drag) return;
+    if(e.pointerType === 'mouse' && e.button !== 0) return;
+    var tile = e.target.closest('.tile');
+    if(!tile || tile.hidden) return;
+    if(e.target.closest('button, input, a')) return;
+    e.preventDefault();
+    var rect = tile.getBoundingClientRect();
+    var clone = tile.cloneNode(true);
+    clone.classList.remove('drop-target');
+    clone.classList.add('drag-clone');
+    clone.setAttribute('aria-hidden', 'true');
+    clone.inert = true;
+    clone.querySelectorAll('button, input, a, [tabindex]').forEach(function(el){ el.tabIndex = -1; });
+    clone.style.left = rect.left + 'px';
+    clone.style.top = rect.top + 'px';
+    clone.style.width = rect.width + 'px';
+    clone.style.height = rect.height + 'px';
+    clone.style.transform = 'translate3d(0,0,0) rotate(0deg) scale(1)';
+    document.body.appendChild(clone);
+    document.body.classList.add('drag-active');
+    tile.classList.add('drag-ghost');
+    drag = {
+      tile: tile,
+      clone: clone,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      moved: false,
+      startOrder: JSON.stringify(getOrder()),
+      pointerId: e.pointerId,
+      target: null
+    };
+    window.addEventListener('pointermove', onDragMove);
+    window.addEventListener('pointerup', onDragEnd);
+    window.addEventListener('pointercancel', onDragEnd);
+  });
+
+  function onDragMove(e){
+    if(!drag) return;
+    var dx = e.clientX - drag.startX;
+    var dy = e.clientY - drag.startY;
+    if(Math.abs(dx) > 4 || Math.abs(dy) > 4) drag.moved = true;
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
+    drag.clone.style.transform = 'translate3d(' + dx + 'px,' + dy + 'px,0) rotate(1.3deg) scale(1.02)';
+    var target = findDropTarget(e.clientX, e.clientY);
+    if(target !== drag.target){
+      clearDropTargets();
+      drag.target = target;
+    }
+    var gridRect = grid.getBoundingClientRect();
+    if(e.clientX < gridRect.left - 24 || e.clientX > gridRect.right + 24 || e.clientY < gridRect.top - 24 || e.clientY > gridRect.bottom + 24){
+      clearDropTargets();
+      drag.target = null;
+      target = null;
+    }
+    if(target){
+      target.classList.add('drop-target');
+      var r = target.getBoundingClientRect();
+      var before = e.clientX < r.left + r.width / 2;
+      if(before){
+        if(target.previousElementSibling !== drag.tile) grid.insertBefore(drag.tile, target);
+      } else {
+        if(target.nextElementSibling !== drag.tile) grid.insertBefore(drag.tile, target.nextElementSibling);
+      }
+    }
+  }
+
+  function onDragEnd(e){
+    if(!drag) return;
+    var d = drag;
+    drag = null;
+    window.removeEventListener('pointermove', onDragMove);
+    window.removeEventListener('pointerup', onDragEnd);
+    window.removeEventListener('pointercancel', onDragEnd);
+    document.body.classList.remove('drag-active');
+    d.tile.classList.remove('drag-ghost');
+    clearDropTargets();
+    if(d.clone && d.clone.parentNode) d.clone.parentNode.removeChild(d.clone);
+    saveOrder();
+    syncTiles();
+    var afterOrder = JSON.stringify(getOrder());
+    if(d.startOrder !== afterOrder){
+      var vis = visibleTiles();
+      var idx = vis.indexOf(d.tile);
+      announce('«' + WIDGET_NAMES[d.tile.dataset.widget] + '» movido a la posición ' + (idx + 1) + ' de ' + vis.length + '. Orden guardado.');
+    } else if(d.moved){
+      announce('Orden sin cambios.');
+    }
+  }
+
+  /* ---------- play / pause toggle ---------- */
+  document.querySelectorAll('.np-play').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var tile = btn.closest('.tile');
+      var paused = tile.classList.toggle('is-paused');
+      btn.setAttribute('aria-label', paused ? 'Reanudar Midnight City' : 'Pausar Midnight City');
+      var state = tile.querySelector('.np-state');
+      if(state) state.textContent = paused ? 'En pausa' : 'En reproducción';
+      announce(paused ? 'Reproducción pausada.' : 'Reproduciendo Midnight City.');
+    });
+  });
+
+  /* ---------- search / quick AI ---------- */
+  function quickAi(){
+    var msg = 'IA rápida lista (prototipo). Escribe una pregunta en la búsqueda.';
+    showToast(msg);
+    announce(msg);
+  }
+  aiBtn.addEventListener('click', quickAi);
+  document.addEventListener('keydown', function(e){
+    if((e.metaKey || e.ctrlKey) && e.key === 'Enter'){
+      if(overlays.some(function(o){ return !o.hidden; })) return;
+      e.preventDefault();
+      quickAi();
+    }
+  });
+  searchInput.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){
+      var q = searchInput.value.trim();
+      if(q){
+        var msg = 'Buscando «' + q + '»… (prototipo)';
+        showToast(msg);
+        announce(msg);
+      }
+    }
+  });
+
+  /* ---------- global keyboard handling ---------- */
+  document.addEventListener('keydown', function(e){
+    if((e.metaKey || e.ctrlKey) && (e.key === ',' || e.code === 'Comma')){
+      var openAny = overlays.some(function(o){ return !o.hidden; });
+      if(!openAny && menu.hidden){
+        e.preventDefault();
+        openOverlay(manageOverlay, editToggle);
+        return;
+      }
+    }
+    if(e.key === 'Escape'){
+      if(!menu.hidden){ e.preventDefault(); closeMenu(true); return; }
+      var open = overlays.filter(function(o){ return !o.hidden; })[0];
+      if(open){ e.preventDefault(); closeOverlay(open); return; }
+      if(editMode){ e.preventDefault(); setEditMode(false); return; }
+    }
+    if(e.key === 'Tab'){
+      var openOv = overlays.filter(function(o){ return !o.hidden; })[0];
+      if(openOv){
+        var f = focusableIn(openOv);
+        if(!f.length) return;
+        var first = f[0], last = f[f.length - 1];
+        if(e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
+        else if(!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+      }
+    }
+  });
+
+  /* ---------- prototype toolbar: theme + sliders ---------- */
+  var CONTROLS = [
+    {id:'opacidad', cssVar:'--glass-a', transform:function(v){ return String(v / 100); }, fmt:function(v){ return v + ' %'; }, announce:'Opacidad de cristal'},
+    {id:'desenfoque', cssVar:'--blur', transform:function(v){ return v + 'px'; }, fmt:function(v){ return v + ' px'; }, announce:'Desenfoque'},
+    {id:'radio', cssVar:'--radius', transform:function(v){ return v + 'px'; }, fmt:function(v){ return v + ' px'; }, announce:'Radio'},
+    {id:'realce', cssVar:'--boost', transform:function(v){ return String(v / 100); }, fmt:function(v){ return v + ' %'; }, announce:'Realce'}
+  ];
+  var DEFAULTS = {};
+  CONTROLS.forEach(function(c){
+    c.input = document.getElementById(c.id);
+    c.output = document.getElementById('out-' + c.id);
+    DEFAULTS[c.id] = Number(c.input.value);
+  });
+
+  function applyControl(c){
+    var v = Number(c.input.value);
+    root.style.setProperty(c.cssVar, c.transform(v));
+    c.input.setAttribute('aria-valuetext', c.fmt(v));
+    c.output.textContent = c.fmt(v);
+  }
+  function scheduleAnnounce(msg){
+    window.clearTimeout(announceTimer);
+    announceTimer = window.setTimeout(function(){ live.textContent = msg; }, 350);
+  }
+  CONTROLS.forEach(function(c){
+    applyControl(c);
+    c.input.addEventListener('input', function(){
+      applyControl(c);
+      scheduleAnnounce(c.announce + ': ' + c.fmt(Number(c.input.value)));
+    });
+  });
+
+  var themeButtons = Array.prototype.slice.call(document.querySelectorAll('[data-theme-set]'));
+  function setTheme(theme){
+    root.dataset.theme = theme;
+    themeButtons.forEach(function(b){
+      b.setAttribute('aria-pressed', String(b.dataset.themeSet === theme));
+    });
+    announce(theme === 'light' ? 'Tema claro activado.' : 'Tema oscuro activado.');
+  }
+  themeButtons.forEach(function(b){
+    b.addEventListener('click', function(){ setTheme(b.dataset.themeSet); });
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', function(){
+    CONTROLS.forEach(function(c){
+      c.input.value = DEFAULTS[c.id];
+      applyControl(c);
+    });
+    announce('Valores de diseño restablecidos.');
+    showToast('Valores de diseño restablecidos');
+  });
+
+  function buildPrompt(){
+    var direction = document.body.dataset.directionLabel || root.dataset.direction;
+    var theme = root.dataset.theme === 'light' ? 'claro' : 'oscuro';
+    var values = CONTROLS.map(function(c){
+      return c.announce + ' ' + c.fmt(Number(c.input.value));
+    }).join('; ');
+    var order = getOrder().map(function(id){ return WIDGET_NAMES[id]; }).join(' → ');
+    var hidden = tiles().filter(function(t){ return t.hidden; }).map(function(t){ return WIDGET_NAMES[t.dataset.widget]; });
+    return 'Ajusta el lanzador de Ferrocast (dirección «' + direction + '») con estos valores: tema ' + theme + '; ' + values +
+      '. Orden de widgets: ' + order + '.' +
+      (hidden.length ? ' Widgets ocultos: ' + hidden.join(', ') + '.' : '') +
+      ' Mantén el shell flotante de 750 px, la cabecera con búsqueda e IA rápida y la cuadrícula 2x2 de hasta 4 widgets.';
+  }
+  function fallbackCopy(text){
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch(err){ ok = false; }
+    ta.remove();
+    return ok;
+  }
+  document.getElementById('copyBtn').addEventListener('click', function(){
+    var text = buildPrompt();
+    var done = function(ok){
+      var msg = ok ? 'Prompt copiado al portapapeles.' : 'No se pudo copiar el prompt automáticamente.';
+      if(ok) showToast('Prompt copiado al portapapeles');
+      announce(msg);
+    };
+    try {
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(function(){ done(true); }, function(){ done(fallbackCopy(text)); });
+      } else {
+        done(fallbackCopy(text));
+      }
+    } catch(err){
+      done(fallbackCopy(text));
+    }
+  });
+
+  /* ---------- boot ---------- */
+  applyOrder(loadOrder());
+  syncTiles();
+  editHint.textContent = HINT_NORMAL;
+})();
+</script>
+</body>
+</html>

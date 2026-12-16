@@ -1,0 +1,28 @@
+{
+  "title": "Launcher widget polish",
+  "brief": "Visual and interaction redesign of the Ferrocast launcher for S1: a centered 750 px floating translucent shell on a 1440x960 desktop scene, header with red Ferrocast mark, search and quick AI, four widgets in a 2x2 bento grid (Recent command, Now playing, Weather · Madrid, My schedule), anchored glass widget menus, edit mode with drag-and-drop plus one-click move buttons, and a prototype-only tuning toolbar with theme, glass opacity, blur, radius, boost and Copy as prompt.",
+  "feature": "odd/tasks/launcher-widget-polish.md",
+  "artboards": [
+    {
+      "file": "01-obsidian-glass.html",
+      "title": "Obsidian Glass",
+      "tradeoff": "Closest to the supplied Raycast reference: restrained dark acrylic glass, rim light and layered card surfaces; strongest cohesion, less expressive range, and leans on blur/alpha (in egui: layered rounded rects, alpha fills and highlight bands rather than real backdrop blur).",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "file": "02-aurora-depth.html",
+      "title": "Aurora Depth",
+      "tradeoff": "Cinematic frosted depth with cool/warm ambient refraction, asymmetric 2x2 grid and richer previews (solar arc plus sparkline, album sheen, layered agenda rail); boldest and most graphic, but more gradient layers and a higher native approximation cost.",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "file": "03-quiet-bento.html",
+      "title": "Quiet Bento",
+      "tradeoff": "Light-first architectural bento with graphite accents, flat paper cards and high-contrast typography; clearest and easiest to reproduce natively in egui, but gives up the dark glass look by default and needs the dark toggle to approach the reference.",
+      "width": 1440,
+      "height": 960
+    }
+  ]
+}
