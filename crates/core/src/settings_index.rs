@@ -31,7 +31,69 @@ pub const ENTRIES: &[Entry] = &[
         "Custom themes",
         &["theme", "colours", "colors", "accent", "background", "import", "export", "duplicate", "editor", "contrast", "palette"],
     ),
-    e(0, "Compact mode", &["minimal", "search bar", "small", "collapse"]),
+    e(0, "Compact mode", &["minimal", "search bar", "small", "collapse", "widgets", "cards"]),
+    e(
+        0,
+        "Recent command",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "recent",
+            "command",
+            "last",
+            "run",
+        ],
+    ),
+    e(
+        0,
+        "Activity",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "activity",
+            "days",
+            "history",
+            "week",
+            "7 days",
+        ],
+    ),
+    e(
+        0,
+        "Music",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "music",
+            "song",
+            "track",
+            "media",
+            "now playing",
+        ],
+    ),
     e(0, "Launch at login", &["startup", "start", "boot", "login item", "autostart"]),
     e(
         0,
@@ -405,6 +467,26 @@ mod tests {
         assert_eq!(match_range("Launcher hotkey", "hot"), Some((9, 3)));
         assert_eq!(match_range("Launcher hotkey", "zzz"), None);
         assert_eq!(match_range("Compact mode", "  MODE x"), Some((8, 4)));
+    }
+
+    #[test]
+    fn the_launcher_widget_rows_are_searchable_in_english_and_the_interface_language() {
+        use crate::i18n::{with_language, Lang};
+        for q in ["widget", "widgets", "launcher widgets"] {
+            let hits = titles(q);
+            for want in ["Recent command", "Activity", "Music"] {
+                assert!(hits.contains(&(0, want)), "{q:?} finds {want:?}: {hits:?}");
+            }
+        }
+        assert!(titles("recent command").contains(&(0, "Recent command")));
+        assert!(titles("activity").contains(&(0, "Activity")));
+        assert!(titles("music").contains(&(0, "Music")));
+        with_language(Lang::Es, || {
+            let es = crate::i18n::tr("Music").to_string();
+            assert_ne!(es, "Music");
+            assert!(titles(&es).contains(&(0, "Music")), "{es:?} finds the music row");
+            assert!(titles("widgets").contains(&(0, "Activity")), "English keywords still work in Spanish");
+        });
     }
 
     #[test]

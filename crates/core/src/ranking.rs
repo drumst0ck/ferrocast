@@ -126,8 +126,7 @@ impl Frecency {
     /// Recorded uses, most recently used first: `(id, last_used)`. Ties break by id so the order
     /// is deterministic. Read-only: it changes no counts, timestamps, choices or scores.
     pub fn recent_used(&self) -> Vec<(&str, i64)> {
-        let mut used: Vec<(&str, i64)> =
-            self.items.iter().filter_map(|(id, u)| u.recent.last().map(|&t| (id.as_str(), t))).collect();
+        let mut used: Vec<(&str, i64)> = self.items.iter().filter_map(|(id, u)| u.recent.last().map(|&t| (id.as_str(), t))).collect();
         used.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
         used
     }

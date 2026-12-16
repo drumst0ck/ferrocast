@@ -752,8 +752,7 @@ fn dev_screenshot(ctx: &Context, app: &mut App) {
                     let (fx, fy) = (x as f32 / 63.0, y as f32 / 63.0);
                     image::Rgba([(238.0 * (1.0 - fx) + 240.0 * fx) as u8, (60.0 + 90.0 * fy) as u8, (96.0 + 120.0 * fx) as u8, 255])
                 });
-                let _ = image::DynamicImage::ImageRgba8(img)
-                    .write_to(&mut std::io::Cursor::new(&mut art), image::ImageFormat::Png);
+                let _ = image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut art), image::ImageFormat::Png);
                 let snap = ferrocast_core::nowplaying::Snapshot {
                     bundle_id: "com.example.player".into(),
                     state: ferrocast_core::nowplaying::PlayState::Playing,
@@ -1949,11 +1948,7 @@ impl App {
         // the compact home is sized by its selected widgets even before the native window catches up
         let home_shell = self.compact_home();
         let max_rect = ui.max_rect();
-        let full = if home_shell {
-            Rect::from_min_size(max_rect.min, Vec2::new(max_rect.width(), self.window_height()))
-        } else {
-            max_rect
-        };
+        let full = if home_shell { Rect::from_min_size(max_rect.min, Vec2::new(max_rect.width(), self.window_height())) } else { max_rect };
         // a window maximised to the screen has square corners; the compact home uses the larger shell radius
         let radius = if self.win.is_maximised() {
             0.0
@@ -2048,7 +2043,8 @@ impl App {
             let key_label = "⌘↵";
             let quick_w = {
                 let label_w = ui.painter().layout_no_wrap(quick_label.clone(), FontId::proportional(12.5), pal.text).size().x;
-                let key_w = (ui.painter().layout_no_wrap(key_label.to_string(), FontId::proportional(11.0), pal.text).size().x + 10.0).max(22.0);
+                let key_w =
+                    (ui.painter().layout_no_wrap(key_label.to_string(), FontId::proportional(11.0), pal.text).size().x + 10.0).max(22.0);
                 10.0 + label_w + 7.0 + key_w + 8.0
             };
             let right = badge_geo.as_ref().map_or(search_rect.max.x - 16.0, |(_, r)| r.min.x - 8.0);
@@ -2090,9 +2086,7 @@ impl App {
                     }
                 });
             });
-            let resp = ui
-                .interact(quick_rect, Id::new("widget-quick-ai"), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            let resp = ui.interact(quick_rect, Id::new("widget-quick-ai"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             {
                 let p = ui.painter();
                 let fill = if resp.hovered() || resp.is_pointer_button_down_on() { pal.sel } else { pal.field };
@@ -2105,10 +2099,8 @@ impl App {
                     pal.text,
                 );
                 let key_w = (p.layout_no_wrap(key_label.to_string(), FontId::proportional(11.0), pal.text).size().x + 10.0).max(22.0);
-                let kr = Rect::from_min_size(
-                    Pos2::new(quick_rect.max.x - 8.0 - key_w, quick_rect.center().y - 9.0),
-                    Vec2::new(key_w, 18.0),
-                );
+                let kr =
+                    Rect::from_min_size(Pos2::new(quick_rect.max.x - 8.0 - key_w, quick_rect.center().y - 9.0), Vec2::new(key_w, 18.0));
                 p.rect_filled(kr, 5.0, pal.lift(1.6));
                 p.text(kr.center(), Align2::CENTER_CENTER, key_label, FontId::proportional(11.0), pal.text);
             }
@@ -7558,7 +7550,7 @@ impl App {
                                 }
                                 keycap(ui, pal, &services::hotkey_label(&s.launcher_hotkey));
                             });
-                            row(ui, pal, "Compact mode", "Show only the search bar until you type.", |ui| toggle(ui, pal, &mut s.compact_mode));
+                            row(ui, pal, "Compact mode", "Show the search bar and selected widgets until you type.", |ui| toggle(ui, pal, &mut s.compact_mode));
                             row(ui, pal, "Launch at login", "Start Ferrocast when you sign in to your Mac.", |ui| toggle(ui, pal, &mut s.launch_at_login));
                             row(ui, pal, "Language", "The language of Ferrocast. System follows macOS; this Mac only, not synced. The Notes window changes after a restart.", |ui| {
                                 use ferrocast_core::i18n::Lang;
@@ -7613,6 +7605,38 @@ impl App {
                             );
                             row(ui, pal, "Menu bar icon", "A small icon to open Ferrocast with the mouse.", |ui| toggle(ui, pal, &mut s.show_menu_bar_icon));
                         });
+                        ui.add_space(14.0);
+                        section(ui, pal, "Launcher widgets");
+                        group(ui, pal, |ui| {
+                            for widget in launcher_widget_rows(&s.launcher_widgets) {
+                                let selected = s.launcher_widgets.iter().position(|w| *w == widget);
+                                match selected {
+                                    Some(pos) => {
+                                        let count = s.launcher_widgets.len();
+                                        row(ui, pal, launcher_widget_label(widget), launcher_widget_description(widget), |ui| {
+                                            if small_btn(ui, pal, "Remove") {
+                                                s.launcher_widgets.remove(widget);
+                                            }
+                                            if pos + 1 < count && small_btn(ui, pal, "Move right") {
+                                                s.launcher_widgets.move_by(widget, 1);
+                                            }
+                                            if pos > 0 && small_btn(ui, pal, "Move left") {
+                                                s.launcher_widgets.move_by(widget, -1);
+                                            }
+                                        });
+                                    }
+                                    None => {
+                                        row(ui, pal, launcher_widget_label(widget), launcher_widget_description(widget), |ui| {
+                                            if small_btn(ui, pal, "Add") {
+                                                s.launcher_widgets.add(widget);
+                                            }
+                                        });
+                                    }
+                                }
+                            }
+                        });
+                        ui.add_space(10.0);
+                        note(ui, pal, "Shown under the search bar while Compact mode is on. Add, remove or reorder the cards here.");
                         ui.add_space(14.0);
                         section(ui, pal, "Notch player");
                         group(ui, pal, |ui| {
@@ -8854,6 +8878,37 @@ impl App {
             ctx.data_mut(|d| d.remove::<bool>(Id::new("ai_has_key")));
         }
         self.commit_settings_debounced(s);
+    }
+}
+
+/// Selected launcher widgets in display order, then the remaining cards so every widget can be added.
+fn launcher_widget_rows(widgets: &ferrocast_core::widgets::Widgets) -> Vec<ferrocast_core::widgets::Widget> {
+    let mut rows = widgets.as_slice().to_vec();
+    for widget in ferrocast_core::widgets::Widget::ALL {
+        if !rows.contains(&widget) {
+            rows.push(widget);
+        }
+    }
+    rows
+}
+
+/// Title of a launcher widget row in Settings (a catalog key).
+fn launcher_widget_label(widget: ferrocast_core::widgets::Widget) -> &'static str {
+    use ferrocast_core::widgets::Widget;
+    match widget {
+        Widget::RecentCommand => "Recent command",
+        Widget::Activity => "Activity",
+        Widget::Music => "Music",
+    }
+}
+
+/// Description of a launcher widget row in Settings (a catalog key).
+fn launcher_widget_description(widget: ferrocast_core::widgets::Widget) -> &'static str {
+    use ferrocast_core::widgets::Widget;
+    match widget {
+        Widget::RecentCommand => "Runs your most recent command when clicked.",
+        Widget::Activity => "Shows how many of the last 7 days you used Ferrocast.",
+        Widget::Music => "Shows the current track with play/pause. Needs Now playing in the notch.",
     }
 }
 
@@ -10526,6 +10581,7 @@ const RESET_FIELDS: [(usize, &[&str]); 4] = [
             "theme",
             "custom_theme",
             "compact_mode",
+            "launcher_widgets",
             "launch_at_login",
             "drop_wheel",
             "wheel_convert_key",

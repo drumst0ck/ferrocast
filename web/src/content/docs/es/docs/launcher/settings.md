@@ -18,6 +18,7 @@ Para elegirlo tú, abre Ajustes → General → **Idioma** y selecciona Sistema 
 
 - El atajo del lanzador (por defecto <kbd>⌥</kbd> <kbd>Space</kbd>) y atajos por comando. Un atajo necesita <kbd>⌘</kbd>, <kbd>⌥</kbd> o <kbd>⌃</kbd> (<kbd>⇧</kbd> solo no basta, salvo en las teclas F), y se rechaza el que ya usa otro comando.
 - Apariencia (Ajustes → General): System, Dark o Light, o tus propios colores con vista previa, avisos de contraste y exportación o importación como archivo (consulta [Temas personalizados](/es/docs/launcher/themes/)).
+- Modo compacto (Ajustes → General): deja el lanzador en una barra de búsqueda con marca y hasta tres tarjetas de widgets locales debajo mientras no escribas. En Ajustes → General → **Widgets del lanzador** puedes añadir, quitar y reordenar Comando reciente, Actividad y Música; la selección y el orden se guardan en este Mac. La tarjeta Música también necesita **Reproduciendo ahora en el notch**.
 - Abrir al iniciar sesión mediante un LaunchAgent; se aplica en el siguiente inicio de sesión.
 - Las teclas de la rueda de arrastre y su activación en Ajustes → General (consulta [Rueda de arrastre](/es/docs/files/drag-wheel/)).
 - Ajustes → General → **Reproductor del notch** activa la píldora junto al notch con lo que suena en cualquier app que informe a «Ahora suena» de macOS (desactivada por defecto; consulta [Reproductor en el notch](/es/docs/launcher/notch-player/)).

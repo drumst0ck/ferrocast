@@ -2183,9 +2183,8 @@ impl App {
     }
 
     fn home_state(&self) -> launcher_widgets::HomeState {
-        let recent = ferrocast_core::widgets::recent_command(&self.frecency, |id| {
-            self.base.iter().find(|i| i.id == id).map(|i| i.title.clone())
-        });
+        let recent =
+            ferrocast_core::widgets::recent_command(&self.frecency, |id| self.base.iter().find(|i| i.id == id).map(|i| i.title.clone()));
         let now = now_secs();
         let activity = ferrocast_core::widgets::activity(&self.frecency, now);
         let media = if self.settings.now_playing {
@@ -8820,12 +8819,12 @@ pub(crate) struct PendingSaves {
 
 #[path = "draw.rs"]
 mod draw;
-#[path = "launcher_widgets.rs"]
-pub(crate) mod launcher_widgets;
 #[path = "ext_glue.rs"]
 mod ext_glue;
 #[path = "intro.rs"]
 mod intro;
+#[path = "launcher_widgets.rs"]
+pub(crate) mod launcher_widgets;
 #[path = "sync_ctl.rs"]
 mod sync_ctl;
 #[path = "theme_ctl.rs"]

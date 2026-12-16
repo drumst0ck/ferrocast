@@ -7,11 +7,8 @@ use ferrocast_core::widgets::{Widget, Widgets};
 
 fn render_compact(app: &mut App, events: Vec<Event>) -> (Vec<(String, Rect)>, f32) {
     let h = app.window_height();
-    let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, h))),
-        events,
-        ..Default::default()
-    };
+    let input =
+        egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, h))), events, ..Default::default() };
     let ctx = app.ctx.clone();
     let mut output = ctx.run_ui(input, |ui| app.draw(ui));
     output.textures_delta.clear();
@@ -53,11 +50,8 @@ fn collect_details(shape: &egui::Shape, out: &mut Details) {
 
 fn compact_details(app: &mut App, events: Vec<Event>) -> Details {
     let h = app.window_height();
-    let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, h))),
-        events,
-        ..Default::default()
-    };
+    let input =
+        egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, h))), events, ..Default::default() };
     let ctx = app.ctx.clone();
     let mut output = ctx.run_ui(input, |ui| app.draw(ui));
     output.textures_delta.clear();
@@ -67,8 +61,12 @@ fn compact_details(app: &mut App, events: Vec<Event>) -> Details {
     out
 }
 
-fn detail_text_rect(d:&Details, want:&str) -> Rect {
-    d.texts.iter().find(|(t,_,_)| t == want).map(|(_,r,_)| *r).unwrap_or_else(|| panic!("no `{want}` in {:?}", d.texts.iter().map(|(t,_,_)| t.as_str()).collect::<Vec<_>>()))
+fn detail_text_rect(d: &Details, want: &str) -> Rect {
+    d.texts
+        .iter()
+        .find(|(t, _, _)| t == want)
+        .map(|(_, r, _)| *r)
+        .unwrap_or_else(|| panic!("no `{want}` in {:?}", d.texts.iter().map(|(t, _, _)| t.as_str()).collect::<Vec<_>>()))
 }
 
 fn frame(app: &mut App) {
@@ -427,7 +425,6 @@ fn dots_menu_reorders_removes_and_opens_widget_settings() {
     assert_eq!(app.ctx.data(|d| d.get_temp::<usize>(Id::new("settings_tab"))), Some(0));
 }
 
-
 #[test]
 fn activity_ring_sits_left_of_the_activity_text_without_touching_dots() {
     let mut app = compact_app();
@@ -462,11 +459,24 @@ fn music_play_circle_is_left_of_text_with_cover_right_and_dots_clear() {
     let artist = detail_text_rect(&d, "Band");
     assert!((play.width() - 28.0).abs() < 0.01 && (play.height() - 28.0).abs() < 0.01, "circular play target is square: {play:?}");
     assert!(play.min.x > tile.min.x && play.center().x < tile.center().x, "play button on the left: {play:?} in {tile:?}");
-    assert!(play.max.x <= title.min.x - 4.0 && play.max.x <= artist.min.x - 4.0, "play sits left of title/artist: {play:?} vs {title:?} / {artist:?}");
-    assert!(d.circles.iter().any(|(c, r)| (c.x - play.center().x).abs() < 0.6 && (c.y - play.center().y).abs() < 0.6 && (r - 14.0).abs() < 0.6), "play/pause draws a circle: {:?}", d.circles);
-    assert!(art.min.x > title.max.x + 4.0 && art.min.x > artist.max.x + 4.0, "cover sits right of title/artist: {art:?} vs {title:?} / {artist:?}");
+    assert!(
+        play.max.x <= title.min.x - 4.0 && play.max.x <= artist.min.x - 4.0,
+        "play sits left of title/artist: {play:?} vs {title:?} / {artist:?}"
+    );
+    assert!(
+        d.circles.iter().any(|(c, r)| (c.x - play.center().x).abs() < 0.6 && (c.y - play.center().y).abs() < 0.6 && (r - 14.0).abs() < 0.6),
+        "play/pause draws a circle: {:?}",
+        d.circles
+    );
+    assert!(
+        art.min.x > title.max.x + 4.0 && art.min.x > artist.max.x + 4.0,
+        "cover sits right of title/artist: {art:?} vs {title:?} / {artist:?}"
+    );
     assert!(art.max.x > tile.center().x, "cover on the right half: {art:?} in {tile:?}");
-    assert!(tile.contains_rect(dots) && !dots.intersects(art) && !dots.intersects(play) && !dots.intersects(title) && !dots.intersects(artist), "dots accessible and clear: {dots:?} art={art:?}");
+    assert!(
+        tile.contains_rect(dots) && !dots.intersects(art) && !dots.intersects(play) && !dots.intersects(title) && !dots.intersects(artist),
+        "dots accessible and clear: {dots:?} art={art:?}"
+    );
     assert!(art.max.x <= dots.min.x, "dots sit right of the cover without overlap: {art:?} vs {dots:?}");
 }
 
@@ -482,7 +492,12 @@ fn tile_surface_is_lighter_in_dark_mode_with_softer_strokes() {
         let pal = ui::palette(dark);
         let fills: Vec<Color32> = d.rects.iter().filter(|r| r.rect == tile && r.fill.a() > 0).map(|r| r.fill).collect();
         let strokes: Vec<Stroke> = d.rects.iter().filter(|r| r.rect == tile && r.stroke.width > 0.0).map(|r| r.stroke).collect();
-        assert!(fills.iter().any(|c| if dark { c.a() > pal.field.a() } else { c.a() == pal.field.a() }), "dark={dark}: tile fill {:?} vs field {:?}", fills, pal.field);
+        assert!(
+            fills.iter().any(|c| if dark { c.a() > pal.field.a() } else { c.a() == pal.field.a() }),
+            "dark={dark}: tile fill {:?} vs field {:?}",
+            fills,
+            pal.field
+        );
         assert!(strokes.iter().any(|s| s.color.a() < pal.border.a()), "dark={dark}: tile stroke {:?} vs border {:?}", strokes, pal.border);
     }
 }
@@ -497,8 +512,13 @@ fn search_hint_is_closer_to_the_logo_and_more_legible() {
         let hook = lw::hook(&app.ctx).unwrap();
         let hint = detail_text_rect(&d, "Search apps, commands, files… or calculate");
         let gap = hint.min.x - hook.logo.max.x;
-        assert!((gap - 12.0).abs() <= 1.5, "dark={dark}: logo-to-hint gap should be about 12 pt, got {gap} ({:?} vs {:?})", hook.logo, hint);
-        let color = d.texts.iter().find(|(t,_,_)| t == "Search apps, commands, files… or calculate").unwrap().2;
+        assert!(
+            (gap - 12.0).abs() <= 1.5,
+            "dark={dark}: logo-to-hint gap should be about 12 pt, got {gap} ({:?} vs {:?})",
+            hook.logo,
+            hint
+        );
+        let color = d.texts.iter().find(|(t, _, _)| t == "Search apps, commands, files… or calculate").unwrap().2;
         let pal = ui::palette(dark);
         assert_eq!(color, pal.sub_strong, "dark={dark}: the hint uses the stronger muted text colour");
     }
@@ -531,11 +551,226 @@ fn every_new_widget_string_is_translated_in_every_language() {
             let _ = take_misses();
             let mut app = compact_app();
             let _ = compact_texts(&mut app, vec![]);
-            let misses: Vec<String> = take_misses()
-                .into_iter()
-                .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian"))
-                .collect();
+            let misses: Vec<String> =
+                take_misses().into_iter().filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian")).collect();
             assert!(misses.is_empty(), "{lang:?} widget strings without translation: {misses:?}");
         });
     }
+}
+
+// ---- T3: widget management in Settings → General
+
+fn widget_settings_app(widgets: Widgets) -> App {
+    let mut app = settings_app(0, egui::ThemePreference::Dark);
+    app.settings.launcher_widgets = widgets;
+    app
+}
+
+fn settings_row_rect(app: &App, title: &str) -> Option<Rect> {
+    settings_cards(app).iter().flat_map(|c| c.rows.iter()).find(|(t, _, _)| t == title).map(|(_, r, _)| *r)
+}
+
+fn reach_settings_row(app: &mut App, title: &str) -> Rect {
+    scroll_until(app, |app| {
+        render(app, vec![]);
+        settings_row_rect(app, title).map(|r| r.center())
+    })
+    .unwrap_or_else(|| panic!("settings row `{title}` is not reachable"));
+    for _ in 0..30 {
+        render(app, vec![]);
+    }
+    settings_row_rect(app, title).expect("row after settling")
+}
+
+fn row_button_rect(app: &mut App, row_title: &str, label: &str) -> Rect {
+    reach_settings_row(app, row_title);
+    let texts = render_texts(app, vec![]);
+    let row = settings_row_rect(app, row_title).expect("row after render");
+    let shown = tr(label).into_owned();
+    texts.iter().filter(|(t, r)| (t == label || t == &shown) && row.expand(2.0).contains_rect(*r)).map(|(_, r)| *r).next().unwrap_or_else(
+        || {
+            panic!(
+                "no `{label}` button in row `{row_title}`: {:?}",
+                texts.iter().filter(|(_, r)| row.expand(2.0).intersects(*r)).map(|(t, r)| (t.as_str(), *r)).collect::<Vec<_>>()
+            )
+        },
+    )
+}
+
+fn click_row_button(app: &mut App, row_title: &str, label: &str) {
+    let r = row_button_rect(app, row_title, label);
+    click_at(app, r.center());
+}
+
+#[test]
+fn settings_general_adds_from_zero_removes_reorders_widgets_and_persists() {
+    let mut app = widget_settings_app(Widgets::empty());
+    settle(&mut app);
+    let before = app.settings.clone();
+    let rows = drawn_rows(&app);
+    for title in ["Compact mode", "Recent command", "Activity", "Music"] {
+        assert!(rows.contains(&(0, title.to_string())), "General draws `{title}`: {rows:?}");
+    }
+    assert_eq!(app.settings.launcher_widgets, Widgets::empty(), "drawing alone changes nothing");
+    assert!(app.ctx.data(|d| d.get_temp::<Vec<(String, String)>>(Id::new("settings-row-disabled"))).unwrap_or_default().is_empty());
+
+    // add from zero in the order the rows are clicked
+    click_row_button(&mut app, "Recent command", "Add");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand]);
+    click_row_button(&mut app, "Activity", "Add");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::Activity]);
+    click_row_button(&mut app, "Music", "Add");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::Activity, Widget::Music]);
+    // adding an already selected card is impossible: the row offers no Add button
+    let row = reach_settings_row(&mut app, "Music");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(!texts.iter().any(|(t, r)| t == "Add" && row.expand(2.0).contains_rect(*r)), "selected widgets show no Add button");
+
+    // reorder with both directions of Widgets::move_by
+    click_row_button(&mut app, "Recent command", "Move right");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand, Widget::Music]);
+    click_row_button(&mut app, "Music", "Move left");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::Music, Widget::RecentCommand]);
+    // edges hide the impossible direction
+    let first = reach_settings_row(&mut app, "Activity");
+    let first_texts = render_texts(&mut app, vec![]);
+    assert!(!first_texts.iter().any(|(t, r)| t == "Move left" && first.expand(2.0).contains_rect(*r)));
+    let last = reach_settings_row(&mut app, "Recent command");
+    let last_texts = render_texts(&mut app, vec![]);
+    assert!(!last_texts.iter().any(|(t, r)| t == "Move right" && last.expand(2.0).contains_rect(*r)));
+
+    // remove, then add it back at the end
+    click_row_button(&mut app, "Music", "Remove");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand]);
+    click_row_button(&mut app, "Music", "Add");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand, Widget::Music]);
+    click_row_button(&mut app, "Music", "Remove");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand]);
+
+    assert_eq!(
+        app.settings,
+        Settings { launcher_widgets: Widgets::new([Widget::Activity, Widget::RecentCommand]), ..before },
+        "managing widgets leaves every other setting alone"
+    );
+    app.flush_saves_now();
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.launcher_widgets.as_slice(), &[Widget::Activity, Widget::RecentCommand], "selection and order persist");
+}
+
+#[test]
+fn settings_general_compact_mode_toggle_enables_the_widget_home_and_persists() {
+    let mut app = widget_settings_app(Widgets::new([Widget::Music, Widget::RecentCommand]));
+    let before = app.settings.clone();
+    settle(&mut app);
+    let row = reach_settings_row(&mut app, "Compact mode");
+    let control = settings_cards(&app)
+        .iter()
+        .flat_map(|c| c.rows.iter())
+        .find(|(t, _, _)| t == "Compact mode")
+        .map(|(_, _, c)| *c)
+        .expect("Compact mode control");
+    assert!(row.contains_rect(control), "toggle sits in its row: {control:?} in {row:?}");
+    click_at(&mut app, control.center());
+    assert!(app.settings.compact_mode, "the same General row turns compact mode on");
+    assert_eq!(app.settings, Settings { compact_mode: true, ..before }, "only compact mode changes");
+    app.flush_saves_now();
+    let saved: Settings = app.store.load("settings.json");
+    assert!(saved.compact_mode, "compact mode is persisted");
+    assert_eq!(saved.launcher_widgets.as_slice(), &[Widget::Music, Widget::RecentCommand], "widget order is unchanged");
+
+    app.stack.pop();
+    let _ = render_compact(&mut app, vec![]);
+    assert!(app.compact_home(), "turning it on from Settings enables the compact widget home");
+    let hook = lw::hook(&app.ctx).expect("compact home draws its tiles");
+    assert_eq!(hook.tiles.iter().map(|(w, _)| *w).collect::<Vec<_>>(), vec![Widget::Music, Widget::RecentCommand]);
+}
+
+#[test]
+fn general_reset_restores_widget_selection_and_compact_mode_without_touching_other_settings() {
+    let mut app = fixture();
+    app.settings = Settings { compact_mode: true, launcher_widgets: Widgets::empty(), clipboard_enabled: false, ..Settings::default() };
+    assert!(app.reset_settings_tab(0));
+    assert_eq!(app.settings.launcher_widgets, Widgets::all());
+    assert!(!app.settings.compact_mode);
+    assert!(!app.settings.clipboard_enabled, "another tab's setting stays");
+}
+
+#[test]
+fn settings_search_finds_the_widget_management_rows_in_english_and_spanish() {
+    use ferrocast_core::i18n::{with_language, Lang};
+    let titles = result_titles(&searching(0, "widgets"));
+    for want in ["Recent command", "Activity", "Music"] {
+        assert!(titles.contains(&want.to_string()), "`widgets` finds {want}: {titles:?}");
+    }
+    let titles = result_titles(&searching(0, "compact mode"));
+    assert_eq!(titles.first().map(String::as_str), Some("Compact mode"));
+    with_language(Lang::Es, || {
+        let es = tr("Recent command").into_owned();
+        let titles = result_titles(&searching(0, &es));
+        assert!(titles.contains(&"Recent command".to_string()), "`{es}` finds the row in Spanish: {titles:?}");
+        let titles = result_titles(&searching(0, "widgets"));
+        assert!(titles.contains(&"Music".to_string()), "English keywords still work in Spanish: {titles:?}");
+    });
+}
+
+#[test]
+fn widget_management_strings_are_translated_and_rendered_in_every_language() {
+    use ferrocast_core::i18n::{take_misses, with_language, Lang};
+    const KEYS: &[&str] = &[
+        "Launcher widgets",
+        "Show the search bar and selected widgets until you type.",
+        "Runs your most recent command when clicked.",
+        "Shows how many of the last 7 days you used Ferrocast.",
+        "Shows the current track with play/pause. Needs Now playing in the notch.",
+        "Shown under the search bar while Compact mode is on. Add, remove or reorder the cards here.",
+    ];
+    for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
+        for key in KEYS {
+            assert_ne!(with_language(lang, || tr(key).into_owned()), *key, "{lang:?} missing {key:?}");
+        }
+        with_language(lang, || {
+            let _ = take_misses();
+            let mut app = widget_settings_app(Widgets::all());
+            settle(&mut app);
+            let _ = render_texts(&mut app, vec![]);
+            let misses: Vec<String> = take_misses()
+                .into_iter()
+                .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian") && !m.starts_with("http"))
+                .collect();
+            assert!(misses.is_empty(), "{lang:?} widget management strings without translation: {misses:?}");
+        });
+    }
+    with_language(Lang::Es, || {
+        let mut app = widget_settings_app(Widgets::all());
+        settle(&mut app);
+        reach_settings_row(&mut app, "Music");
+        let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
+        for key in ["Music", "Shows the current track with play/pause. Needs Now playing in the notch.", "Remove", "Move left"] {
+            let want = tr(key).into_owned();
+            assert!(texts.contains(&want), "Spanish Settings draws `{want}`: {texts:?}");
+        }
+    });
+}
+
+#[test]
+fn manage_widgets_from_the_launcher_dots_leads_to_general_widget_management() {
+    let mut app = compact_app();
+    frame(&mut app);
+    let hook = lw::hook(&app.ctx).unwrap();
+    let dots = hook.dots.iter().find(|(w, _)| *w == Widget::Activity).unwrap().1;
+    click_compact(&mut app, dots.center());
+    let texts = compact_texts(&mut app, vec![]);
+    let manage = text_rect(&texts, "Manage widgets…");
+    click_compact(&mut app, manage.center());
+    assert!(matches!(app.view(), View::Settings));
+    assert_eq!(tab_of(&app), Some(0), "it opens General, where the widget rows live");
+    render(&mut app, vec![]);
+    render(&mut app, vec![]);
+    let rows = drawn_rows(&app);
+    for want in ["Compact mode", "Recent command", "Activity", "Music"] {
+        assert!(rows.contains(&(0, want.to_string())), "General draws `{want}`: {rows:?}");
+    }
+    let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
+    assert!(texts.contains(&"Compact mode".to_string()), "{texts:?}");
+    assert!(texts.contains(&"Show the search bar and selected widgets until you type.".to_string()), "{texts:?}");
 }

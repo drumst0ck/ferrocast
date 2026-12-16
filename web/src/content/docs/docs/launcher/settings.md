@@ -18,6 +18,7 @@ To choose one yourself, open Settings → General → **Language** and pick Syst
 
 - The launcher hotkey (default <kbd>⌥</kbd> <kbd>Space</kbd>) and per-command hotkeys. A hotkey needs <kbd>⌘</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd> (<kbd>⇧</kbd> alone is not enough, except on F keys), and one already used by another command is refused.
 - Appearance (Settings → General): System, Dark or Light, or your own colours with a live preview, contrast warnings and export/import as a file (see [Custom themes](/docs/launcher/themes/)).
+- Compact mode (Settings → General): keeps the launcher to a branded search bar with up to three local widget cards underneath until you type. In Settings → General → **Launcher widgets** you can add, remove and reorder Recent command, Activity and Music; the selection and order are saved on this Mac. The Music card also needs **Now playing in the notch**.
 - Launch at login through a LaunchAgent; it applies at the next login.
 - The drag-wheel keys and on/off in Settings → General (see [Drag wheel](/docs/files/drag-wheel/)).
 - Settings → General → Notch player turns on the now-playing pill at the notch for any app that reports to macOS Now Playing (off by default; see [Notch player](/docs/launcher/notch-player/)).

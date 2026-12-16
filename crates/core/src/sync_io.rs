@@ -1741,10 +1741,7 @@ mod tests {
         let mut local = Settings::default();
         let empty = Settings { launcher_widgets: crate::widgets::Widgets::empty(), ..Settings::default() };
         let items = settings_items(&empty);
-        assert!(
-            items.iter().any(|(k, v)| k == "launcher_widgets" && v == &json!([])),
-            "empty selection is a synced settings item"
-        );
+        assert!(items.iter().any(|(k, v)| k == "launcher_widgets" && v == &json!([])), "empty selection is a synced settings item");
         assert!(settings_from_items(&items, &local).unwrap().launcher_widgets.is_empty());
 
         let mut wanted = crate::widgets::Widgets::empty();

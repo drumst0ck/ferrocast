@@ -98,17 +98,7 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
     let mut play = None;
     let mut playing = None;
     for (index, slot) in layout.tiles.iter().enumerate() {
-        if let Some(next) = draw_tile(
-            ui,
-            pal,
-            index,
-            slot,
-            state,
-            &mut ring,
-            &mut artwork,
-            &mut play,
-            &mut playing,
-        ) {
+        if let Some(next) = draw_tile(ui, pal, index, slot, state, &mut ring, &mut artwork, &mut play, &mut playing) {
             if action.is_none() {
                 action = Some(next);
             }
@@ -237,16 +227,11 @@ fn draw_tile(
             let hot = disabled_resp.as_ref().is_some_and(|r| r.hovered() || r.is_pointer_button_down_on());
             draw_surface(ui, rect, pal, state.dark, hot);
             // Dots stay at the top right; the cover sits right of the text but left of the dots.
-            let art_rect = Rect::from_min_size(
-                Pos2::new(slot.dots.min.x - 8.0 - ART_SIZE, rect.center().y - ART_SIZE / 2.0),
-                Vec2::splat(ART_SIZE),
-            );
+            let art_rect =
+                Rect::from_min_size(Pos2::new(slot.dots.min.x - 8.0 - ART_SIZE, rect.center().y - ART_SIZE / 2.0), Vec2::splat(ART_SIZE));
             let play_rect = Rect::from_min_size(Pos2::new(rect.min.x + 14.0, rect.center().y - PLAY_SIZE / 2.0), Vec2::splat(PLAY_SIZE));
-            let (text_x, text_max) = if media.is_some() {
-                (play_rect.max.x + 10.0, art_rect.min.x - 8.0)
-            } else {
-                (rect.min.x + 14.0, art_rect.min.x - 8.0)
-            };
+            let (text_x, text_max) =
+                if media.is_some() { (play_rect.max.x + 10.0, art_rect.min.x - 8.0) } else { (rect.min.x + 14.0, art_rect.min.x - 8.0) };
             let max_w = (text_max - text_x).max(20.0);
             let texture = media.and_then(|m| artwork_texture(ui, m));
             {
@@ -269,7 +254,13 @@ fn draw_tile(
                         tr("Now playing").into_owned()
                     };
                     let shown_title = elide_text(p, &title, FontId::proportional(13.5), max_w);
-                    p.text(Pos2::new(text_x, rect.center().y - 10.0), Align2::LEFT_CENTER, shown_title, FontId::proportional(13.5), pal.text);
+                    p.text(
+                        Pos2::new(text_x, rect.center().y - 10.0),
+                        Align2::LEFT_CENTER,
+                        shown_title,
+                        FontId::proportional(13.5),
+                        pal.text,
+                    );
                     let shown_sub = elide_text(p, &sub, FontId::proportional(11.5), max_w);
                     p.text(
                         Pos2::new(text_x, rect.center().y + 10.0),
@@ -462,18 +453,7 @@ pub fn record_chrome(ctx: &Context, shell: Rect, header: Rect, logo: Rect, quick
     ctx.data_mut(|d| {
         d.insert_temp(
             Id::new("widget-home-hook"),
-            HomeHook {
-                shell,
-                header,
-                logo,
-                quick_ai,
-                tiles: vec![],
-                dots: vec![],
-                ring: None,
-                artwork: None,
-                play: None,
-                playing: None,
-            },
+            HomeHook { shell, header, logo, quick_ai, tiles: vec![], dots: vec![], ring: None, artwork: None, play: None, playing: None },
         )
     });
     #[cfg(not(test))]

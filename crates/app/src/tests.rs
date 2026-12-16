@@ -8095,6 +8095,7 @@ fn sd4_scrambled() -> Settings {
     s.theme = Theme::Dark;
     s.custom_theme = Some("Ocean".into());
     s.compact_mode = true;
+    s.launcher_widgets = ferrocast_core::widgets::Widgets::empty();
     s.launch_at_login = true;
     s.drop_wheel = false;
     s.wheel_convert_key = "Option".into();
