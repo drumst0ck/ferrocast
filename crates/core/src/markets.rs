@@ -71,6 +71,8 @@ fn curl_args(url: &str) -> Vec<String> {
         REQUEST_TIMEOUT_SECS.to_string(),
         "--max-filesize".into(),
         MAX_RESPONSE_BYTES.to_string(),
+        "--user-agent".into(),
+        format!("Ferrocast/{}", env!("CARGO_PKG_VERSION")),
         "--write-out".into(),
         "\n%{http_code}".into(),
         url.into(),
@@ -870,5 +872,16 @@ mod tests {
         let max_size = args.iter().position(|a| a == "--max-filesize").expect("size flag");
         assert_eq!(args.get(max_size + 1).map(String::as_str), Some(MAX_RESPONSE_BYTES.to_string().as_str()));
         let _ = CurlTransport;
+    }
+
+    #[test]
+    fn curl_args_send_a_bounded_ferrocast_user_agent() {
+        let args = curl_args(YAHOO_CHART_URL);
+        let user_agent = args.iter().position(|a| a == "--user-agent").expect("user-agent flag");
+        assert_eq!(
+            args.get(user_agent + 1).map(String::as_str),
+            Some(format!("Ferrocast/{}", env!("CARGO_PKG_VERSION")).as_str()),
+            "market requests must identify as Ferrocast to avoid anonymous rate limiting"
+        );
     }
 }
