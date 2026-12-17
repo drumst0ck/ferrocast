@@ -37,7 +37,9 @@ Each card is a distinct translucent tile with a live preview of your local data.
 
 **Editing and reordering.** Enter edit mode from Settings → General → **Launcher widgets** with the **Widget order** pencil **Edit widgets** button; Settings closes and the compact launcher returns with the move buttons visible (turning Compact mode on if it was off). While editing, the header shows no Done button. Drag a tile onto another to reorder the cards, or use the left and right move buttons on each tile. Move buttons are the keyboard and accessibility alternative to dragging, and <kbd>Esc</kbd> exits edit mode or cancels a drag without changing the order. The order is saved on this Mac and matches the rows in Settings → General → **Launcher widgets**. If you hide the last widget, edit mode closes; when no cards are selected, Settings offers no edit action.
 
-**Dots menu.** The … button on each tile opens its glass menu with **Open**, **Move left**, **Move right**, **Widget settings…** when that widget has settings (Weather, Now Playing, and calendar permissions for My Schedule or Next Event), **Hide widget**, and **Manage widgets…**. **Manage widgets…** opens Settings → General → Launcher widgets. Menus close with <kbd>Esc</kbd> or a click outside, returning focus to the … button.
+**Dots menu.** The … button on each tile opens its glass menu with **Open**, **Move left**, **Move right**, **Widget settings…** when that widget has settings (Weather, Now Playing, Markets, and calendar permissions for My Schedule or Next Event), **Hide widget**, and **Manage widgets…**. **Manage widgets…** opens Settings → General → Launcher widgets. Menus close with <kbd>Esc</kbd> or a click outside, returning focus to the … button.
+
+Nine widgets are available:
 
 | Widget | What it shows |
 | --- | --- |
@@ -49,6 +51,7 @@ Each card is a distinct translucent tile with a live preview of your local data.
 | Weather | Current temperature, city, condition, high and low, an hourly sparkline and the next 24 hours |
 | My Schedule | Upcoming calendar events on a 5-day strip and day timeline, with the following event |
 | Next Event | Your next or ongoing event with local time, location, countdown and meeting action |
+| Markets | Combined stocks and crypto card with quote previews, daily change and sparklines; the detail sheet splits the **Stocks** and **Crypto** sections |
 
 ### Weather and calendar setup
 
@@ -57,6 +60,12 @@ Settings → General → **Weather city** and **Weather unit** configure the Wea
 Calendar widgets use a bundled native EventKit helper. Opening the launcher checks permission status without prompting; the macOS calendar permission prompt only appears when you explicitly choose **Connect Calendar** on a Not Determined card. Denied, restricted, unavailable and error states explain what happened and offer a retry or System Settings action where applicable. Meeting buttons only open validated `http` or `https` links and are hidden when an event has no link.
 
 Notes are ordered by pinned state and last edit time; Ferrocast does not store an “opened at” time, so the panel never labels them as recently opened.
+
+### Markets setup
+
+Settings → General → **Markets** configures the Markets widget with the **Stock symbols** and **Crypto assets** text fields. The defaults are `AAPL`, `MSFT` and `NVDA` for stocks and `bitcoin`, `ethereum` and `solana` for crypto; leave a field empty to show only the other category. Each category accepts up to 6 comma- or space-separated entries and the two fields together need at least one symbol. Stock symbols are trimmed, uppercased and deduplicated. Crypto entries accept CoinGecko ids or common tickers such as `btc`, `eth` and `sol`, are trimmed, lowercased, canonicalized to their ids and deduplicated; the field shows a validation message for invalid or out-of-range entries and refuses to save them. **Save** persists the normalized `Settings.markets` configuration and **Reset defaults** restores the default list; both refresh the widget immediately. The selection is saved on this Mac with your settings.
+
+The widget uses public data sources with no account or API key: stocks come from the Yahoo Finance chart endpoint and crypto from the CoinGecko markets endpoint, so your configured symbols are sent to those public services. The widget requires a network connection. It caches quotes for 5 minutes and retries a failed refresh after 60 seconds; the detail sheet has **Refresh** and **Retry** actions, and errors, offline and busy states explain what happened while keeping cached quotes visible when available. Opening the detail sheet and saving or resetting the symbols refreshes the data.
 
 Raycast Focus, Flight Tracker and AI Usage credits are **not** part of this delivery.
 

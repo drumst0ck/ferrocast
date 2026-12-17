@@ -2752,6 +2752,15 @@ fn launcher_widget_shots() {
         app.widget_runtime.detail = Some(widget);
         save_widget_shot(&dir, name, &mut app, true, ui::HEIGHT);
     }
+    for dark in [true, false] {
+        let mut markets = rich_widget_app(Widgets::new([Widget::Markets]), dark);
+        save_widget_shot(&dir, "launcher-markets", &mut markets, dark, lw::shell_height(1));
+    }
+    for dark in [true, false] {
+        let mut app = rich_widget_app(Widgets::new([Widget::Markets]), dark);
+        app.widget_runtime.detail = Some(Widget::Markets);
+        save_widget_shot(&dir, "detail-markets", &mut app, dark, ui::HEIGHT);
+    }
 }
 
 // ---- T5: redesigned widget detail sheets

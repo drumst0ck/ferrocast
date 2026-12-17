@@ -37,7 +37,9 @@ Cada tarjeta es un panel translúcido con una vista previa de tus datos locales.
 
 **Edición y reordenación.** Entra en el modo de edición desde Ajustes → General → **Widgets del lanzador** con el botón **Editar widgets** (icono de lápiz) de **Orden de widgets**; Ajustes se cierra y vuelve el lanzador compacto con los botones de mover visibles (activa el modo compacto si estaba desactivado). Mientras editas, la cabecera no muestra ningún botón Hecho. Arrastra una tarjeta sobre otra para reordenar las tarjetas o usa los botones de mover a la izquierda y a la derecha de cada tarjeta. Los botones son la alternativa accesible y de teclado al arrastre, y <kbd>Esc</kbd> sale del modo de edición o cancela un arrastre sin cambiar el orden. El orden se guarda en este Mac y coincide con las filas de Ajustes → General → **Widgets del lanzador**. Si ocultas el último widget, el modo de edición se cierra; cuando no hay tarjetas seleccionadas, Ajustes no ofrece ninguna acción de edición.
 
-**Menú de puntos.** El botón … de cada tarjeta abre su menú con **Abrir**, **Mover a la izquierda**, **Mover a la derecha**, **Ajustes del widget…** cuando el widget tiene ajustes (Tiempo, Reproduciendo ahora y permisos de calendario para Mi agenda o Próximo evento), **Ocultar widget** y **Gestionar widgets…**. **Gestionar widgets…** abre Ajustes → General → Widgets del lanzador. Los menús se cierran con <kbd>Esc</kbd> o con un clic fuera y devuelven el foco al botón ….
+**Menú de puntos.** El botón … de cada tarjeta abre su menú con **Abrir**, **Mover a la izquierda**, **Mover a la derecha**, **Ajustes del widget…** cuando el widget tiene ajustes (Tiempo, Reproduciendo ahora, Mercados y permisos de calendario para Mi agenda o Próximo evento), **Ocultar widget** y **Gestionar widgets…**. **Gestionar widgets…** abre Ajustes → General → Widgets del lanzador. Los menús se cierran con <kbd>Esc</kbd> o con un clic fuera y devuelven el foco al botón ….
+
+Hay nueve widgets disponibles:
 
 | Widget | Qué muestra |
 | --- | --- |
@@ -49,6 +51,7 @@ Cada tarjeta es un panel translúcido con una vista previa de tus datos locales.
 | Tiempo | Temperatura actual, ciudad, estado, máxima y mínima, una gráfica de líneas por horas y las próximas 24 horas |
 | Mi agenda | Próximos eventos del calendario en una franja de 5 días y una línea temporal del día, con el evento siguiente |
 | Próximo evento | Tu siguiente evento o el que está en curso, con hora local, ubicación, cuenta atrás y acción de reunión |
+| Mercados | Tarjeta combinada de bolsa y cripto con vista previa de cotizaciones, variación diaria y minigráficas; la hoja de detalle separa las secciones **Acciones** y **Cripto** |
 
 ### Configurar el tiempo y el calendario
 
@@ -57,6 +60,12 @@ Ajustes → General → **Ciudad del tiempo** y **Unidad de temperatura** config
 Los widgets de calendario usan un ayudante nativo de EventKit incluido en la app. Al abrir el lanzador se consulta el estado del permiso sin preguntar; el aviso de permiso de calendario de macOS solo aparece cuando eliges explícitamente **Conectar calendario** en una tarjeta Sin determinar. Los estados denegado, restringido, no disponible y error explican lo ocurrido y ofrecen reintentar o abrir Ajustes del Sistema cuando corresponde. Los botones de reunión solo abren enlaces `http` o `https` validados y se ocultan cuando el evento no tiene enlace.
 
 Las notas se ordenan por estado de fijado y última edición; Ferrocast no guarda una fecha de apertura, así que el panel nunca las etiqueta como abiertas recientemente.
+
+### Configurar mercados
+
+Ajustes → General → **Mercados** configura el widget Mercados con los campos **Símbolos bursátiles** y **Criptomonedas**. Los valores predeterminados son `AAPL`, `MSFT` y `NVDA` para bolsa y `bitcoin`, `ethereum` y `solana` para cripto; deja un campo vacío para mostrar solo la otra categoría. Cada categoría admite hasta 6 entradas separadas por comas o espacios y entre los dos campos debe haber al menos un símbolo. Los símbolos bursátiles se recortan, se pasan a mayúsculas y se deduplican. Las entradas de cripto aceptan ids de CoinGecko o tickers comunes como `btc`, `eth` y `sol`, se recortan, se pasan a minúsculas, se normalizan a su id y se deduplican; el campo muestra un mensaje de validación si hay entradas no válidas o fuera de rango y no guarda datos inválidos. **Guardar** persiste la configuración normalizada `Settings.markets` y **Restablecer valores predeterminados** restaura la lista predeterminada; ambas acciones actualizan el widget al instante. La selección se guarda en este Mac junto con tus ajustes.
+
+El widget usa fuentes de datos públicas sin cuenta ni clave de API: la bolsa procede del endpoint de gráficos de Yahoo Finance y la cripto del endpoint de mercados de CoinGecko, por lo que tus símbolos configurados se envían a esos servicios públicos. El widget necesita conexión de red. Guarda en caché las cotizaciones durante 5 minutos y reintenta una actualización fallida a los 60 segundos; la hoja de detalle ofrece **Actualizar** y **Reintentar**, y los estados de error, sin conexión y ocupado explican lo ocurrido y mantienen visibles las cotizaciones guardadas cuando existen. Abrir la hoja de detalle y guardar o restablecer los símbolos actualiza los datos.
 
 Raycast Focus, Flight Tracker y los créditos de AI Usage **no** forman parte de esta entrega.
 
