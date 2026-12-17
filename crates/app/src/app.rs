@@ -2230,6 +2230,11 @@ impl App {
             events_loaded: self.widget_runtime.calendar.events_loaded,
             error: self.widget_runtime.calendar.error.clone(),
         };
+        let markets = launcher_widgets::MarketsCard {
+            loading: self.widget_runtime.markets.loading(),
+            snapshot: self.widget_runtime.markets.snapshot.clone(),
+            error: self.widget_runtime.markets.error,
+        };
         launcher_widgets::HomeState {
             widgets: self.settings.launcher_widgets.as_slice().to_vec(),
             recent_id: recent.as_ref().map(|r| r.id.clone()),
@@ -2242,6 +2247,7 @@ impl App {
             chats,
             weather,
             calendar,
+            markets,
             detail: self.widget_runtime.detail,
             edit: self.widget_runtime.edit,
             now,
@@ -2280,7 +2286,10 @@ impl App {
                     (self.fx.np_command)(cmd);
                 }
             }
-            HomeAction::OpenMediaSettings | HomeAction::OpenWidgetsSettings | HomeAction::OpenWeatherSettings => {
+            HomeAction::OpenMediaSettings
+            | HomeAction::OpenWidgetsSettings
+            | HomeAction::OpenWeatherSettings
+            | HomeAction::OpenMarketsSettings => {
                 // Media and widget management and weather configuration all live on General.
                 launcher_widgets::clear_widget_interaction(&self.ctx);
                 self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 0usize));
@@ -2291,6 +2300,10 @@ impl App {
                 self.widget_runtime.weather.last_attempt = None;
                 self.widget_runtime.weather.error = None;
                 self.widget_tick(Instant::now());
+            }
+            HomeAction::RetryMarkets => {
+                self.widget_runtime.markets.last_attempt = None;
+                self.widget_runtime.markets.error = None;
             }
             HomeAction::ConnectCalendar => {
                 // Explicit connect: the helper may show the EventKit permission prompt here.
@@ -2494,6 +2507,53 @@ impl App {
                 (self.fx.weather_resolve)(&self.bus, request, trimmed);
             }
         }
+    }
+
+    /// Clear cached markets data and any in-flight configuration marker so the next tick refetches.
+    pub(crate) fn clear_markets_config_state(&mut self) {
+        let m = &mut self.widget_runtime.markets;
+        m.config_seen = None;
+        m.snapshot = None;
+        m.error = None;
+        m.last_attempt = None;
+        self.widget_runtime.markets_stocks_draft = None;
+        self.widget_runtime.markets_crypto_draft = None;
+    }
+
+    /// Validate and save the Markets settings text fields. Valid input is normalized with the core
+    /// helpers, persisted through the debounced settings path and invalidates the markets runtime so
+    /// the next widget tick can refetch. Invalid input keeps the raw text as drafts and changes
+    /// neither the persisted configuration nor the runtime cache.
+    pub(crate) fn markets_save_config(&mut self, stocks_raw: &str, crypto_raw: &str) -> bool {
+        let parsed = ferrocast_core::markets::parse_stock_symbols(stocks_raw).and_then(|stocks| {
+            let crypto = ferrocast_core::markets::parse_crypto_ids(crypto_raw)?;
+            ferrocast_core::markets::normalize_markets_config(&ferrocast_core::widgets::MarketsConfig { stocks, crypto })
+        });
+        match parsed {
+            Ok(markets) => {
+                let mut s = self.settings.clone();
+                s.markets = markets;
+                self.widget_runtime.markets_stocks_draft = None;
+                self.widget_runtime.markets_crypto_draft = None;
+                self.commit_settings_debounced(s);
+                self.clear_markets_config_state();
+                true
+            }
+            Err(_) => {
+                self.widget_runtime.markets_stocks_draft = Some(stocks_raw.to_string());
+                self.widget_runtime.markets_crypto_draft = Some(crypto_raw.to_string());
+                false
+            }
+        }
+    }
+
+    /// Restore the default stock symbols and crypto assets, persist them and invalidate the
+    /// markets runtime so the next widget tick refetches.
+    pub(crate) fn markets_reset_defaults(&mut self) {
+        let mut s = self.settings.clone();
+        s.markets = ferrocast_core::widgets::MarketsConfig::default();
+        self.commit_settings_debounced(s);
+        self.clear_markets_config_state();
     }
 
     /// Open an existing Ask AI conversation from the Recent chats widget.

@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::launcher_widgets as lw;
 use ferrocast_core::nowplaying::{PlayState, Snapshot};
-use ferrocast_core::widgets::{Widget, Widgets};
+use ferrocast_core::widgets::{MarketsConfig, MarketsError, Widget, Widgets};
 
 fn render_compact(app: &mut App, events: Vec<Event>) -> (Vec<(String, Rect)>, f32) {
     let h = app.window_height();
@@ -1377,11 +1377,11 @@ fn schedule_groups_by_local_day_and_next_event_opens_only_safe_meeting_urls() {
 }
 
 #[test]
-fn settings_manages_all_eight_widgets_enforces_four_and_explains_the_cap() {
+fn settings_manages_all_nine_widgets_enforces_four_and_explains_the_cap() {
     let mut app = widget_settings_app(Widgets::all());
     settle(&mut app);
     let rows = drawn_rows(&app);
-    for want in ["Recent command", "Activity", "Now Playing", "Notes", "Recent chats", "Weather", "My Schedule", "Next Event"] {
+    for want in ["Recent command", "Activity", "Now Playing", "Notes", "Recent chats", "Weather", "My Schedule", "Next Event", "Markets"] {
         assert!(rows.contains(&(0, want.to_string())), "General lists `{want}`: {rows:?}");
     }
     // Add the fourth.
@@ -1483,6 +1483,9 @@ fn all_new_widgets_and_panels_are_translated_in_every_language() {
             app.widget_runtime.calendar.events =
                 vec![event_fixture("e", "Event", 1_700_000_000, 1_700_003_600, Some("https://meet.example/x"))];
             app.widget_runtime.detail = Some(Widget::NextEvent);
+            let _ = render_compact(&mut app, vec![]);
+            app.widget_runtime.markets.snapshot = Some(markets_snapshot(1_700_000_000));
+            app.widget_runtime.detail = Some(Widget::Markets);
             let _ = render_compact(&mut app, vec![]);
             let misses: Vec<String> = take_misses()
                 .into_iter()
@@ -2137,6 +2140,49 @@ fn now_playing_tile_shows_progress_times_state_and_controls() {
     assert!(fx_taken().contains(&"np cmd PlayPause".to_string()), "play/pause control stays actionable");
 }
 
+fn markets_snapshot(now: i64) -> ferrocast_core::widgets::MarketsSnapshot {
+    use ferrocast_core::widgets::{CryptoQuote, MarketsSnapshot, StockQuote};
+    MarketsSnapshot {
+        stocks: vec![
+            StockQuote {
+                symbol: "AAPL".into(),
+                name: "Apple Inc.".into(),
+                price: 190.25,
+                change_percent: 1.25,
+                currency: "USD".into(),
+                sparkline: vec![188.0, 189.0, 189.5, 190.0, 190.25],
+            },
+            StockQuote {
+                symbol: "MSFT".into(),
+                name: "Microsoft Corporation".into(),
+                price: 420.10,
+                change_percent: -0.75,
+                currency: "USD".into(),
+                sparkline: vec![421.0, 422.0, 421.5, 420.8, 420.1],
+            },
+        ],
+        crypto: vec![
+            CryptoQuote {
+                id: "bitcoin".into(),
+                symbol: "btc".into(),
+                name: "Bitcoin".into(),
+                price: 65000.5,
+                change_percent_24h: 2.5,
+                sparkline: vec![64000.0, 64500.0, 64800.0, 65000.5],
+            },
+            CryptoQuote {
+                id: "ethereum".into(),
+                symbol: "eth".into(),
+                name: "Ethereum".into(),
+                price: 3200.0,
+                change_percent_24h: -1.1,
+                sparkline: vec![3250.0, 3230.0, 3210.0, 3200.0],
+            },
+        ],
+        fetched_at: now,
+    }
+}
+
 fn rich_widget_app(widgets: Widgets, dark: bool) -> App {
     use chrono::Local;
     let today = Local::now().date_naive();
@@ -2169,6 +2215,9 @@ fn rich_widget_app(widgets: Widgets, dark: bool) -> App {
         event_fixture("e1", "Design review", local_ts(today, 10, 30), local_ts(today, 11, 0), None),
         event_fixture("e2", "Planning", local_ts(tomorrow, 10, 0), local_ts(tomorrow, 11, 0), None),
     ];
+    app.widget_runtime.markets.snapshot = Some(markets_snapshot(now));
+    app.widget_runtime.markets.error = None;
+    app.widget_runtime.markets.last_attempt = Some(Instant::now());
     app.notes = vec![note_fixture("p1", "Pinned note", 10, Some(5)), note_fixture("r1", "Recent note", 200, None)];
     app.chats = vec![chat_fixture("c-new", "Newer chat", now - 120), chat_fixture("c-old", "Older chat", now - 7200)];
     app.frecency.record("builtin:timers", "", now - 120);
@@ -2187,6 +2236,7 @@ fn assert_card_content(texts: &[(String, Rect)], widget: Widget, dark: bool) {
         Widget::Weather => vec!["High 41°", "Low 18°", "Partly cloudy"],
         Widget::MySchedule => vec!["Design review", "Next · 10:00 Planning"],
         Widget::NextEvent => vec!["Design review", "Today"],
+        Widget::Markets => vec!["AAPL", "BTC", "MSFT", "$190.25"],
     };
     for w in want {
         assert!(
@@ -2198,12 +2248,12 @@ fn assert_card_content(texts: &[(String, Rect)], widget: Widget, dark: bool) {
 }
 
 #[test]
-fn all_eight_widgets_render_in_three_across_and_four_in_2x2_in_both_themes() {
+fn all_nine_widgets_render_in_three_across_and_four_in_2x2_in_both_themes() {
     for dark in [true, false] {
         let groups_3 = [
             vec![Widget::RecentCommand, Widget::Activity, Widget::NowPlaying],
             vec![Widget::Notes, Widget::RecentChats, Widget::Weather],
-            vec![Widget::MySchedule, Widget::NextEvent],
+            vec![Widget::MySchedule, Widget::NextEvent, Widget::Markets],
         ];
         for group in groups_3 {
             let mut app = rich_widget_app(Widgets::new(group.clone()), dark);
@@ -2228,6 +2278,7 @@ fn all_eight_widgets_render_in_three_across_and_four_in_2x2_in_both_themes() {
         let groups_4 = [
             vec![Widget::RecentCommand, Widget::Activity, Widget::NowPlaying, Widget::Notes],
             vec![Widget::RecentChats, Widget::Weather, Widget::MySchedule, Widget::NextEvent],
+            vec![Widget::Weather, Widget::NowPlaying, Widget::Notes, Widget::Markets],
         ];
         for group in groups_4 {
             let mut app = rich_widget_app(Widgets::new(group.clone()), dark);
@@ -2498,7 +2549,7 @@ fn menu_open_matches_tile_body_actions_for_all_widgets() {
     assert_eq!(lw::hook(&app.ctx).unwrap().detail, Some(Widget::Weather));
 
     // Every other widget opens its detail sheet.
-    for widget in [Widget::Activity, Widget::Notes, Widget::RecentChats, Widget::MySchedule, Widget::NextEvent] {
+    for widget in [Widget::Activity, Widget::Notes, Widget::RecentChats, Widget::MySchedule, Widget::NextEvent, Widget::Markets] {
         let mut app = widget_app(Widgets::new([widget]));
         app.widget_runtime.calendar.started = true;
         app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
@@ -2550,6 +2601,14 @@ fn widget_settings_menu_item_is_context_specific() {
             "authorized calendar omits settings"
         );
     }
+
+    // Markets settings.
+    let mut app = widget_app(Widgets::new([Widget::Markets]));
+    open_widget_menu(&mut app, Widget::Markets);
+    assert!(menu_item(&app, "widget_settings").1);
+    click_menu_item(&mut app, "widget_settings");
+    assert!(matches!(app.view(), View::Settings));
+    assert_eq!(tab_of(&app), Some(0));
 
     // Widgets without context-specific settings omit the row.
     for widget in [Widget::RecentCommand, Widget::Activity, Widget::Notes, Widget::RecentChats] {
@@ -3053,6 +3112,7 @@ fn detail_screens_render_in_dark_and_light_with_glass_cards() {
             Widget::NextEvent,
             Widget::NowPlaying,
             Widget::Activity,
+            Widget::Markets,
         ] {
             let mut app = rich_widget_app(Widgets::new([widget]), dark);
             open_detail(&mut app, widget);
@@ -3170,6 +3230,9 @@ fn detail_sheet_copy_is_complete_in_all_seven_languages() {
             app.widget_runtime.calendar.events = vec![meeting];
             app.widget_runtime.detail = Some(Widget::NextEvent);
             let _ = render_compact(&mut app, vec![]);
+            app.widget_runtime.markets.snapshot = Some(markets_snapshot(1_700_000_000));
+            app.widget_runtime.detail = Some(Widget::Markets);
+            let _ = render_compact(&mut app, vec![]);
             let misses: Vec<String> = take_misses()
                 .into_iter()
                 .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian") && !m.starts_with("http"))
@@ -3177,4 +3240,385 @@ fn detail_sheet_copy_is_complete_in_all_seven_languages() {
             assert!(misses.is_empty(), "{lang:?} detail strings without translation: {misses:?}");
         });
     }
+}
+
+// ---- T3: Markets widget tile, detail, settings and localization
+
+fn open_market_detail(app: &mut App) {
+    app.widget_runtime.detail = Some(Widget::Markets);
+    frame(app);
+}
+
+#[test]
+fn markets_tile_shows_stock_and_crypto_quotes_changes_sparklines_without_overlap() {
+    let now = 1_700_000_000;
+    let mut app = widget_app(Widgets::new([Widget::Markets]));
+    freeze_home_now(&mut app, now);
+    app.widget_runtime.markets.snapshot = Some(markets_snapshot(now));
+    app.widget_runtime.markets.last_attempt = Some(Instant::now());
+    let d = compact_details(&mut app, vec![]);
+    let texts = compact_texts(&mut app, vec![]);
+    for want in ["Markets", "AAPL", "BTC", "MSFT", "$190.25", "$65,000.50", "$420.10", "▲ +1.25%", "▲ +2.50%", "▼ -0.75%"] {
+        assert!(has_text(&texts, want), "Markets tile missing `{want}`: {texts:?}");
+    }
+    let hook = lw::hook(&app.ctx).unwrap();
+    let tile = tile_rect(&app, Widget::Markets);
+    let dots = dots_rect(&app, Widget::Markets);
+    assert_eq!(hook.market_sparklines.len(), 3, "one sparkline per preview quote with data");
+    for spark in &hook.market_sparklines {
+        assert!(tile.contains_rect(*spark), "sparkline inside the tile: {spark:?} vs {tile:?}");
+        assert!(!spark.intersects(dots), "sparkline never touches the dots menu: {spark:?} vs {dots:?}");
+    }
+    for want in ["AAPL", "$190.25", "▲ +1.25%"] {
+        let r = text_rect(&texts, want);
+        assert!(tile.contains_rect(r), "quote text `{want}` inside tile: {r:?} vs {tile:?}");
+        assert!(!r.intersects(dots), "quote text `{want}` clear of dots: {r:?} vs {dots:?}");
+        for spark in &hook.market_sparklines {
+            assert!(!r.intersects(*spark), "quote text `{want}` does not overlap sparkline: {r:?} vs {spark:?}");
+        }
+    }
+    let pos = d.texts.iter().find(|(t, _, _)| t == "▲ +1.25%").unwrap().2;
+    let neg = d.texts.iter().find(|(t, _, _)| t == "▼ -0.75%").unwrap().2;
+    assert_ne!(pos, neg, "positive and negative changes use distinct colours");
+    assert!(pos.g() > pos.r(), "positive change is green-tinted: {pos:?}");
+    assert!(neg.r() > neg.g(), "negative change is red-tinted: {neg:?}");
+}
+
+#[test]
+fn markets_detail_shows_sections_quotes_refresh_settings_and_states() {
+    let now = 1_700_000_000;
+    let mut app = widget_app(Widgets::new([Widget::Markets]));
+    freeze_home_now(&mut app, now);
+    app.widget_runtime.markets.snapshot = Some(markets_snapshot(now));
+    app.widget_runtime.markets.error = Some(MarketsError::Offline);
+    app.widget_runtime.markets.last_attempt = Some(Instant::now());
+    open_detail(&mut app, Widget::Markets);
+    let d = compact_details(&mut app, vec![]);
+    let texts = compact_texts(&mut app, vec![]);
+    for want in [
+        "Back",
+        "Markets",
+        "Stocks",
+        "Crypto",
+        "AAPL",
+        "Apple Inc.",
+        "$190.25",
+        "▲ +1.25%",
+        "MSFT",
+        "Microsoft Corporation",
+        "$420.10",
+        "▼ -0.75%",
+        "BTC",
+        "Bitcoin",
+        "$65,000.50",
+        "▲ +2.50%",
+        "ETH",
+        "Ethereum",
+        "$3,200.00",
+        "▼ -1.10%",
+        "Updated just now",
+        "Could not refresh · showing cached markets",
+        "Refresh",
+        "Markets settings",
+    ] {
+        assert!(has_text(&texts, want), "Markets detail missing `{want}`: {texts:?}");
+    }
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(hook.detail_market_sparklines.len(), 4, "stock 5-day and crypto 7-day sparklines");
+    for key in [
+        "back",
+        "markets-refresh",
+        "markets-settings",
+        "market:stock:AAPL",
+        "market:stock:MSFT",
+        "market:crypto:bitcoin",
+        "market:crypto:ethereum",
+    ] {
+        assert!(has_detail_row(&app, key), "missing Markets detail row `{key}`");
+    }
+    let panel = hook.detail_panel.unwrap();
+    for spark in &hook.detail_market_sparklines {
+        assert!(panel.contains_rect(*spark), "detail sparkline inside sheet: {spark:?} vs {panel:?}");
+    }
+    let pos = d.texts.iter().find(|(t, _, _)| t == "▲ +1.25%").unwrap().2;
+    let neg = d.texts.iter().find(|(t, _, _)| t == "▼ -0.75%").unwrap().2;
+    assert_ne!(pos, neg, "detail changes keep positive/negative colours");
+
+    // Refresh retry clears the cached error and attempt for the next tick.
+    click_detail(&mut app, "markets-refresh");
+    assert_eq!(app.widget_runtime.markets.error, None);
+    assert_eq!(app.widget_runtime.markets.last_attempt, None);
+    assert!(app.widget_runtime.markets.snapshot.is_some(), "cached snapshot stays visible while refreshing");
+    // Settings opens General and closes the detail.
+    app.widget_runtime.markets.error = Some(MarketsError::Offline);
+    click_detail(&mut app, "markets-settings");
+    assert!(matches!(app.view(), View::Settings));
+    assert_eq!(tab_of(&app), Some(0));
+    assert_eq!(app.widget_runtime.detail, None);
+
+    // A single non-empty category draws only its own section.
+    let mut stocks_only = widget_app(Widgets::new([Widget::Markets]));
+    let mut snap = markets_snapshot(now);
+    snap.crypto.clear();
+    stocks_only.widget_runtime.markets.snapshot = Some(snap);
+    open_market_detail(&mut stocks_only);
+    let texts = compact_texts(&mut stocks_only, vec![]);
+    assert!(has_text(&texts, "Stocks") && has_text(&texts, "AAPL"), "{texts:?}");
+    assert!(!has_text(&texts, "Crypto"), "empty crypto section omitted: {texts:?}");
+    let mut crypto_only = widget_app(Widgets::new([Widget::Markets]));
+    let mut snap = markets_snapshot(now);
+    snap.stocks.clear();
+    crypto_only.widget_runtime.markets.snapshot = Some(snap);
+    open_market_detail(&mut crypto_only);
+    let texts = compact_texts(&mut crypto_only, vec![]);
+    assert!(has_text(&texts, "Crypto") && has_text(&texts, "Bitcoin"), "{texts:?}");
+    assert!(!has_text(&texts, "Stocks"), "empty stocks section omitted: {texts:?}");
+}
+
+#[test]
+fn markets_loading_error_empty_states_have_retry_and_settings_affordances() {
+    // Loading state.
+    let mut loading = widget_app(Widgets::new([Widget::Markets]));
+    loading.widget_runtime.markets.request = 1;
+    loading.widget_runtime.markets.last_attempt = Some(Instant::now());
+    let texts = compact_texts(&mut loading, vec![]);
+    assert!(has_text(&texts, "Loading markets…"), "{texts:?}");
+    open_market_detail(&mut loading);
+    assert!(lw::hook(&loading.ctx).unwrap().detail_state.is_some());
+    assert!(has_text(&compact_texts(&mut loading, vec![]), "Loading markets…"));
+    assert!(has_detail_row(&loading, "markets-settings"));
+    click_detail(&mut loading, "markets-settings");
+    assert!(matches!(loading.view(), View::Settings));
+    assert_eq!(tab_of(&loading), Some(0));
+
+    // Error tile: message + retry affordance clears the error/attempt.
+    let mut error = widget_app(Widgets::new([Widget::Markets]));
+    error.widget_runtime.markets.error = Some(MarketsError::Offline);
+    error.widget_runtime.markets.last_attempt = Some(Instant::now());
+    let texts = compact_texts(&mut error, vec![]);
+    assert!(has_text(&texts, "Markets service unreachable"), "{texts:?}");
+    assert!(has_text(&texts, "Retry"), "error tile has a retry affordance: {texts:?}");
+    let retry = text_rect(&texts, "Retry");
+    click_compact(&mut error, retry.center());
+    assert_eq!(error.widget_runtime.markets.error, None, "tile retry clears the error");
+    assert_eq!(error.widget_runtime.markets.last_attempt, None);
+    let texts = compact_texts(&mut error, vec![]);
+    assert!(has_text(&texts, "No market data yet"), "after retry the empty state is shown: {texts:?}");
+
+    // Error detail: state card with retry and settings keys.
+    error.widget_runtime.markets.error = Some(MarketsError::RateLimited);
+    open_market_detail(&mut error);
+    assert!(lw::hook(&error.ctx).unwrap().detail_state.is_some());
+    let texts = compact_texts(&mut error, vec![]);
+    assert!(has_text(&texts, "Markets service busy, try again later"), "{texts:?}");
+    assert!(has_detail_row(&error, "markets-refresh") && has_detail_row(&error, "markets-settings"));
+    click_detail(&mut error, "markets-refresh");
+    assert_eq!(error.widget_runtime.markets.error, None);
+    assert_eq!(error.widget_runtime.markets.last_attempt, None);
+
+    // Empty detail: state card, no data message, retry and settings.
+    let mut empty = widget_app(Widgets::new([Widget::Markets]));
+    empty.widget_runtime.markets.snapshot = Some(ferrocast_core::widgets::MarketsSnapshot::default());
+    open_market_detail(&mut empty);
+    let texts = compact_texts(&mut empty, vec![]);
+    assert!(has_text(&texts, "No market data yet"), "{texts:?}");
+    assert!(lw::hook(&empty.ctx).unwrap().detail_state.is_some());
+    assert!(has_detail_row(&empty, "markets-refresh") && has_detail_row(&empty, "markets-settings"));
+}
+
+#[test]
+fn markets_settings_validate_normalize_persist_reset_and_invalidate_runtime_without_network() {
+    let mut app = settings_app(0, egui::ThemePreference::Dark);
+    settle(&mut app);
+    assert!(drawn_rows(&app).contains(&(0, "Markets".to_string())), "General draws the Markets widget row");
+    assert!(drawn_rows(&app).contains(&(0, "Markets settings".to_string())), "General draws Markets settings");
+    assert!(drawn_rows(&app).contains(&(0, "Stock symbols".to_string())));
+    assert!(drawn_rows(&app).contains(&(0, "Crypto assets".to_string())));
+
+    // Invalid drafts change nothing and are kept as drafts for the user.
+    let before = app.settings.clone();
+    assert!(!app.markets_save_config("AAPL$", "btc"));
+    assert!(!app.markets_save_config("", ""));
+    assert!(!app.markets_save_config("A,B,C,D,E,F,G", "btc"));
+    assert!(!app.markets_save_config("AAPL", "btc,eth,sol,bnb,xrp,ada,doge"));
+    assert_eq!(app.settings, before, "invalid Markets settings are never persisted");
+    assert_eq!(app.widget_runtime.markets_stocks_draft.as_deref(), Some("AAPL"));
+
+    // Valid input normalizes case/order/aliases/dedup and persists through the debounced settings path.
+    let now = 1_700_000_000;
+    app.widget_runtime.markets.config_seen = Some(MarketsConfig::default());
+    app.widget_runtime.markets.request = 7;
+    app.widget_runtime.markets.last_attempt = Some(Instant::now());
+    app.widget_runtime.markets.snapshot = Some(markets_snapshot(now));
+    app.widget_runtime.markets.error = Some(MarketsError::Offline);
+    assert!(app.markets_save_config(" aapl, msft, aapl, ^gspc ", "btc, ETH, bitcoin, sol"));
+    assert_eq!(
+        app.settings.markets,
+        MarketsConfig {
+            stocks: vec!["AAPL".into(), "MSFT".into(), "^GSPC".into()],
+            crypto: vec!["bitcoin".into(), "ethereum".into(), "solana".into()],
+        }
+    );
+    assert_eq!(app.widget_runtime.markets.config_seen, None, "config changes invalidate config_seen");
+    assert_eq!(app.widget_runtime.markets.snapshot, None, "snapshot cleared so next tick refetches");
+    assert_eq!(app.widget_runtime.markets.error, None, "fetch error cleared");
+    assert_eq!(app.widget_runtime.markets.last_attempt, None, "last attempt cleared");
+    assert_eq!(app.widget_runtime.markets.request, 7, "T2 fetch request counter remains owned by the runtime");
+    assert!(app.widget_runtime.markets_stocks_draft.is_none() && app.widget_runtime.markets_crypto_draft.is_none());
+    app.flush_saves_now();
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.markets, app.settings.markets, "normalized Markets config persisted to disk");
+
+    // UI Save uses the same path with drafts.
+    app.widget_runtime.markets_stocks_draft = Some("tsla nvda".into());
+    app.widget_runtime.markets_crypto_draft = Some("btc".into());
+    settle(&mut app);
+    click_row_button(&mut app, "Markets settings", "Save");
+    app.flush_saves_now();
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.markets, MarketsConfig { stocks: vec!["TSLA".into(), "NVDA".into()], crypto: vec!["bitcoin".into()] });
+
+    // UI Reset defaults restores defaults, persists and invalidates runtime.
+    app.widget_runtime.markets.snapshot = Some(markets_snapshot(now));
+    app.widget_runtime.markets.error = Some(MarketsError::Offline);
+    app.widget_runtime.markets.config_seen = Some(saved.markets.clone());
+    app.widget_runtime.markets.last_attempt = Some(Instant::now());
+    settle(&mut app);
+    click_row_button(&mut app, "Markets settings", "Reset defaults");
+    app.flush_saves_now();
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.markets, MarketsConfig::default());
+    assert_eq!(app.widget_runtime.markets.config_seen, None);
+    assert_eq!(app.widget_runtime.markets.snapshot, None);
+    assert_eq!(app.widget_runtime.markets.error, None);
+    assert_eq!(app.widget_runtime.markets.last_attempt, None);
+
+    // General "Reset this tab" restores Markets defaults too.
+    let mut reset = fixture();
+    reset.settings.markets = MarketsConfig { stocks: vec!["TSLA".into()], crypto: vec!["bitcoin".into()] };
+    assert!(reset.reset_settings_tab(0));
+    assert_eq!(reset.settings.markets, MarketsConfig::default());
+    assert!(RESET_FIELDS.iter().any(|(tab, fields)| *tab == 0 && fields.contains(&"markets")), "General reset includes markets");
+}
+
+#[test]
+fn markets_settings_search_and_all_seven_languages_render_localized_strings() {
+    use ferrocast_core::i18n::{take_misses, tr_in, with_language, Lang};
+    const KEYS: &[&str] = &[
+        "Markets",
+        "Stocks",
+        "Crypto",
+        "Markets settings",
+        "Updated {when}",
+        "Loading markets…",
+        "No market data yet",
+        "Could not refresh · showing cached markets",
+        "Markets service unreachable",
+        "Markets service busy, try again later",
+        "Markets service error",
+        "Could not read the market data",
+        "No market data for these symbols",
+        "Check stock and crypto symbols in Settings",
+        "Reset defaults",
+        "Stock symbols",
+        "Crypto assets",
+        "Configure stock symbols and crypto assets for the Markets widget.",
+        "Up to 6 comma-separated tickers. Default: AAPL, MSFT, NVDA.",
+        "Up to 6 comma-separated CoinGecko ids or tickers. Default: bitcoin, ethereum, solana.",
+        "The Markets widget shows stocks and crypto together. Use CoinGecko ids such as bitcoin or common tickers such as btc. At most 6 per category and at least one symbol in total.",
+        "Enter valid symbols: 1-6 per category",
+        "e.g. AAPL, MSFT, NVDA",
+        "e.g. bitcoin, ethereum, solana",
+        "Shows a few stock and crypto quotes with daily change and sparklines.",
+    ];
+    for lang in Lang::ALL {
+        for key in KEYS {
+            let translated = tr_in(key, lang);
+            if lang == Lang::En {
+                assert_eq!(translated.as_ref(), *key, "English source key");
+            } else {
+                assert_ne!(translated.as_ref(), *key, "{lang:?} missing {key:?}");
+            }
+        }
+    }
+    for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
+        with_language(lang, || {
+            let now = 1_700_000_000;
+            let _ = take_misses();
+            let mut app = widget_app(Widgets::new([Widget::Markets]));
+            freeze_home_now(&mut app, now);
+            app.widget_runtime.markets.snapshot = Some(markets_snapshot(now));
+            let _ = render_compact(&mut app, vec![]);
+            app.widget_runtime.detail = Some(Widget::Markets);
+            app.widget_runtime.markets.error = Some(MarketsError::Offline);
+            let _ = render_compact(&mut app, vec![]);
+            app.widget_runtime.markets.snapshot = None;
+            app.widget_runtime.markets.error = None;
+            app.widget_runtime.markets.last_attempt = Some(Instant::now());
+            let _ = render_compact(&mut app, vec![]);
+            app.widget_runtime.markets.last_attempt = None;
+            app.widget_runtime.markets.error = Some(MarketsError::RateLimited);
+            let _ = render_compact(&mut app, vec![]);
+            app.widget_runtime.markets.error = None;
+            let _ = render_compact(&mut app, vec![]);
+            let _ = take_misses();
+            let mut settings = widget_settings_app(Widgets::all());
+            settings.widget_runtime.markets_stocks_draft = Some("AAPL$".into());
+            settings.widget_runtime.markets_crypto_draft = Some("btc".into());
+            settle(&mut settings);
+            for row in ["Markets settings", "Stock symbols", "Crypto assets"] {
+                reach_settings_row(&mut settings, row);
+                let _ = render_texts(&mut settings, vec![]);
+            }
+            let misses: Vec<String> = take_misses()
+                .into_iter()
+                .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian") && !m.starts_with("http"))
+                .collect();
+            assert!(misses.is_empty(), "{lang:?} Markets strings without translation: {misses:?}");
+        });
+    }
+    with_language(Lang::Es, || {
+        let now = 1_700_000_000;
+        let mut detail = widget_app(Widgets::new([Widget::Markets]));
+        freeze_home_now(&mut detail, now);
+        detail.widget_runtime.markets.snapshot = Some(markets_snapshot(now));
+        open_detail(&mut detail, Widget::Markets);
+        let texts: Vec<String> = compact_texts(&mut detail, vec![]).into_iter().map(|(t, _)| t).collect();
+        for key in ["Markets", "Stocks", "Crypto", "Refresh", "Markets settings"] {
+            let want = tr(key).into_owned();
+            assert!(texts.contains(&want), "Spanish detail missing `{want}`: {texts:?}");
+        }
+        let mut settings = widget_settings_app(Widgets::all());
+        settings.widget_runtime.markets_stocks_draft = Some("AAPL$".into());
+        settings.widget_runtime.markets_crypto_draft = Some("btc".into());
+        settle(&mut settings);
+        let mut texts = Vec::new();
+        for row in ["Markets settings", "Stock symbols", "Crypto assets"] {
+            reach_settings_row(&mut settings, row);
+            texts.extend(render_texts(&mut settings, vec![]).into_iter().map(|(t, _)| t));
+        }
+        for key in [
+            "Markets",
+            "Markets settings",
+            "Stock symbols",
+            "Crypto assets",
+            "Configure stock symbols and crypto assets for the Markets widget.",
+            "Save",
+            "Reset defaults",
+            "Enter valid symbols: 1-6 per category",
+        ] {
+            let want = tr(key).into_owned();
+            assert!(texts.contains(&want), "Spanish settings missing `{want}`: {texts:?}");
+        }
+    });
+    let titles = result_titles(&searching(0, "markets"));
+    for want in ["Markets", "Markets settings", "Stock symbols", "Crypto assets"] {
+        assert!(titles.contains(&want.to_string()), "`markets` finds {want}: {titles:?}");
+    }
+    with_language(Lang::Es, || {
+        let titles = result_titles(&searching(0, "mercados"));
+        for want in ["Markets", "Markets settings", "Stock symbols", "Crypto assets"] {
+            assert!(titles.contains(&want.to_string()), "`mercados` finds {want} in Spanish: {titles:?}");
+        }
+    });
 }

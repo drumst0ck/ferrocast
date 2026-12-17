@@ -196,6 +196,96 @@ pub const ENTRIES: &[Entry] = &[
             "meeting",
         ],
     ),
+    e(
+        0,
+        "Markets",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "markets",
+            "market",
+            "stocks",
+            "stock",
+            "crypto",
+            "coins",
+            "finance",
+            "bolsa",
+            "acciones",
+            "cripto",
+            "criptomonedas",
+            "mercados",
+        ],
+    ),
+    e(
+        0,
+        "Markets settings",
+        &[
+            "markets",
+            "market",
+            "stocks",
+            "stock",
+            "crypto",
+            "cryptocurrency",
+            "coins",
+            "quotes",
+            "finance",
+            "yahoo",
+            "coingecko",
+            "settings",
+            "bolsa",
+            "acciones",
+            "cripto",
+            "criptomonedas",
+            "mercados",
+        ],
+    ),
+    e(
+        0,
+        "Stock symbols",
+        &[
+            "markets",
+            "stocks",
+            "stock",
+            "symbols",
+            "tickers",
+            "finance",
+            "yahoo",
+            "quotes",
+            "shares",
+            "bolsa",
+            "acciones",
+            "mercados",
+            "stock symbols",
+        ],
+    ),
+    e(
+        0,
+        "Crypto assets",
+        &[
+            "markets",
+            "crypto",
+            "cryptocurrency",
+            "coins",
+            "bitcoin",
+            "ethereum",
+            "solana",
+            "coingecko",
+            "assets",
+            "tickers",
+            "cripto",
+            "criptomonedas",
+            "mercados",
+            "crypto assets",
+        ],
+    ),
     e(0, "Weather city", &["weather", "forecast", "city", "location", "open-meteo", "temperature", "manual", "geocoding"]),
     e(0, "Weather unit", &["weather", "temperature", "unit", "celsius", "fahrenheit", "degrees", "forecast"]),
     e(0, "Launch at login", &["startup", "start", "boot", "login item", "autostart"]),
@@ -596,6 +686,26 @@ mod tests {
             assert_ne!(es, "Now Playing");
             assert!(titles(&es).contains(&(0, "Now Playing")), "{es:?} finds the Now Playing row");
             assert!(titles("widgets").contains(&(0, "Activity")), "English keywords still work in Spanish");
+        });
+    }
+
+    #[test]
+    fn the_markets_settings_are_searchable_in_english_and_spanish() {
+        use crate::i18n::{with_language, Lang};
+        let hits = titles("markets");
+        for want in ["Markets", "Markets settings", "Stock symbols", "Crypto assets"] {
+            assert!(hits.contains(&(0, want)), "`markets` finds {want:?}: {hits:?}");
+        }
+        assert!(titles("stocks").contains(&(0, "Stock symbols")));
+        assert!(titles("stock symbols").contains(&(0, "Stock symbols")));
+        assert!(titles("crypto").contains(&(0, "Crypto assets")));
+        assert!(titles("crypto assets").contains(&(0, "Crypto assets")));
+        with_language(Lang::Es, || {
+            let hits = titles("mercados");
+            for want in ["Markets", "Markets settings", "Stock symbols", "Crypto assets"] {
+                assert!(hits.contains(&(0, want)), "`mercados` finds {want:?} in Spanish: {hits:?}");
+            }
+            assert!(titles("cripto").contains(&(0, "Crypto assets")), "Spanish keyword finds crypto: {:?}", titles("cripto"));
         });
     }
 

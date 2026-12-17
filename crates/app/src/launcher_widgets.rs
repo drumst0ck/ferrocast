@@ -12,7 +12,10 @@ use ferrocast_core::i18n::{tr, trf};
 use ferrocast_core::nowplaying::{Media, PlayState};
 use ferrocast_core::placeholders::format_unicode;
 use ferrocast_core::weather::{Weather, WeatherCondition, WeatherError};
-use ferrocast_core::widgets::{Activity, ChatSummary, NoteSummary, NotesSummary, TemperatureUnit, WeatherConfig, Widget};
+use ferrocast_core::widgets::{
+    Activity, ChatSummary, CryptoQuote, MarketsConfig, MarketsError, MarketsSnapshot, NoteSummary, NotesSummary, StockQuote,
+    TemperatureUnit, WeatherConfig, Widget,
+};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -85,8 +88,13 @@ pub struct WidgetRuntime {
     pub edit: bool,
     pub weather: WeatherRuntime,
     pub calendar: CalendarRuntime,
+    pub markets: MarketsRuntime,
     /// Unsaved text in the Settings → Weather city field (`None`: show the persisted city).
     pub city_draft: Option<String>,
+    /// Unsaved text in the Settings → Markets stock symbols field.
+    pub markets_stocks_draft: Option<String>,
+    /// Unsaved text in the Settings → Markets crypto assets field.
+    pub markets_crypto_draft: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -100,6 +108,22 @@ pub struct WeatherRuntime {
     pub resolving: bool,
     pub resolve_error: Option<WeatherError>,
     pub resolve_request: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MarketsRuntime {
+    pub config_seen: Option<MarketsConfig>,
+    pub request: u64,
+    pub last_attempt: Option<Instant>,
+    pub snapshot: Option<MarketsSnapshot>,
+    pub error: Option<MarketsError>,
+}
+
+impl MarketsRuntime {
+    /// Loading while no snapshot or error exists and a fetch attempt has started.
+    pub fn loading(&self) -> bool {
+        self.snapshot.is_none() && self.error.is_none() && self.last_attempt.is_some()
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -128,6 +152,13 @@ pub struct WeatherCard {
 }
 
 #[derive(Clone, Debug, Default)]
+pub struct MarketsCard {
+    pub loading: bool,
+    pub snapshot: Option<MarketsSnapshot>,
+    pub error: Option<MarketsError>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct CalendarCard {
     pub status: Option<AccessStatus>,
     pub status_loading: bool,
@@ -150,6 +181,7 @@ pub struct HomeState {
     pub chats: Vec<ChatSummary>,
     pub weather: WeatherCard,
     pub calendar: CalendarCard,
+    pub markets: MarketsCard,
     pub detail: Option<Widget>,
     pub edit: bool,
     pub now: i64,
@@ -168,6 +200,8 @@ pub enum HomeAction {
     OpenWidgetsSettings,
     OpenWeatherSettings,
     RetryWeather,
+    OpenMarketsSettings,
+    RetryMarkets,
     ConnectCalendar,
     RetryCalendar,
     OpenCalendarSettings,
@@ -713,6 +747,7 @@ enum MenuEntry {
 fn widget_settings_action(widget: Widget, state: &HomeState) -> Option<HomeAction> {
     match widget {
         Widget::Weather => Some(HomeAction::OpenWeatherSettings),
+        Widget::Markets => Some(HomeAction::OpenMarketsSettings),
         Widget::NowPlaying => Some(HomeAction::OpenMediaSettings),
         Widget::MySchedule | Widget::NextEvent if state.calendar.status != Some(AccessStatus::Authorized) => {
             Some(HomeAction::OpenCalendarSettings)
@@ -971,6 +1006,7 @@ fn paint_tile_content(
             draw_weather_tile(ui, g, rect, state, rec);
             None
         }
+        Widget::Markets => draw_markets_tile(ui, g, index, rect, state, rec, interactive),
         Widget::MySchedule => {
             draw_schedule_tile(ui, g, rect, state, rec);
             None
@@ -1295,6 +1331,8 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
             detail_rows: vec![],
             detail_hourly: vec![],
             detail_days: vec![],
+            market_sparklines: vec![],
+            detail_market_sparklines: vec![],
             detail_state: None,
             detail_artwork: None,
             detail_progress: None,
@@ -1327,6 +1365,8 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
         hook.detail_rows = rec.detail_rows;
         hook.detail_hourly = rec.detail_hourly;
         hook.detail_days = rec.detail_days;
+        hook.market_sparklines = rec.market_sparklines;
+        hook.detail_market_sparklines = rec.detail_market_sparklines;
         hook.detail_state = rec.detail_state;
         hook.detail_artwork = rec.detail_artwork;
         hook.detail_progress = rec.detail_progress;
@@ -1361,6 +1401,8 @@ struct TileRecords {
     detail_rows: Vec<(String, Rect)>,
     detail_hourly: Vec<Rect>,
     detail_days: Vec<Rect>,
+    market_sparklines: Vec<Rect>,
+    detail_market_sparklines: Vec<Rect>,
     detail_state: Option<Rect>,
     detail_artwork: Option<Rect>,
     detail_progress: Option<(Rect, f32)>,
@@ -1400,6 +1442,7 @@ fn tile_title(widget: Widget, state: &HomeState) -> String {
                 tr("Weather").into_owned()
             }
         }
+        Widget::Markets => tr("Markets").into_owned(),
         other => tr(widget_label(other)).into_owned(),
     }
 }
@@ -1540,6 +1583,7 @@ fn body_action(widget: Widget, state: &HomeState) -> Option<HomeAction> {
                 HomeAction::OpenDetail(Widget::Weather)
             })
         }
+        Widget::Markets => Some(HomeAction::OpenDetail(Widget::Markets)),
         other => Some(HomeAction::OpenDetail(other)),
     }
 }
@@ -1652,6 +1696,402 @@ fn paint_tile_icon(p: &egui::Painter, widget: Widget, c: Pos2, color: Color32) {
                 vec![Pos2::new(c.x + 4.0, c.y - 5.0), Pos2::new(c.x + 6.5, c.y - 5.0), Pos2::new(c.x + 6.5, c.y - 2.5)],
                 s,
             ));
+        }
+        Widget::Markets => paint_markets_glyph(p, c, 10.5, color),
+    }
+}
+
+fn paint_markets_glyph(p: &egui::Painter, c: Pos2, size: f32, color: Color32) {
+    let s = Stroke::new((size * 0.13).clamp(1.1, 1.7), color);
+    let k = size / 10.0;
+    let at = |x: f32, y: f32| Pos2::new(c.x + x * k, c.y + y * k);
+    p.add(egui::Shape::line(vec![at(-5.0, -4.5), at(-5.0, 4.5), at(5.0, 4.5)], s));
+    p.add(egui::Shape::line(vec![at(-3.4, 2.2), at(-0.8, -0.5), at(1.2, -1.2), at(4.4, -4.0)], s));
+    p.add(egui::Shape::line(vec![at(2.2, -4.0), at(4.4, -4.0), at(4.4, -1.8)], s));
+}
+
+#[derive(Clone)]
+struct MarketRow {
+    symbol: String,
+    name: String,
+    price: f64,
+    change: f64,
+    currency: String,
+    sparkline: Vec<f64>,
+}
+
+fn stock_market_row(q: &StockQuote) -> MarketRow {
+    MarketRow {
+        symbol: q.symbol.trim().to_ascii_uppercase(),
+        name: if q.name.trim().is_empty() { q.symbol.trim().to_string() } else { q.name.clone() },
+        price: q.price,
+        change: q.change_percent,
+        currency: q.currency.clone(),
+        sparkline: q.sparkline.clone(),
+    }
+}
+
+fn crypto_market_row(q: &CryptoQuote) -> MarketRow {
+    let symbol = if q.symbol.trim().is_empty() { q.id.trim().to_ascii_uppercase() } else { q.symbol.trim().to_ascii_uppercase() };
+    MarketRow {
+        symbol,
+        name: if q.name.trim().is_empty() { q.id.clone() } else { q.name.clone() },
+        price: q.price,
+        change: q.change_percent_24h,
+        currency: "USD".into(),
+        sparkline: q.sparkline.clone(),
+    }
+}
+
+fn preview_market_rows(snapshot: &MarketsSnapshot, max: usize) -> Vec<MarketRow> {
+    let mut out = Vec::new();
+    let (mut si, mut ci) = (0usize, 0usize);
+    while out.len() < max && (si < snapshot.stocks.len() || ci < snapshot.crypto.len()) {
+        if si < snapshot.stocks.len() {
+            out.push(stock_market_row(&snapshot.stocks[si]));
+            si += 1;
+        }
+        if out.len() >= max {
+            break;
+        }
+        if ci < snapshot.crypto.len() {
+            out.push(crypto_market_row(&snapshot.crypto[ci]));
+            ci += 1;
+        }
+    }
+    out
+}
+
+fn group_thousands(digits: &str) -> String {
+    let mut out = String::new();
+    let len = digits.len();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (len - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn format_market_price(price: f64, currency: &str) -> String {
+    if !price.is_finite() {
+        return "—".into();
+    }
+    let abs = price.abs();
+    let decimals = if abs > 0.0 && abs < 0.01 {
+        6
+    } else if abs < 1.0 {
+        4
+    } else {
+        2
+    };
+    let raw = format!("{:.*}", decimals, abs);
+    let (int, frac) = raw.split_once('.').unwrap_or((&raw, ""));
+    let grouped = group_thousands(int);
+    let body = if frac.is_empty() { grouped } else { format!("{grouped}.{frac}") };
+    let sign = if price < 0.0 { "-" } else { "" };
+    let currency = currency.trim();
+    if currency.is_empty() || currency.eq_ignore_ascii_case("USD") {
+        format!("{sign}${body}")
+    } else {
+        format!("{sign}{body} {currency}")
+    }
+}
+
+fn format_market_change(change: f64) -> String {
+    if !change.is_finite() {
+        return "—".into();
+    }
+    let arrow = if change > 0.0 {
+        "▲"
+    } else if change < 0.0 {
+        "▼"
+    } else {
+        "•"
+    };
+    let sign = if change > 0.0 { "+" } else { "" };
+    format!("{arrow} {sign}{change:.2}%")
+}
+
+fn market_change_color(change: f64, g: &Glass) -> Color32 {
+    if change > 0.0 {
+        if g.dark {
+            Color32::from_rgb(89, 212, 153)
+        } else {
+            Color32::from_rgb(10, 96, 56)
+        }
+    } else if change < 0.0 {
+        if g.dark {
+            Color32::from_rgb(255, 140, 140)
+        } else {
+            Color32::from_rgb(164, 26, 26)
+        }
+    } else {
+        g.text3
+    }
+}
+
+fn paint_market_sparkline(p: &egui::Painter, rect: Rect, values: &[f64], color: Color32, g: &Glass) -> bool {
+    let values: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
+    if values.len() < 2 || rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return false;
+    }
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for v in &values {
+        lo = lo.min(*v);
+        hi = hi.max(*v);
+    }
+    if !lo.is_finite() || !hi.is_finite() {
+        return false;
+    }
+    let _ = g;
+    let span = (hi - lo).max(f64::EPSILON);
+    let pad = 1.5;
+    let count = values.len();
+    let pts: Vec<Pos2> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let x = rect.min.x + rect.width() * (i as f32 / (count - 1) as f32);
+            let y = rect.max.y - pad - (((*v - lo) / span) as f32) * (rect.height() - 2.0 * pad);
+            Pos2::new(x, y)
+        })
+        .collect();
+    p.add(egui::Shape::line(pts.clone(), Stroke::new(1.5, color)));
+    if let Some(last) = pts.last() {
+        p.circle_filled(*last, 1.8, color);
+    }
+    true
+}
+
+fn draw_markets_tile(
+    ui: &mut Ui,
+    g: &Glass,
+    index: usize,
+    rect: Rect,
+    state: &HomeState,
+    rec: &mut TileRecords,
+    interactive: bool,
+) -> Option<HomeAction> {
+    let c = content_rect(rect);
+    let m = &state.markets;
+    if let Some(snapshot) = &m.snapshot {
+        let rows = preview_market_rows(snapshot, 3);
+        if !rows.is_empty() {
+            let row_h = (c.height() / rows.len() as f32).clamp(24.0, 36.0);
+            let narrow = c.width() < 250.0;
+            let (left_w, right_w) = if narrow { (72.0, 70.0) } else { (130.0, 112.0) };
+            for (i, row) in rows.iter().enumerate() {
+                let y = c.min.y + i as f32 * row_h;
+                let change_color = market_change_color(row.change, g);
+                let spark = Rect::from_min_max(
+                    Pos2::new(c.min.x + left_w + 4.0, y + 7.0),
+                    Pos2::new((c.max.x - right_w - 4.0).max(c.min.x + left_w + 12.0), y + row_h - 7.0),
+                );
+                let p = ui.painter();
+                if i > 0 {
+                    p.hline(c.min.x..=c.max.x, y, Stroke::new(1.0, g.track));
+                }
+                let sf = FontId::proportional(10.5);
+                let shown_symbol = elide_text(p, &row.symbol, sf.clone(), left_w - 2.0);
+                p.text(Pos2::new(c.min.x, y + 11.0), Align2::LEFT_CENTER, shown_symbol, sf, g.text);
+                let nf = FontId::proportional(8.3);
+                let shown_name = elide_text(p, &row.name, nf.clone(), left_w - 2.0);
+                p.text(Pos2::new(c.min.x, y + 24.0), Align2::LEFT_CENTER, shown_name, nf, g.text3);
+                let pf = FontId::proportional(10.5);
+                let price = format_market_price(row.price, &row.currency);
+                let shown_price = elide_text(p, &price, pf.clone(), right_w);
+                p.text(Pos2::new(c.max.x, y + 11.0), Align2::RIGHT_CENTER, shown_price, pf, g.text);
+                let cf = FontId::proportional(9.3);
+                let change = format_market_change(row.change);
+                let shown_change = elide_text(p, &change, cf.clone(), right_w);
+                p.text(Pos2::new(c.max.x, y + 24.0), Align2::RIGHT_CENTER, shown_change, cf, change_color);
+                if paint_market_sparkline(p, spark, &row.sparkline, change_color, g) {
+                    rec.market_sparklines.push(spark);
+                }
+            }
+            return None;
+        }
+    }
+    let (message, retry) = if m.loading {
+        (tr("Loading markets…").into_owned(), false)
+    } else if let Some(e) = m.error {
+        (markets_error_text(e), true)
+    } else {
+        (tr("No market data yet").into_owned(), true)
+    };
+    {
+        let p = ui.painter();
+        let glyph_c = Pos2::new(c.min.x + 10.0, c.min.y + 10.0);
+        paint_markets_glyph(p, glyph_c, 20.0, if m.error.is_some() { g.accent_text } else { g.text3 });
+        let msg_font = FontId::proportional(11.5);
+        let shown = elide_text(p, &message, msg_font.clone(), c.width());
+        p.text(
+            Pos2::new(c.min.x, c.min.y + 30.0),
+            Align2::LEFT_CENTER,
+            shown,
+            msg_font,
+            if m.error.is_some() { g.accent_text } else { g.text2 },
+        );
+    }
+    if !retry {
+        return None;
+    }
+    let label = tr("Retry").into_owned();
+    let font = FontId::proportional(10.5);
+    let w = ui.painter().layout_no_wrap(label.clone(), font.clone(), g.text).size().x + 26.0;
+    let r = Rect::from_min_size(Pos2::new(c.min.x, c.min.y + 50.0), Vec2::new(w, 24.0));
+    let clicked = if interactive {
+        ui.interact(r, Id::new(("widget-markets-retry", index)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    } else {
+        false
+    };
+    let p = ui.painter();
+    p.rect_filled(r, 8.0, g.chrome);
+    p.rect_stroke(r, 8.0, Stroke::new(1.0, g.tile_border), StrokeKind::Inside);
+    p.text(r.center(), Align2::CENTER_CENTER, label, font, g.text2);
+    clicked.then_some(HomeAction::RetryMarkets)
+}
+
+fn draw_market_quote_card(ui: &mut Ui, g: &Glass, rec: &mut TileRecords, row: &MarketRow, key: &str, card_w: f32, card_h: f32) {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::hover());
+    rec.detail_rows.push((key.to_string(), rect));
+    let change_color = market_change_color(row.change, g);
+    let p = ui.painter();
+    paint_glass_card(p, rect, 13.0, g, resp.hovered(), false);
+    let left = rect.min.x + 12.0;
+    let name_w = (card_w * 0.36).clamp(72.0, 158.0);
+    let sf = FontId::proportional(13.0);
+    let shown_symbol = elide_text(p, &row.symbol, sf.clone(), name_w);
+    p.text(Pos2::new(left, rect.min.y + 21.0), Align2::LEFT_CENTER, shown_symbol, sf, g.text);
+    let nf = FontId::proportional(10.5);
+    let shown_name = elide_text(p, &row.name, nf.clone(), name_w);
+    p.text(Pos2::new(left, rect.min.y + 40.0), Align2::LEFT_CENTER, shown_name, nf, g.text3);
+    let right_w = (card_w * 0.29).clamp(76.0, 124.0);
+    let right = rect.max.x - 12.0;
+    let pf = FontId::proportional(13.0);
+    let price = format_market_price(row.price, &row.currency);
+    let shown_price = elide_text(p, &price, pf.clone(), right_w);
+    p.text(Pos2::new(right, rect.min.y + 21.0), Align2::RIGHT_CENTER, shown_price, pf, g.text);
+    let cf = FontId::proportional(11.0);
+    let change = format_market_change(row.change);
+    let shown_change = elide_text(p, &change, cf.clone(), right_w);
+    p.text(Pos2::new(right, rect.min.y + 40.0), Align2::RIGHT_CENTER, shown_change, cf, change_color);
+    let spark_left = rect.min.x + name_w + 16.0;
+    let spark_right = rect.max.x - right_w - 16.0;
+    if spark_right - spark_left >= 24.0 {
+        let spark = Rect::from_min_max(Pos2::new(spark_left, rect.min.y + 14.0), Pos2::new(spark_right, rect.max.y - 14.0));
+        if paint_market_sparkline(p, spark, &row.sparkline, change_color, g) {
+            rec.detail_market_sparklines.push(spark);
+        }
+    }
+}
+
+fn draw_market_cards_grid(ui: &mut Ui, g: &Glass, rec: &mut TileRecords, rows: &[(MarketRow, String)]) {
+    let gap = 10.0;
+    let width = ui.available_width().max(160.0);
+    let card_w = ((width - gap) / 2.0).max(120.0);
+    let mut i = 0usize;
+    while i < rows.len() {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (row, key) in rows.iter().skip(i).take(2) {
+                draw_market_quote_card(ui, g, rec, row, key, card_w, 56.0);
+            }
+        });
+        i += 2;
+    }
+}
+
+fn draw_markets_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut TileRecords, action: &mut Option<HomeAction>) {
+    let m = &state.markets;
+    ui.spacing_mut().item_spacing.y = 8.0;
+    let has_data = m.snapshot.as_ref().is_some_and(|s| !s.stocks.is_empty() || !s.crypto.is_empty());
+    if has_data {
+        let snapshot = m.snapshot.as_ref().unwrap();
+        let width = ui.available_width().max(160.0);
+        let (hero, _) = ui.allocate_exact_size(Vec2::new(width, 104.0), Sense::hover());
+        let refresh_label = tr("Refresh").into_owned();
+        let settings_label = tr("Markets settings").into_owned();
+        let btn_font = FontId::proportional(11.5);
+        let refresh_w = ui.painter().layout_no_wrap(refresh_label.clone(), btn_font.clone(), g.text).size().x + 26.0;
+        let settings_w = ui.painter().layout_no_wrap(settings_label.clone(), btn_font.clone(), g.text).size().x + 26.0;
+        let settings_rect = Rect::from_min_size(Pos2::new(hero.max.x - 14.0 - settings_w, hero.max.y - 40.0), Vec2::new(settings_w, 28.0));
+        let refresh_rect =
+            Rect::from_min_size(Pos2::new(settings_rect.min.x - 8.0 - refresh_w, hero.max.y - 40.0), Vec2::new(refresh_w, 28.0));
+        let title = tr(widget_label(Widget::Markets)).into_owned();
+        let updated = trf("Updated {when}", &[("when", &relative_time(state.now, snapshot.fetched_at))]);
+        let warning = m.error.is_some().then(|| tr("Could not refresh · showing cached markets").into_owned());
+        {
+            let p = ui.painter();
+            paint_glass_card(p, hero, 16.0, g, false, true);
+            let badge = Rect::from_min_size(Pos2::new(hero.min.x + 14.0, hero.min.y + 14.0), Vec2::splat(44.0));
+            p.rect_filled(badge, 13.0, g.accent_soft);
+            p.rect_stroke(badge, 13.0, Stroke::new(1.0, g.accent_line), StrokeKind::Inside);
+            paint_markets_glyph(p, badge.center(), 24.0, g.accent_text);
+            let tx = badge.max.x + 12.0;
+            let tf = FontId::proportional(20.0);
+            p.text(Pos2::new(tx, hero.min.y + 31.0), Align2::LEFT_CENTER, title, tf, g.text);
+            let sf = FontId::proportional(11.0);
+            p.text(Pos2::new(tx, hero.min.y + 53.0), Align2::LEFT_CENTER, updated, sf, g.text3);
+            if let Some(warning) = &warning {
+                let wf = FontId::proportional(10.5);
+                let max_w = (hero.max.x - 16.0 - tx).max(80.0);
+                let shown = elide_text(p, warning, wf.clone(), max_w);
+                p.text(Pos2::new(tx, hero.min.y + 74.0), Align2::LEFT_CENTER, shown, wf, g.accent_text);
+            }
+        }
+        if detail_button_at(ui, g, refresh_rect, &refresh_label, "markets-refresh", true, &mut rec.detail_rows) {
+            *action = Some(HomeAction::RetryMarkets);
+        }
+        if detail_button_at(ui, g, settings_rect, &settings_label, "markets-settings", false, &mut rec.detail_rows) {
+            *action = Some(HomeAction::OpenMarketsSettings);
+        }
+        if !snapshot.stocks.is_empty() {
+            detail_section(ui, g, &tr("Stocks"));
+            let rows: Vec<(MarketRow, String)> =
+                snapshot.stocks.iter().map(|q| (stock_market_row(q), format!("market:stock:{}", q.symbol))).collect();
+            draw_market_cards_grid(ui, g, rec, &rows);
+        }
+        if !snapshot.crypto.is_empty() {
+            detail_section(ui, g, &tr("Crypto"));
+            let rows: Vec<(MarketRow, String)> =
+                snapshot.crypto.iter().map(|q| (crypto_market_row(q), format!("market:crypto:{}", q.id))).collect();
+            draw_market_cards_grid(ui, g, rec, &rows);
+        }
+        return;
+    }
+    let (icon, message, actions) = if m.loading {
+        (
+            StateIcon::Loading,
+            tr("Loading markets…").into_owned(),
+            vec![StateAction::new(tr("Markets settings").into_owned(), "markets-settings", false)],
+        )
+    } else if let Some(e) = m.error {
+        (
+            StateIcon::Error,
+            markets_error_text(e),
+            vec![
+                StateAction::new(tr("Retry").into_owned(), "markets-refresh", true),
+                StateAction::new(tr("Markets settings").into_owned(), "markets-settings", false),
+            ],
+        )
+    } else {
+        (
+            StateIcon::Markets,
+            tr("No market data yet").into_owned(),
+            vec![
+                StateAction::new(tr("Retry").into_owned(), "markets-refresh", true),
+                StateAction::new(tr("Markets settings").into_owned(), "markets-settings", false),
+            ],
+        )
+    };
+    if let Some(clicked) = detail_state_card(ui, g, icon, &message, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0) {
+        match clicked.as_str() {
+            "markets-refresh" => *action = Some(HomeAction::RetryMarkets),
+            "markets-settings" => *action = Some(HomeAction::OpenMarketsSettings),
+            _ => {}
         }
     }
 }
@@ -2515,6 +2955,7 @@ fn draw_recent_chats_tile(ui: &Ui, g: &Glass, rect: Rect, state: &HomeState) {
 #[derive(Clone, Copy)]
 enum StateIcon {
     Weather,
+    Markets,
     Calendar,
     Media,
     Notes,
@@ -2530,6 +2971,7 @@ fn paint_state_glyph(p: &egui::Painter, c: Pos2, r: f32, icon: StateIcon, g: &Gl
     let s = Stroke::new(1.7, color);
     match icon {
         StateIcon::Weather => paint_weather_glyph(p, c, r * 2.3, WeatherCondition::PartlyCloudy, g),
+        StateIcon::Markets => paint_markets_glyph(p, c, r * 1.5, color),
         StateIcon::Calendar => {
             let rect = Rect::from_center_size(c, Vec2::new(r * 2.0, r * 1.75));
             p.rect_stroke(rect, 2.5, s, StrokeKind::Inside);
@@ -2730,6 +3172,18 @@ fn detail_subtitle(widget: Widget, state: &HomeState) -> String {
             state.chats.first().map(|c| trf("Last answer · {when}", &[("when", &relative_time(state.now, c.updated))])).unwrap_or_default()
         }
         Widget::Activity => tr("Last 7 days").into_owned(),
+        Widget::Markets => {
+            let m = &state.markets;
+            if let Some(snapshot) = &m.snapshot {
+                trf("Updated {when}", &[("when", &relative_time(state.now, snapshot.fetched_at))])
+            } else if m.loading {
+                tr("Loading…").into_owned()
+            } else if let Some(e) = m.error {
+                markets_error_text(e)
+            } else {
+                String::new()
+            }
+        }
         Widget::RecentCommand => String::new(),
     }
 }
@@ -2830,6 +3284,7 @@ fn draw_detail(
                 Widget::Notes => draw_notes_detail(ui, &g, state, rec, &mut action),
                 Widget::RecentChats => draw_chats_detail(ui, &g, state, rec, &mut action),
                 Widget::Weather => draw_weather_detail(ui, &g, state, rec, &mut action),
+                Widget::Markets => draw_markets_detail(ui, &g, state, rec, &mut action),
                 Widget::MySchedule => draw_schedule_detail(ui, &g, state, rec, &mut action),
                 Widget::NextEvent => draw_next_event_detail(ui, &g, state, rec, &mut action),
                 Widget::NowPlaying => draw_now_playing_detail(ui, &g, state, rec, &mut action),
@@ -3712,6 +4167,7 @@ pub fn widget_label(widget: Widget) -> &'static str {
         W::Weather => "Weather",
         W::MySchedule => "My Schedule",
         W::NextEvent => "Next Event",
+        W::Markets => "Markets",
     }
 }
 
@@ -3749,6 +4205,21 @@ pub fn weather_error_key(e: WeatherError) -> &'static str {
 
 pub fn weather_error_text(e: WeatherError) -> String {
     tr(weather_error_key(e)).into_owned()
+}
+
+pub fn markets_error_key(e: MarketsError) -> &'static str {
+    match e {
+        MarketsError::InvalidConfig => "Check stock and crypto symbols in Settings",
+        MarketsError::Offline => "Markets service unreachable",
+        MarketsError::RateLimited => "Markets service busy, try again later",
+        MarketsError::Http(_) => "Markets service error",
+        MarketsError::Parse => "Could not read the market data",
+        MarketsError::NoData => "No market data for these symbols",
+    }
+}
+
+pub fn markets_error_text(e: MarketsError) -> String {
+    tr(markets_error_key(e)).into_owned()
 }
 
 fn hour_label(weather: &Weather, ts: i64) -> String {
@@ -3827,6 +4298,8 @@ pub fn record_chrome(ctx: &Context, chrome: ChromeRects) {
                 detail_rows: vec![],
                 detail_hourly: vec![],
                 detail_days: vec![],
+                market_sparklines: vec![],
+                detail_market_sparklines: vec![],
                 detail_state: None,
                 detail_artwork: None,
                 detail_progress: None,
@@ -3879,6 +4352,8 @@ pub struct HomeHook {
     pub detail_rows: Vec<(String, Rect)>,
     pub detail_hourly: Vec<Rect>,
     pub detail_days: Vec<Rect>,
+    pub market_sparklines: Vec<Rect>,
+    pub detail_market_sparklines: Vec<Rect>,
     pub detail_state: Option<Rect>,
     pub detail_artwork: Option<Rect>,
     pub detail_progress: Option<(Rect, f32)>,

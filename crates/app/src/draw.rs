@@ -744,6 +744,7 @@ fn dev_screenshot(ctx: &Context, app: &mut App) {
                     Ok("schedule") => vec![Widget::MySchedule],
                     Ok("next") => vec![Widget::NextEvent],
                     Ok("nowplaying") => vec![Widget::NowPlaying],
+                    Ok("markets") => vec![Widget::Markets],
                     _ => Widget::DEFAULT.to_vec(),
                 };
                 app.settings.launcher_widgets = Widgets::new(selection);
@@ -824,6 +825,63 @@ fn dev_screenshot(ctx: &Context, app: &mut App) {
                         })
                         .collect(),
                 });
+                app.widget_runtime.markets.config_seen = Some(app.settings.markets.clone());
+                app.widget_runtime.markets.last_attempt = Some(Instant::now());
+                app.widget_runtime.markets.snapshot = Some(ferrocast_core::widgets::MarketsSnapshot {
+                    stocks: vec![
+                        ferrocast_core::widgets::StockQuote {
+                            symbol: "AAPL".into(),
+                            name: "Apple Inc.".into(),
+                            price: 190.25,
+                            change_percent: 1.25,
+                            currency: "USD".into(),
+                            sparkline: vec![188.0, 189.0, 189.5, 190.0, 190.25],
+                        },
+                        ferrocast_core::widgets::StockQuote {
+                            symbol: "MSFT".into(),
+                            name: "Microsoft Corporation".into(),
+                            price: 420.10,
+                            change_percent: -0.75,
+                            currency: "USD".into(),
+                            sparkline: vec![421.0, 422.0, 421.5, 420.8, 420.1],
+                        },
+                        ferrocast_core::widgets::StockQuote {
+                            symbol: "NVDA".into(),
+                            name: "NVIDIA Corporation".into(),
+                            price: 125.40,
+                            change_percent: 2.10,
+                            currency: "USD".into(),
+                            sparkline: vec![123.0, 124.0, 124.4, 125.0, 125.4],
+                        },
+                    ],
+                    crypto: vec![
+                        ferrocast_core::widgets::CryptoQuote {
+                            id: "bitcoin".into(),
+                            symbol: "btc".into(),
+                            name: "Bitcoin".into(),
+                            price: 65000.5,
+                            change_percent_24h: 2.5,
+                            sparkline: vec![64000.0, 64500.0, 64800.0, 65000.5],
+                        },
+                        ferrocast_core::widgets::CryptoQuote {
+                            id: "ethereum".into(),
+                            symbol: "eth".into(),
+                            name: "Ethereum".into(),
+                            price: 3200.0,
+                            change_percent_24h: -1.1,
+                            sparkline: vec![3250.0, 3230.0, 3210.0, 3200.0],
+                        },
+                        ferrocast_core::widgets::CryptoQuote {
+                            id: "solana".into(),
+                            symbol: "sol".into(),
+                            name: "Solana".into(),
+                            price: 150.25,
+                            change_percent_24h: 0.8,
+                            sparkline: vec![148.0, 149.0, 149.5, 150.25],
+                        },
+                    ],
+                    fetched_at: now,
+                });
                 app.widget_runtime.calendar.started = true;
                 app.widget_runtime.calendar.status = Some(ferrocast_core::calendar::AccessStatus::Authorized);
                 app.widget_runtime.calendar.events_loaded = true;
@@ -878,6 +936,7 @@ fn dev_screenshot(ctx: &Context, app: &mut App) {
                     Ok("next") => Some(Widget::NextEvent),
                     Ok("nowplaying") => Some(Widget::NowPlaying),
                     Ok("activity") => Some(Widget::Activity),
+                    Ok("markets") => Some(Widget::Markets),
                     _ => None,
                 };
             }
@@ -7382,6 +7441,14 @@ impl App {
         }
         let mut weather_city_changed = false;
         let mut weather_save = false;
+        let mut markets_stocks =
+            self.widget_runtime.markets_stocks_draft.clone().unwrap_or_else(|| self.settings.markets.stocks.join(", "));
+        let mut markets_crypto =
+            self.widget_runtime.markets_crypto_draft.clone().unwrap_or_else(|| self.settings.markets.crypto.join(", "));
+        let mut markets_stocks_changed = false;
+        let mut markets_crypto_changed = false;
+        let mut markets_save = false;
+        let mut markets_reset = false;
         let mut edit_widgets_act = false;
         let edit_mode_active = self.widget_runtime.edit;
         let mut reset_req: Option<usize> = None;
@@ -7915,6 +7982,63 @@ impl App {
                         }
                         ui.add_space(10.0);
                         note(ui, pal, "The Weather widget uses a manual city through Open-Meteo and never asks for your device location.");
+                        ui.add_space(14.0);
+                        section(ui, pal, "Markets");
+                        {
+                            let invalid = !markets_drafts_valid(&markets_stocks, &markets_crypto);
+                            group(ui, pal, |ui| {
+                                let chip = invalid.then_some((StatusKind::Error, "Enter valid symbols: 1-6 per category"));
+                                row_chip(
+                                    ui,
+                                    pal,
+                                    "Markets settings",
+                                    "Configure stock symbols and crypto assets for the Markets widget.",
+                                    chip,
+                                    |ui| {
+                                        if small_btn(ui, pal, "Save") {
+                                            markets_save = true;
+                                        }
+                                        if small_btn(ui, pal, "Reset defaults") {
+                                            markets_reset = true;
+                                        }
+                                    },
+                                );
+                                row_stacked_chip(
+                                    ui,
+                                    pal,
+                                    "Stock symbols",
+                                    "Up to 6 comma-separated tickers. Default: AAPL, MSFT, NVDA.",
+                                    None,
+                                    |ui| {
+                                        let r = field(ui, pal, &mut markets_stocks, 260.0, "e.g. AAPL, MSFT, NVDA", false);
+                                        if r.changed() {
+                                            markets_stocks_changed = true;
+                                        }
+                                        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                                            markets_save = true;
+                                        }
+                                    },
+                                );
+                                row_stacked_chip(
+                                    ui,
+                                    pal,
+                                    "Crypto assets",
+                                    "Up to 6 comma-separated CoinGecko ids or tickers. Default: bitcoin, ethereum, solana.",
+                                    None,
+                                    |ui| {
+                                        let r = field(ui, pal, &mut markets_crypto, 260.0, "e.g. bitcoin, ethereum, solana", false);
+                                        if r.changed() {
+                                            markets_crypto_changed = true;
+                                        }
+                                        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                                            markets_save = true;
+                                        }
+                                    },
+                                );
+                            });
+                        }
+                        ui.add_space(10.0);
+                        note(ui, pal, "The Markets widget shows stocks and crypto together. Use CoinGecko ids such as bitcoin or common tickers such as btc. At most 6 per category and at least one symbol in total.");
                         ui.add_space(14.0);
                         section(ui, pal, "Notch player");
                         group(ui, pal, |ui| {
@@ -9175,6 +9299,15 @@ impl App {
         if weather_save {
             self.weather_save_city(&weather_city);
         }
+        if markets_stocks_changed || markets_crypto_changed {
+            self.widget_runtime.markets_stocks_draft = Some(markets_stocks.clone());
+            self.widget_runtime.markets_crypto_draft = Some(markets_crypto.clone());
+        }
+        if markets_reset {
+            self.markets_reset_defaults();
+        } else if markets_save {
+            self.markets_save_config(&markets_stocks, &markets_crypto);
+        }
     }
 }
 
@@ -9206,7 +9339,18 @@ fn launcher_widget_description(widget: ferrocast_core::widgets::Widget) -> &'sta
         Widget::Weather => "Current temperature and the next 24 hours for a city you set in Settings.",
         Widget::MySchedule => "Upcoming calendar events, grouped by day.",
         Widget::NextEvent => "Your next or ongoing calendar event with its time and meeting link.",
+        Widget::Markets => "Shows a few stock and crypto quotes with daily change and sparklines.",
     }
+}
+
+/// Whether the raw Markets settings text fields parse and validate with the core helpers.
+fn markets_drafts_valid(stocks_raw: &str, crypto_raw: &str) -> bool {
+    ferrocast_core::markets::parse_stock_symbols(stocks_raw)
+        .and_then(|stocks| {
+            let crypto = ferrocast_core::markets::parse_crypto_ids(crypto_raw)?;
+            ferrocast_core::markets::normalize_markets_config(&ferrocast_core::widgets::MarketsConfig { stocks, crypto })
+        })
+        .is_ok()
 }
 
 // ---- settings widgets: a tone-stepped card of rows, each with a title, a description and its control.
@@ -10978,6 +11122,7 @@ const RESET_FIELDS: [(usize, &[&str]); 4] = [
             "compact_mode",
             "launcher_widgets",
             "weather",
+            "markets",
             "launch_at_login",
             "drop_wheel",
             "wheel_convert_key",
@@ -11148,6 +11293,9 @@ impl App {
         self.settings_undo = Some((tab, self.settings.clone(), Instant::now()));
         self.commit_settings(new);
         self.widget_runtime.city_draft = None;
+        if tab == 0 {
+            self.clear_markets_config_state();
+        }
         // the Languages field keeps what was typed in egui temp data: show the restored value
         self.ctx.data_mut(|d| d.remove::<(Vec<String>, String)>(Id::new(TRANSLATE_LANGS_BUF)));
         self.toast(RESET_TOAST);
@@ -11161,6 +11309,9 @@ impl App {
         let back = with_tab_fields_from(&self.settings, &old, tab);
         self.commit_settings(back);
         self.widget_runtime.city_draft = None;
+        if tab == 0 {
+            self.clear_markets_config_state();
+        }
         self.ctx.data_mut(|d| d.remove::<(Vec<String>, String)>(Id::new(TRANSLATE_LANGS_BUF)));
         self.toast("Previous settings restored");
         true
