@@ -119,3 +119,43 @@ fn s15_a_corrupt_local_storage_file_refuses_writes_and_is_kept() {
     let r = app.ext_call("other", 1, 2, "localStorage.setItem", &json!({"key":"k","value":"v"}));
     assert!(matches!(r, ext_glue::Reply::Now(Ok(Value::Null))));
 }
+
+#[test]
+fn widget_extensions_in_the_ferrocast_widgets_dir_are_discovered_and_use_name_keyed_state() {
+    let mut app = fixture();
+    let widgets_root = ferrocast_core::storage::widgets_extensions_dir(&app.store.root);
+    let ext_dir = widgets_root.join("local-widget-ext");
+    std::fs::create_dir_all(&ext_dir).unwrap();
+    std::fs::write(
+        ext_dir.join("package.json"),
+        r#"{"name":"local-widget-ext","title":"Local Widget Extension","widgets":[{"name":"card","title":"Card","preferences":[{"name":"token","type":"password","title":"Token","required":true}]}]}"#,
+    )
+    .unwrap();
+    app.settings.run_raycast_extensions = true;
+    app.ext_ensure_loaded();
+    let m = app.ext.manifests().iter().find(|m| m.name == "local-widget-ext").expect("widget-only extension is discovered");
+    assert!(m.commands.is_empty());
+    assert_eq!(m.widgets.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), vec!["card"]);
+    assert!(app.ext_command_items().iter().all(|i| !i.id.starts_with("ext:local-widget-ext:")), "widgets are not launcher commands");
+    // existing toggles are keyed by manifest name for extensions from either root
+    app.settings.raycast_extensions_disabled = vec!["local-widget-ext".into()];
+    assert!(!app.ext_enabled("local-widget-ext"));
+    app.settings.raycast_extensions_disabled.clear();
+    // existing preference storage is keyed by manifest name as well
+    let mut saved = serde_json::Map::new();
+    saved.insert("token".into(), json!("secret"));
+    storage::save_preferences(&app.store.root, &m.name, &saved).unwrap();
+    assert_eq!(storage::load_preferences(&app.store.root, "local-widget-ext")["token"], json!("secret"));
+    // settings changed forces a rescan: a newly installed widget extension appears
+    let second = widgets_root.join("second-widget-ext");
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(
+        second.join("package.json"),
+        r#"{"name":"second-widget-ext","title":"Second Widget Extension","widgets":[{"name":"card"}]}"#,
+    )
+    .unwrap();
+    app.ext_settings_changed();
+    app.ext_ensure_loaded();
+    assert!(app.ext.manifests().iter().any(|m| m.name == "second-widget-ext"), "rescan sees the new widget extension");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}

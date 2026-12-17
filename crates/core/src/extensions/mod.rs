@@ -10,6 +10,10 @@ pub mod sidecar;
 pub mod storage;
 pub mod view;
 
+/// Ferrocast-owned widget extensions folder (`<data root>/widgets`), re-exported for extension
+/// tooling and the installer alongside discovery.
+pub use crate::storage::widgets_extensions_dir;
+
 /// The bundled JavaScript runtime (built from `extensions-runtime/`, committed as dist/runtime.js).
 pub const RUNTIME_JS: &str = include_str!("../../../../extensions-runtime/dist/runtime.js");
 

@@ -142,6 +142,13 @@ impl Store {
     }
 }
 
+/// Root folder for Ferrocast-owned widget extensions: `<data_root>/widgets`. The child name is a
+/// fixed literal, so the path cannot escape the data root. Discovery and the widget installer
+/// share this helper so they always agree on the location.
+pub fn widgets_extensions_dir(data_root: &Path) -> PathBuf {
+    data_root.join("widgets")
+}
+
 /// Built-in items have fixed ids so every Mac (and every launch) means the same item.
 fn with_id<T>(mut item: T, set: impl FnOnce(&mut T, String), id: &str) -> T {
     set(&mut item, id.to_string());
@@ -279,6 +286,13 @@ mod tests {
         assert_eq!(bodies, ["{first", "{second", "{third"]);
         assert!(!store.path("notes.json").exists());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn widgets_extensions_dir_is_a_fixed_child_of_the_data_root() {
+        assert_eq!(widgets_extensions_dir(Path::new("/data")), PathBuf::from("/data/widgets"));
+        assert_eq!(widgets_extensions_dir(Path::new("/data/")), PathBuf::from("/data/widgets"));
+        assert_eq!(widgets_extensions_dir(Path::new("/")), PathBuf::from("/widgets"));
     }
 
     #[test]

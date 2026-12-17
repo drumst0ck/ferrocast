@@ -348,6 +348,22 @@ fn raycast_extensions_dir() -> Option<PathBuf> {
     dirs::home_dir().map(|h| h.join(".config/raycast/extensions"))
 }
 
+/// Manifests discovered from both the Ferrocast-owned widgets directory and the Raycast extensions
+/// directory. Deduplication is by manifest `name`: if the same extension name exists in both
+/// roots, the Ferrocast-owned copy wins. Toggles, saved preferences and LocalStorage are keyed by
+/// manifest name, so they always address that preferred copy. A missing root contributes nothing;
+/// the result is sorted by title (case-insensitive) then folder, matching single-root discovery.
+fn scan_extension_manifests(raycast_dir: Option<&std::path::Path>, widgets_dir: &std::path::Path) -> Vec<Manifest> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<Manifest> = manifest::discover(widgets_dir)
+        .into_iter()
+        .chain(raycast_dir.map(manifest::discover).unwrap_or_default())
+        .filter(|m| seen.insert(m.name.clone()))
+        .collect();
+    out.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then_with(|| a.dir.cmp(&b.dir)));
+    out
+}
+
 pub(crate) fn map_shortcut(s: &view::Shortcut) -> Option<(Modifiers, Key)> {
     let mut m = Modifiers::NONE;
     for x in &s.modifiers {
@@ -424,7 +440,9 @@ impl App {
             return;
         }
         self.ext.loaded = true;
-        self.ext.manifests = raycast_extensions_dir().map(|d| manifest::discover(&d)).unwrap_or_default();
+        let raycast = raycast_extensions_dir();
+        let widgets = ferrocast_core::storage::widgets_extensions_dir(&self.store.root);
+        self.ext.manifests = scan_extension_manifests(raycast.as_deref(), &widgets);
         if !self.ext.node_checked {
             self.ext_rescan_node_if_needed();
         }
@@ -1495,5 +1513,50 @@ mod tests {
         assert!(matches!(ext_view_for(Some(&ViewModel::Form(view::FormView::default()))), View::ExtForm));
         assert!(matches!(ext_view_for(Some(&ViewModel::List(ListView::default()))), View::ExtList));
         assert!(matches!(ext_view_for(None), View::ExtList));
+    }
+
+    fn write_ext(root: &std::path::Path, dir: &str, body: &str) {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+        std::fs::write(root.join(dir).join("package.json"), body).unwrap();
+    }
+
+    #[test]
+    fn dual_root_discovery_prefers_ferrocast_widgets_and_dedupes_by_name() {
+        let base = std::env::temp_dir().join(format!("fc-ext-dual-{}", uuid::Uuid::new_v4()));
+        let raycast = base.join("raycast");
+        let widgets = base.join("widgets");
+        write_ext(&raycast, "same-uuid", r#"{"name":"same","title":"Raycast Copy","commands":[{"name":"r","mode":"view"}]}"#);
+        write_ext(&raycast, "raycast-only", r#"{"name":"raycast-only","title":"Beta Raycast","commands":[{"name":"r","mode":"view"}]}"#);
+        write_ext(&widgets, "same-uuid", r#"{"name":"same","title":"Widgets Copy","widgets":[{"name":"w"}]}"#);
+        write_ext(&widgets, "widgets-only", r#"{"name":"widgets-only","title":"Alpha Widgets","widgets":[{"name":"w"}]}"#);
+        let found = scan_extension_manifests(Some(&raycast), &widgets);
+        assert_eq!(
+            found.iter().map(|m| (m.name.as_str(), m.title.as_str())).collect::<Vec<_>>(),
+            vec![("widgets-only", "Alpha Widgets"), ("raycast-only", "Beta Raycast"), ("same", "Widgets Copy")],
+            "widgets root wins duplicate names, result sorted by title"
+        );
+        let same = found.iter().find(|m| m.name == "same").unwrap();
+        assert_eq!(same.dir, widgets.join("same-uuid"), "the Ferrocast-owned copy is kept");
+        assert!(!same.widgets.is_empty());
+        // same input in another insertion order gives the same deterministic order
+        let again = scan_extension_manifests(Some(&raycast), &widgets);
+        assert_eq!(found, again);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn dual_root_discovery_tolerates_missing_or_empty_roots() {
+        let base = std::env::temp_dir().join(format!("fc-ext-dual-missing-{}", uuid::Uuid::new_v4()));
+        let missing_raycast = base.join("no-raycast");
+        let missing_widgets = base.join("no-widgets");
+        assert!(scan_extension_manifests(Some(&missing_raycast), &missing_widgets).is_empty());
+        assert!(scan_extension_manifests(None, &missing_widgets).is_empty());
+        let widgets = base.join("widgets");
+        write_ext(&widgets, "w", r#"{"name":"w","title":"W","widgets":[{"name":"card"}]}"#);
+        let only_widgets = scan_extension_manifests(None, &widgets);
+        assert_eq!(only_widgets.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), vec!["w"]);
+        let both = scan_extension_manifests(Some(&missing_raycast), &widgets);
+        assert_eq!(both, only_widgets);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

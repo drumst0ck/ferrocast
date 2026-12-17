@@ -1,5 +1,6 @@
 //! Reading the `package.json` manifests of extensions Raycast already installed. Only manifests are
-//! read (name, title, commands, preferences), never the extension code, and never Raycast's Store API.
+//! read (name, title, commands, widgets, preferences), never the extension code, and never Raycast's
+//! Store API.
 
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -77,6 +78,42 @@ pub struct CommandSpec {
     pub preferences: Vec<PrefSpec>,
 }
 
+/// One entry of the Raycast manifest `widgets` array.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WidgetSpec {
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    pub icon: Option<String>,
+    /// Raw `interval` string from package.json, if the manifest declared one.
+    pub interval: Option<String>,
+    /// Parsed refresh interval in seconds. `None` when absent, malformed, overflowing or shorter
+    /// than the Raycast minimum of 10 seconds.
+    pub interval_secs: Option<u64>,
+    pub preferences: Vec<PrefSpec>,
+}
+
+/// Parse a Raycast widget interval (`10s`, `5m`, `1h`, `2d`) into seconds. Only a whole positive
+/// number followed by one lowercase unit is accepted; invalid values, overflow and anything below
+/// 10 seconds return `None`.
+pub fn parse_interval_secs(raw: &str) -> Option<u64> {
+    let (digits, mult) = if let Some(d) = raw.strip_suffix('s') {
+        (d, 1)
+    } else if let Some(d) = raw.strip_suffix('m') {
+        (d, 60)
+    } else if let Some(d) = raw.strip_suffix('h') {
+        (d, 3600)
+    } else if let Some(d) = raw.strip_suffix('d') {
+        (d, 86_400)
+    } else {
+        return None;
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<u64>().ok()?.checked_mul(mult).filter(|&secs| secs >= 10)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Manifest {
     /// Folder the manifest was read from (empty for `parse_manifest` alone).
@@ -88,16 +125,19 @@ pub struct Manifest {
     pub owner: String,
     pub author: String,
     pub commands: Vec<CommandSpec>,
+    pub widgets: Vec<WidgetSpec>,
     pub preferences: Vec<PrefSpec>,
 }
 
-/// A command name is a single plain file-name component (it becomes `<name>.js` in the extension folder).
+/// A command/widget name is a single plain file-name component (it becomes `<name>.js` in the extension folder).
 fn safe_command_name(n: &str) -> bool {
     !n.is_empty() && n != "." && n != ".." && !n.contains(['/', '\\', '\0'])
 }
 
 /// Parse a Raycast extension `package.json`. Commands with a mode other than `view` / `no-view`
-/// (menu-bar, ...) are left out: they are not supported yet.
+/// (menu-bar, ...) are left out: they are not supported yet. Widget declarations are parsed from
+/// the `widgets` array; entries with an unsafe name (path separators or traversal) are skipped
+/// while valid ones are kept. Unknown fields are ignored.
 pub fn parse_manifest(json: &str) -> Result<Manifest, String> {
     let v: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let text = |o: &Value, k: &str| o.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -153,6 +193,38 @@ pub fn parse_manifest(json: &str) -> Result<Manifest, String> {
                 .collect()
         })
         .unwrap_or_default();
+    let widgets = v
+        .get("widgets")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|w| {
+                    let n = text(w, "name");
+                    if !safe_command_name(&n) {
+                        return None;
+                    }
+                    let icon = w
+                        .get("icon")
+                        .and_then(|icon| match icon {
+                            Value::String(s) => Some(s.clone()),
+                            Value::Object(o) => o.get("source").and_then(Value::as_str).map(str::to_string),
+                            _ => None,
+                        })
+                        .filter(|s| !s.is_empty());
+                    let interval = Some(text(w, "interval")).filter(|s| !s.is_empty());
+                    Some(WidgetSpec {
+                        title: Some(text(w, "title")).filter(|t| !t.is_empty()).unwrap_or_else(|| n.clone()),
+                        description: text(w, "description"),
+                        icon,
+                        interval_secs: interval.as_deref().and_then(parse_interval_secs),
+                        interval,
+                        preferences: prefs(w),
+                        name: n,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(Manifest {
         dir: PathBuf::new(),
         title: Some(text(&v, "title")).filter(|t| !t.is_empty()).unwrap_or_else(|| name.clone()),
@@ -162,11 +234,12 @@ pub fn parse_manifest(json: &str) -> Result<Manifest, String> {
         preferences: prefs(&v),
         name,
         commands,
+        widgets,
     })
 }
 
-/// Manifests of every `<root>/*/package.json` that parses and has at least one supported command,
-/// sorted by title. A missing `root` is an empty list.
+/// Manifests of every `<root>/*/package.json` that parses and has at least one supported command
+/// or widget, sorted by title. A missing `root` is an empty list.
 pub fn discover(root: &Path) -> Vec<Manifest> {
     let Ok(rd) = std::fs::read_dir(root) else { return vec![] };
     let mut out: Vec<Manifest> = rd
@@ -176,7 +249,7 @@ pub fn discover(root: &Path) -> Vec<Manifest> {
             let dir = e.path();
             let mut m = parse_manifest(&std::fs::read_to_string(dir.join("package.json")).ok()?).ok()?;
             m.dir = dir;
-            (!m.commands.is_empty()).then_some(m)
+            (!m.commands.is_empty() || !m.widgets.is_empty()).then_some(m)
         })
         .collect();
     out.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then_with(|| a.dir.cmp(&b.dir)));
@@ -227,6 +300,37 @@ impl Manifest {
             .collect()
     }
 
+    /// Every preference of the extension and of one widget, extension level first, a name once.
+    pub fn widget_preferences<'a>(&'a self, widget: &'a WidgetSpec) -> Vec<&'a PrefSpec> {
+        let mut seen = std::collections::HashSet::new();
+        self.preferences.iter().chain(&widget.preferences).filter(|p| seen.insert(p.name.as_str())).collect()
+    }
+
+    /// Values `getPreferenceValues()` returns for a widget: the manifest defaults (extension then
+    /// widget level), overridden by `saved`.
+    pub fn widget_preference_values(&self, widget: &WidgetSpec, saved: &Map<String, Value>) -> Map<String, Value> {
+        let mut out = Map::new();
+        for p in self.preferences.iter().chain(&widget.preferences) {
+            if let Some(d) = &p.default {
+                out.insert(p.name.clone(), d.clone());
+            }
+        }
+        out.extend(saved.iter().map(|(k, v)| (k.clone(), v.clone())));
+        out
+    }
+
+    /// Titles of required preferences of a widget (extension and widget level) that have neither a
+    /// default nor a saved value.
+    pub fn widget_missing_required(&self, widget: &WidgetSpec, saved: &Map<String, Value>) -> Vec<String> {
+        let vals = self.widget_preference_values(widget, saved);
+        self.preferences
+            .iter()
+            .chain(&widget.preferences)
+            .filter(|p| p.required && vals.get(&p.name).is_none_or(|v| v.is_null() || v.as_str() == Some("")))
+            .map(|p| p.title.clone())
+            .collect()
+    }
+
     /// File the command's compiled bundle is in (`<dir>/<command>.js`).
     pub fn entry(&self, cmd: &CommandSpec) -> Result<PathBuf, String> {
         if !safe_command_name(&cmd.name) {
@@ -240,6 +344,43 @@ impl Manifest {
             }
         }
         Ok(p)
+    }
+
+    /// File a widget's compiled bundle is in.
+    ///
+    /// Checks `<dir>/<widget>.js` first; when that path does not exist, falls back to the Raycast
+    /// compiled layout `<dir>/dist/<widget>.js`. Every existing candidate is canonicalized and must
+    /// stay under the extension folder: a symlink that escapes it is refused with an error (the
+    /// root candidate is checked before falling back, so an escaping root symlink is an error, not
+    /// a reason to try `dist/`). When neither path exists this returns the primary
+    /// `<dir>/<widget>.js` path, mirroring [`Self::entry`]. Unsafe widget names are rejected.
+    pub fn widget_entry(&self, widget: &WidgetSpec) -> Result<PathBuf, String> {
+        if !safe_command_name(&widget.name) {
+            return Err(format!("unsafe widget name {:?}", widget.name));
+        }
+        let base = self.dir.canonicalize().ok();
+        let confined = |p: &Path| -> Result<bool, String> {
+            match p.canonicalize() {
+                Ok(real) => {
+                    if let Some(base) = &base {
+                        if !real.starts_with(base) {
+                            return Err("the widget file is outside the extension folder".into());
+                        }
+                    }
+                    Ok(true)
+                }
+                Err(_) => Ok(false),
+            }
+        };
+        let root = self.dir.join(format!("{}.js", widget.name));
+        if confined(&root)? {
+            return Ok(root);
+        }
+        let dist = self.dir.join("dist").join(format!("{}.js", widget.name));
+        if confined(&dist)? {
+            return Ok(dist);
+        }
+        Ok(root)
     }
 }
 
@@ -433,5 +574,215 @@ mod tests {
         )
         .unwrap();
         assert_eq!(m.all_preferences()[0].form_value(&Map::new()), json!("42"));
+    }
+
+    const WIDGETS_PKG: &str = r#"{
+      "name": "widgets-ext", "title": "Widgets Ext", "description": "Cards", "icon": "ext.png",
+      "preferences": [{"name":"host","type":"textfield","title":"Host","default":"localhost"}],
+      "commands": [{"name":"open","title":"Open","mode":"view"}],
+      "widgets": [
+        {"name":"pull-requests","title":"Pull Requests","description":"Open PRs","icon":"icon.png","interval":"15m",
+         "extraField": [1,2,3],
+         "preferences": [
+           {"name":"token","type":"password","title":"API token","required":true},
+           {"name":"repo","type":"textfield","title":"Repos","default":"acme/app"},
+           {"name":"private","type":"checkbox","title":"Private","default":false},
+           {"name":"style","type":"dropdown","title":"Style","data":[{"title":"Compact","value":"compact"}]}
+         ]},
+        {"name":"minimal","description":"No title","unknown": true}
+      ]
+    }"#;
+
+    #[test]
+    fn widget_declarations_parse_fields_icon_interval_and_preferences() {
+        let m = parse_manifest(WIDGETS_PKG).unwrap();
+        assert_eq!(m.commands.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), vec!["open"]);
+        assert_eq!(m.widgets.len(), 2);
+        let w = &m.widgets[0];
+        assert_eq!(w.name, "pull-requests");
+        assert_eq!(w.title, "Pull Requests");
+        assert_eq!(w.description, "Open PRs");
+        assert_eq!(w.icon.as_deref(), Some("icon.png"));
+        assert_eq!(w.interval.as_deref(), Some("15m"));
+        assert_eq!(w.interval_secs, Some(900));
+        let kinds: Vec<_> = w.preferences.iter().map(|p| (p.name.as_str(), p.kind.as_str(), p.input())).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                ("token", "password", PrefInput::Password),
+                ("repo", "textfield", PrefInput::Text),
+                ("private", "checkbox", PrefInput::Checkbox),
+                ("style", "dropdown", PrefInput::Dropdown),
+            ]
+        );
+        assert!(w.preferences[0].required);
+        assert_eq!(w.preferences[1].default, Some(json!("acme/app")));
+        assert_eq!(w.preferences[3].options, vec![("Compact".to_string(), "compact".to_string())]);
+        let minimal = &m.widgets[1];
+        assert_eq!(minimal.title, "minimal", "title falls back to name like commands");
+        assert_eq!(minimal.description, "No title");
+        assert_eq!(minimal.icon, None);
+        assert_eq!(minimal.interval, None);
+        assert_eq!(minimal.interval_secs, None);
+        assert!(minimal.preferences.is_empty());
+    }
+
+    #[test]
+    fn widget_names_follow_command_safety_rules_and_invalid_entries_are_skipped() {
+        for bad in ["../x", "/etc/passwd", "a/b", "..", ".", "a\\b", ""] {
+            let json = format!(
+                r#"{{"name":"x","widgets":[{{"name":{}}},{{"name":"good"}},{{"name":"also-good"}}]}}"#,
+                serde_json::to_string(bad).unwrap()
+            );
+            let m = parse_manifest(&json).unwrap();
+            let names: Vec<_> = m.widgets.iter().map(|w| w.name.as_str()).collect();
+            assert_eq!(names, vec!["good", "also-good"], "{bad:?} must be dropped");
+        }
+        let mut m = parse_manifest(WIDGETS_PKG).unwrap();
+        m.dir = PathBuf::from("/ext/dir");
+        let mut w = m.widgets[0].clone();
+        for bad in ["../x", "/abs", "a/b", ".."] {
+            w.name = bad.into();
+            assert!(m.widget_entry(&w).is_err(), "{bad}");
+        }
+    }
+
+    fn widget_interval(raw: &str) -> Option<u64> {
+        let body = format!(r#"{{"name":"x","widgets":[{{"name":"w","interval":{}}}]}}"#, serde_json::to_string(raw).unwrap());
+        parse_manifest(&body).unwrap().widgets[0].interval_secs
+    }
+
+    #[test]
+    fn widget_interval_parses_seconds_minutes_hours_and_days_with_a_10s_minimum() {
+        for (raw, want) in [
+            ("9s", None),
+            ("10s", Some(10)),
+            ("15m", Some(900)),
+            ("1h", Some(3600)),
+            ("2d", Some(172800)),
+            ("10", None),
+            ("10x", None),
+            ("s", None),
+            ("-10s", None),
+            ("1.5h", None),
+            ("10S", None),
+            ("", None),
+            (" 10s", None),
+            ("0s", None),
+            ("999999999999999999d", None),
+        ] {
+            assert_eq!(widget_interval(raw), want, "{raw:?}");
+        }
+        let m = parse_manifest(r#"{"name":"x","widgets":[{"name":"w","interval":"9s"}]}"#).unwrap();
+        assert_eq!(m.widgets[0].interval.as_deref(), Some("9s"), "raw interval is kept");
+        assert_eq!(m.widgets[0].interval_secs, None, "too short is not usable");
+    }
+
+    #[test]
+    fn widget_preferences_merge_extension_and_widget_levels() {
+        let m = parse_manifest(WIDGETS_PKG).unwrap();
+        let w = &m.widgets[0];
+        let names: Vec<_> = m.widget_preferences(w).iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["host", "token", "repo", "private", "style"]);
+        assert_eq!(
+            m.all_preferences().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["host"],
+            "existing command preference list stays unchanged"
+        );
+        let mut saved = Map::new();
+        saved.insert("token".into(), json!("abc"));
+        let values = m.widget_preference_values(w, &saved);
+        assert_eq!(values["host"], json!("localhost"));
+        assert_eq!(values["repo"], json!("acme/app"));
+        assert_eq!(values["private"], json!(false));
+        assert_eq!(values["token"], json!("abc"));
+        saved.insert("repo".into(), json!("other/repo"));
+        assert_eq!(m.widget_preference_values(w, &saved)["repo"], json!("other/repo"));
+        assert_eq!(m.widget_missing_required(w, &Map::new()), vec!["API token".to_string()]);
+        assert!(m.widget_missing_required(w, &saved).is_empty());
+    }
+
+    #[test]
+    fn discover_keeps_widget_only_extensions_and_drops_empty_manifests() {
+        let root = std::env::temp_dir().join(format!("fc-ext-widgets-discover-{}", uuid::Uuid::new_v4()));
+        for (dir, body) in [
+            ("w-only", r#"{"name":"w-only","title":"Widget Only","widgets":[{"name":"w"}]}"#),
+            ("both", r#"{"name":"both","title":"Both","commands":[{"name":"c","mode":"view"}],"widgets":[{"name":"w"}]}"#),
+            (
+                "menu-widget",
+                r#"{"name":"menu-widget","title":"Menu Widget","commands":[{"name":"m","mode":"menu-bar"}],"widgets":[{"name":"w"}]}"#,
+            ),
+            ("empty", r#"{"name":"empty","title":"Empty"}"#),
+            ("broken", "{"),
+        ] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+            std::fs::write(root.join(dir).join("package.json"), body).unwrap();
+        }
+        let found = discover(&root);
+        assert_eq!(
+            found.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+            vec!["both", "menu-widget", "w-only"],
+            "widget-only extensions are kept, empty ones dropped"
+        );
+        let w_only = found.iter().find(|m| m.name == "w-only").unwrap();
+        assert!(w_only.commands.is_empty(), "widgets never become launcher commands");
+        assert_eq!(w_only.widgets.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), vec!["w"]);
+        let both = found.iter().find(|m| m.name == "both").unwrap();
+        assert_eq!(both.commands.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), vec!["c"]);
+        assert_eq!(both.widgets.len(), 1);
+        let menu = found.iter().find(|m| m.name == "menu-widget").unwrap();
+        assert!(menu.commands.is_empty(), "unsupported command modes stay out");
+        assert_eq!(menu.widgets.len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn widget_entry_prefers_root_then_dist_and_confines_symlinks() {
+        let root = std::env::temp_dir().join(format!("fc-widget-entry-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("dist")).unwrap();
+        std::fs::write(root.join("root.js"), "x").unwrap();
+        std::fs::write(root.join("dist").join("fallback.js"), "x").unwrap();
+        std::fs::write(root.join("dist").join("both.js"), "x").unwrap();
+        std::fs::write(root.join("both.js"), "x").unwrap();
+        let mut m =
+            parse_manifest(r#"{"name":"e","widgets":[{"name":"root"},{"name":"fallback"},{"name":"both"},{"name":"missing"}]}"#).unwrap();
+        m.dir = root.clone();
+        let by = |name: &str| m.widgets.iter().find(|w| w.name == name).unwrap().clone();
+        assert_eq!(m.widget_entry(&by("root")), Ok(root.join("root.js")));
+        assert_eq!(m.widget_entry(&by("fallback")), Ok(root.join("dist").join("fallback.js")));
+        assert_eq!(m.widget_entry(&by("both")), Ok(root.join("both.js")), "root entry wins over dist");
+        assert_eq!(m.widget_entry(&by("missing")), Ok(root.join("missing.js")), "missing mirrors entry()");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let outside = std::env::temp_dir().join(format!("fc-widget-outside-{}.js", uuid::Uuid::new_v4()));
+            std::fs::write(&outside, "evil").unwrap();
+            symlink(&outside, root.join("dist").join("escape.js")).unwrap();
+            symlink(&outside, root.join("root-escape.js")).unwrap();
+            std::fs::write(root.join("dist").join("root-escape.js"), "x").unwrap();
+            let mut m2 = parse_manifest(r#"{"name":"e","widgets":[{"name":"escape"},{"name":"root-escape"}]}"#).unwrap();
+            m2.dir = root.clone();
+            let escape = m2.widgets.iter().find(|w| w.name == "escape").unwrap();
+            let err = m2.widget_entry(escape).expect_err("dist symlink escape must be refused");
+            assert!(err.contains("outside the extension folder"), "{err}");
+            let root_escape = m2.widgets.iter().find(|w| w.name == "root-escape").unwrap();
+            let err = m2.widget_entry(root_escape).expect_err("root symlink escape must be refused");
+            assert!(err.contains("outside the extension folder"), "{err}");
+            let _ = std::fs::remove_file(&outside);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn command_entry_stays_root_only_and_widget_prefs_do_not_change_it() {
+        let mut m = parse_manifest(
+            r#"{"name":"e","commands":[{"name":"c","mode":"view"}],"widgets":[{"name":"w","preferences":[{"name":"wp","type":"textfield"}]}]}"#,
+        )
+        .unwrap();
+        m.dir = PathBuf::from("/ext/dir");
+        let c = &m.commands[0];
+        assert_eq!(m.entry(c), Ok(PathBuf::from("/ext/dir/c.js")), "commands never use the dist fallback");
+        assert!(m.all_preferences().is_empty(), "widget preferences stay out of command preference lists");
     }
 }
