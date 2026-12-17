@@ -1074,7 +1074,7 @@ fn now_playing_detail_has_three_controls_progress_and_ignores_pill_visibility() 
     open_detail(&mut app, Widget::NowPlaying);
     let texts = compact_texts(&mut app, vec![]);
     assert!(has_text(&texts, "Song") && has_text(&texts, "Band"), "{texts:?}");
-    assert!(texts.iter().any(|(t, _)| t.contains("0:10 / 3:20")), "progress shown: {texts:?}");
+    assert!(has_text(&texts, "0:10") && has_text(&texts, "3:20"), "elapsed and duration shown: {texts:?}");
     assert!(has_detail_row(&app, "play-prev") && has_detail_row(&app, "play-pause") && has_detail_row(&app, "play-next"));
 
     // Even with the notch pill hidden by fullscreen, the local snapshot stays actionable.
@@ -1147,9 +1147,11 @@ fn weather_states_are_actionable_and_detail_shows_current_and_24_hourly_rows() {
     open_detail(&mut app, Widget::Weather);
     let texts = compact_texts(&mut app, vec![]);
     assert!(has_text(&texts, "Next 24 hours"), "{texts:?}");
-    assert!(texts.iter().any(|(t, _)| t.contains("22°C · Partly cloudy")), "{texts:?}");
-    let hourly_rows = texts.iter().filter(|(t, _)| t.contains("  ·  ") && t.contains('°')).count();
-    assert_eq!(hourly_rows, 24, "all 24 hourly rows are drawn: {texts:?}");
+    assert!(has_text(&texts, "22°C"), "hero temperature with unit: {texts:?}");
+    assert!(has_text(&texts, "Partly cloudy"), "hero condition: {texts:?}");
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(hook.detail_hourly.len(), 24, "all 24 hourly cards are drawn");
+    assert!(has_text(&texts, "18°") && has_text(&texts, "41°"), "hourly temperatures: {texts:?}");
 }
 
 #[test]
@@ -1460,8 +1462,13 @@ fn weather_hourly_labels_use_the_city_timezone_instead_of_system_local() {
         app.widget_runtime.weather.weather = Some(weather);
         open_detail(&mut app, Widget::Weather);
         let texts = compact_texts(&mut app, vec![]);
-        let first_row = format!("{expected}  ·  18°  ·  Clear sky");
-        assert!(has_text(&texts, &first_row), "{timezone}: expected `{first_row}` in {texts:?}");
+        assert!(has_text(&texts, expected), "{timezone}: expected city-timezone hour `{expected}` in {texts:?}");
+        assert!(has_text(&texts, "18°") && has_text(&texts, "Clear sky"), "{timezone}: first card data in {texts:?}");
+        let hook = lw::hook(&app.ctx).unwrap();
+        assert_eq!(hook.detail_hourly.len(), 24, "{timezone}: 24 hourly cards");
+        let first = hook.detail_hourly[0];
+        assert!(first.contains_rect(text_rect(&texts, expected)), "{timezone}: first card time label");
+        assert!(first.contains_rect(text_rect(&texts, "18°")), "{timezone}: first card temperature");
     }
 }
 
@@ -2481,5 +2488,489 @@ fn launcher_widget_shots() {
         let mut app = rich_widget_app(widgets.clone(), true);
         app.widget_runtime.detail = Some(widget);
         save_widget_shot(&dir, name, &mut app, true, ui::HEIGHT);
+    }
+}
+
+// ---- T5: redesigned widget detail sheets
+
+#[test]
+fn weather_detail_hero_hourly_cards_settings_and_state_cards() {
+    use ferrocast_core::weather::WeatherError;
+    let now = 1_700_000_000;
+    let mut app = widget_app(Widgets::new([Widget::Weather]));
+    app.settings.weather = madrid_config(TemperatureUnit::Fahrenheit);
+    app.widget_runtime.weather.weather = Some(weather_fixture(now, TemperatureUnit::Fahrenheit));
+    app.widget_runtime.weather.error = Some(WeatherError::Offline);
+    open_detail(&mut app, Widget::Weather);
+    let d = compact_details(&mut app, vec![]);
+    let texts = compact_texts(&mut app, vec![]);
+    for want in [
+        "22°F",
+        "Partly cloudy",
+        "Madrid",
+        "High 41°",
+        "Low 18°",
+        "Could not refresh · showing cached weather",
+        "Weather settings",
+        "Next 24 hours",
+    ] {
+        assert!(has_text(&texts, want), "weather hero missing `{want}`: {texts:?}");
+    }
+    assert!(has_text(&texts, "23:13"), "hero hourly time uses city timezone");
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(hook.detail_hourly.len(), 24, "24 hourly glass cards");
+    let first = hook.detail_hourly[0];
+    let second = hook.detail_hourly[1];
+    let max_stroke_alpha =
+        |rect: Rect| d.rects.iter().filter(|r| r.rect == rect && r.stroke.width > 0.0).map(|r| r.stroke.color.a()).max().unwrap_or(0);
+    assert!(
+        max_stroke_alpha(first) > max_stroke_alpha(second),
+        "first hourly card gets the accent rim: {} vs {}",
+        max_stroke_alpha(first),
+        max_stroke_alpha(second)
+    );
+    let settings = detail_row(&app, "weather-settings");
+    let next24 = detail_text_rect(&d, "Next 24 hours");
+    assert!(settings.max.y < next24.min.y, "Weather settings sits in the hero, not below 24 hours: {settings:?} vs {next24:?}");
+
+    // Empty hourly forecast keeps its existing copy.
+    app.widget_runtime.weather.weather.as_mut().unwrap().hourly.clear();
+    frame(&mut app);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "No hourly forecast"), "{texts:?}");
+    assert!(lw::hook(&app.ctx).unwrap().detail_hourly.is_empty());
+
+    // Loading, error and unconfigured states are designed state cards with their actions.
+    let mut loading = widget_app(Widgets::new([Widget::Weather]));
+    loading.settings.weather = madrid_config(TemperatureUnit::Celsius);
+    loading.widget_runtime.weather.loading = true;
+    open_detail(&mut loading, Widget::Weather);
+    let texts = compact_texts(&mut loading, vec![]);
+    assert!(has_text(&texts, "Loading weather…"), "{texts:?}");
+    let hook = lw::hook(&loading.ctx).unwrap();
+    assert!(hook.detail_state.is_some(), "loading weather is a state card");
+    assert!(has_detail_row(&loading, "weather-settings"));
+    click_detail(&mut loading, "weather-settings");
+    assert!(matches!(loading.view(), View::Settings));
+
+    let mut unconfigured = widget_app(Widgets::new([Widget::Weather]));
+    unconfigured.settings.weather = WeatherConfig { city: "Nowhere".into(), location: None, unit: TemperatureUnit::Celsius };
+    unconfigured.widget_runtime.detail = Some(Widget::Weather);
+    frame(&mut unconfigured);
+    let texts = compact_texts(&mut unconfigured, vec![]);
+    assert!(has_text(&texts, "Save the city in Settings to load the weather"), "{texts:?}");
+    assert!(lw::hook(&unconfigured.ctx).unwrap().detail_state.is_some());
+    assert!(has_detail_row(&unconfigured, "weather-settings"));
+}
+
+#[test]
+fn now_playing_detail_hero_controls_and_state_cards() {
+    let mut app = playing_app(PlayState::Playing);
+    app.settings.launcher_widgets = Widgets::new([Widget::NowPlaying]);
+    frame(&mut app);
+    open_detail(&mut app, Widget::NowPlaying);
+    let texts = compact_texts(&mut app, vec![]);
+    for want in ["Song", "Band", "Record", "Playing", "0:10", "3:20"] {
+        assert!(has_text(&texts, want), "now playing hero missing `{want}`: {texts:?}");
+    }
+    let hook = lw::hook(&app.ctx).unwrap();
+    let art = hook.detail_artwork.expect("large hero artwork");
+    assert!(art.width() >= 130.0 && art.height() >= 130.0, "large glowing artwork: {art:?}");
+    let (bar, frac) = hook.detail_progress.expect("gradient progress bar");
+    assert!((frac - 0.05).abs() < 0.001, "progress fraction: {frac}");
+    assert!(bar.width() > 200.0 && bar.height() < 8.0, "progress bar geometry: {bar:?}");
+    let prev = detail_row(&app, "play-prev");
+    let play = detail_row(&app, "play-pause");
+    let next = detail_row(&app, "play-next");
+    assert!(play.width() > prev.width() && play.width() > next.width(), "play/pause is the large accent control");
+    let d = compact_details(&mut app, vec![]);
+    assert!(
+        d.circles.iter().any(|(c, r)| (c.x - play.center().x).abs() < 0.6 && (c.y - play.center().y).abs() < 0.6 && (r - 24.0).abs() < 0.6),
+        "play/pause draws the large circular control: {:?}",
+        d.circles
+    );
+    for (key, size) in [("play-prev", prev), ("play-pause", play), ("play-next", next)] {
+        assert!(has_detail_row(&app, key), "missing key {key}");
+        assert!(hook.detail_panel.unwrap().contains_rect(size));
+    }
+
+    let mut paused = playing_app(PlayState::Paused);
+    paused.settings.launcher_widgets = Widgets::new([Widget::NowPlaying]);
+    frame(&mut paused);
+    open_detail(&mut paused, Widget::NowPlaying);
+    assert!(has_text(&compact_texts(&mut paused, vec![]), "Paused"));
+
+    // Disabled media shows a designed state card with the settings action.
+    let mut disabled = widget_app(Widgets::new([Widget::NowPlaying]));
+    disabled.widget_runtime.detail = Some(Widget::NowPlaying);
+    frame(&mut disabled);
+    let texts = compact_texts(&mut disabled, vec![]);
+    assert!(has_text(&texts, "Enable Now playing in Settings to control the track here"), "{texts:?}");
+    assert!(lw::hook(&disabled.ctx).unwrap().detail_state.is_some(), "disabled media is a state card");
+    assert!(!has_detail_row(&disabled, "play-pause"));
+    assert!(has_detail_row(&disabled, "media-settings"));
+    click_detail(&mut disabled, "media-settings");
+    assert!(matches!(disabled.view(), View::Settings));
+
+    // Enabled with nothing playing keeps its empty state card and no transport controls.
+    let mut idle = widget_app(Widgets::new([Widget::NowPlaying]));
+    idle.settings.now_playing = true;
+    idle.widget_runtime.detail = Some(Widget::NowPlaying);
+    frame(&mut idle);
+    let texts = compact_texts(&mut idle, vec![]);
+    assert!(has_text(&texts, "Nothing playing"), "{texts:?}");
+    let hook = lw::hook(&idle.ctx).unwrap();
+    assert!(hook.detail_state.is_some());
+    assert!(!has_detail_row(&idle, "play-pause") && !has_detail_row(&idle, "media-settings"));
+}
+
+#[test]
+fn schedule_detail_day_cards_metadata_and_meeting_actions() {
+    use chrono::Local;
+    let today = Local::now().date_naive();
+    let tomorrow = today.succ_opt().unwrap();
+    let now = local_ts(today, 12, 0);
+    let mut timed =
+        event_fixture("today", "Design review", local_ts(today, 15, 0), local_ts(today, 16, 0), Some("https://meet.example/ok"));
+    timed.location = Some("Room 2".into());
+    timed.calendar = Some("Work".into());
+    let tomorrow_event = event_fixture("tom", "Planning", local_ts(tomorrow, 10, 0), local_ts(tomorrow, 11, 0), None);
+    let all_day =
+        CalendarEvent { all_day: true, ..event_fixture("allday", "Offsite", local_ts(today, 0, 0), local_ts(today, 23, 59), None) };
+    let mut app = widget_app(Widgets::new([Widget::MySchedule]));
+    freeze_home_now(&mut app, now);
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    app.widget_runtime.calendar.events_loaded = true;
+    app.widget_runtime.calendar.events = vec![timed, tomorrow_event, all_day];
+    open_detail(&mut app, Widget::MySchedule);
+    let texts = compact_texts(&mut app, vec![]);
+    for want in ["Today", "Tomorrow", "All day", "Room 2", "Work", "Design review", "Planning", "Offsite", "Join meeting"] {
+        assert!(has_text(&texts, want), "schedule detail missing `{want}`: {texts:?}");
+    }
+    let hook = lw::hook(&app.ctx).unwrap();
+    let has_key = |key: &str| hook.detail_rows.iter().any(|(k, _)| k == key);
+    assert!(has_key("event:today") && has_key("event:tom") && has_key("event:allday"), "event card hooks: {:?}", hook.detail_rows);
+    assert!(has_key("meeting:today"), "safe meeting action inside the event card");
+    assert!(!has_key("meeting:tom"), "no meeting action without a safe URL");
+    let today_row = detail_row(&app, "event:today");
+    let tomorrow_row = detail_row(&app, "event:tom");
+    assert!(today_row.max.y < tomorrow_row.min.y, "day sections stack in chronological order");
+    notion_io::take_opened();
+    click_detail(&mut app, "meeting:today");
+    assert_eq!(notion_io::take_opened(), vec!["https://meet.example/ok".to_string()]);
+
+    // Gate/empty/loading states share the centered state card design.
+    let mut empty = widget_app(Widgets::new([Widget::MySchedule]));
+    freeze_home_now(&mut empty, now);
+    empty.widget_runtime.calendar.started = true;
+    empty.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    empty.widget_runtime.calendar.events_loaded = true;
+    open_detail(&mut empty, Widget::MySchedule);
+    assert!(has_text(&compact_texts(&mut empty, vec![]), "No upcoming events"));
+    assert!(lw::hook(&empty.ctx).unwrap().detail_state.is_some());
+
+    let mut loading = widget_app(Widgets::new([Widget::MySchedule]));
+    freeze_home_now(&mut loading, now);
+    loading.widget_runtime.calendar.started = true;
+    loading.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    loading.widget_runtime.calendar.events_loading = true;
+    open_detail(&mut loading, Widget::MySchedule);
+    assert!(has_text(&compact_texts(&mut loading, vec![]), "Loading…"));
+    assert!(lw::hook(&loading.ctx).unwrap().detail_state.is_some());
+}
+
+#[test]
+fn next_event_detail_hero_keys_countdown_and_states() {
+    use chrono::Local;
+    let today = Local::now().date_naive();
+    let now = local_ts(today, 12, 0);
+    let mut event =
+        event_fixture("next", "Design review", local_ts(today, 15, 0), local_ts(today, 16, 0), Some("https://meet.example/next"));
+    event.location = Some("Room 2".into());
+    event.calendar = Some("Work".into());
+    let mut app = widget_app(Widgets::new([Widget::NextEvent]));
+    freeze_home_now(&mut app, now);
+    app.widget_runtime.calendar.started = true;
+    app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    app.widget_runtime.calendar.events_loaded = true;
+    app.widget_runtime.calendar.events = vec![event];
+    open_detail(&mut app, Widget::NextEvent);
+    let texts = compact_texts(&mut app, vec![]);
+    for want in ["Design review", "15:00–16:00 · in 3 h", "Today", "Room 2", "Work", "Join meeting"] {
+        assert!(has_text(&texts, want), "next event hero missing `{want}`: {texts:?}");
+    }
+    assert!(has_detail_row(&app, "event:next") && has_detail_row(&app, "meeting:next"));
+    notion_io::take_opened();
+    click_detail(&mut app, "meeting:next");
+    assert_eq!(notion_io::take_opened(), vec!["https://meet.example/next".to_string()]);
+
+    // Unsafe links get no Join action.
+    let mut unsafe_app = widget_app(Widgets::new([Widget::NextEvent]));
+    freeze_home_now(&mut unsafe_app, now);
+    unsafe_app.widget_runtime.calendar.started = true;
+    unsafe_app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    unsafe_app.widget_runtime.calendar.events_loaded = true;
+    let mut unsafe_event = event_fixture("u", "Standup", now - 120, now + 600, Some("javascript:alert(1)"));
+    unsafe_event.title = "Standup".into();
+    unsafe_app.widget_runtime.calendar.events = vec![unsafe_event];
+    open_detail(&mut unsafe_app, Widget::NextEvent);
+    let texts = compact_texts(&mut unsafe_app, vec![]);
+    assert!(texts.iter().any(|(t, _)| t.contains(&tr("Now").into_owned())), "ongoing event shows Now: {texts:?}");
+    assert!(!has_detail_row(&unsafe_app, "meeting:u"), "unsafe meeting URL gets no action");
+
+    let mut empty = widget_app(Widgets::new([Widget::NextEvent]));
+    freeze_home_now(&mut empty, now);
+    empty.widget_runtime.calendar.started = true;
+    empty.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+    empty.widget_runtime.calendar.events_loaded = true;
+    open_detail(&mut empty, Widget::NextEvent);
+    assert!(has_text(&compact_texts(&mut empty, vec![]), "No upcoming events"));
+    assert!(lw::hook(&empty.ctx).unwrap().detail_state.is_some());
+
+    let mut denied = widget_app(Widgets::new([Widget::NextEvent]));
+    denied.widget_runtime.calendar.started = true;
+    denied.widget_runtime.calendar.status = Some(AccessStatus::Denied);
+    open_detail(&mut denied, Widget::NextEvent);
+    let texts = compact_texts(&mut denied, vec![]);
+    assert!(has_text(&texts, "Calendar access is denied"), "{texts:?}");
+    assert!(lw::hook(&denied.ctx).unwrap().detail_state.is_some());
+    assert!(has_detail_row(&denied, "calendar-settings") && has_detail_row(&denied, "calendar-retry"));
+}
+
+#[test]
+fn notes_and_chats_detail_cards_open_and_empty_states() {
+    let mut notes = widget_app(Widgets::new([Widget::Notes]));
+    notes.notes = vec![note_fixture("p1", "Pinned note", 10, Some(5)), note_fixture("r1", "Recent note", 200, None)];
+    open_detail(&mut notes, Widget::Notes);
+    let texts = compact_texts(&mut notes, vec![]);
+    for want in ["Pinned", "Recent", "Pinned note", "Recent note"] {
+        assert!(has_text(&texts, want), "{texts:?}");
+    }
+    assert!(detail_row(&notes, "note:p1").width() > 500.0 && detail_row(&notes, "note:r1").width() > 500.0, "glass cards span the sheet");
+
+    let mut empty_notes = widget_app(Widgets::new([Widget::Notes]));
+    open_detail(&mut empty_notes, Widget::Notes);
+    let texts = compact_texts(&mut empty_notes, vec![]);
+    assert!(has_text(&texts, "No notes yet"), "{texts:?}");
+    assert!(lw::hook(&empty_notes.ctx).unwrap().detail_state.is_some(), "empty notes is a state card");
+    assert!(has_detail_row(&empty_notes, "open-notes"));
+    click_detail(&mut empty_notes, "open-notes");
+    assert!(lw::hook(&empty_notes.ctx).unwrap().detail.is_none(), "Open Notes action remains wired");
+
+    let mut chats = widget_app(Widgets::new([Widget::RecentChats]));
+    let now = now_secs();
+    freeze_home_now(&mut chats, now);
+    chats.chats = vec![chat_fixture("c-new", "Newer chat", now - 120)];
+    open_detail(&mut chats, Widget::RecentChats);
+    let texts = compact_texts(&mut chats, vec![]);
+    assert!(has_text(&texts, "Newer chat"), "{texts:?}");
+    assert!(texts.iter().any(|(t, _)| t == "2 min ago"), "relative updated time on the chat card: {texts:?}");
+    assert!(detail_row(&chats, "chat:c-new").width() > 500.0);
+
+    let mut empty_chats = widget_app(Widgets::new([Widget::RecentChats]));
+    open_detail(&mut empty_chats, Widget::RecentChats);
+    assert!(has_text(&compact_texts(&mut empty_chats, vec![]), "No recent chats"));
+    assert!(lw::hook(&empty_chats.ctx).unwrap().detail_state.is_some());
+}
+
+#[test]
+fn activity_detail_ring_days_and_zero_state() {
+    let mut app = widget_app(Widgets::new([Widget::Activity]));
+    let now = now_secs();
+    freeze_home_now(&mut app, now);
+    let day = 86_400i64;
+    for (id, ago) in [("builtin:settings", 0), ("builtin:about", 2 * day), ("builtin:quit", 6 * day)] {
+        app.frecency.record(id, "", now - ago);
+    }
+    app.rebuild();
+    open_detail(&mut app, Widget::Activity);
+    let d = compact_details(&mut app, vec![]);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "3 of 7 days"), "{texts:?}");
+    assert!(has_text(&texts, "Last 7 days"), "{texts:?}");
+    let hook = lw::hook(&app.ctx).unwrap();
+    let (ring, fraction) = hook.detail_ring.expect("large activity ring");
+    assert!(ring.width() > 100.0, "detail ring is scaled up: {ring:?}");
+    assert!((fraction - 3.0 / 7.0).abs() < 0.001);
+    assert_eq!(hook.detail_days.len(), 7, "seven day cells");
+    let active_cells = hook
+        .detail_days
+        .iter()
+        .filter(|cell| d.rects.iter().any(|r| r.rect == **cell && r.stroke.width > 0.0 && r.stroke.color.a() > 60))
+        .count();
+    assert_eq!(active_cells, 3, "three recorded days are accented, four inactive");
+
+    let mut zero = compact_app();
+    zero.settings.launcher_widgets = Widgets::new([Widget::Activity]);
+    zero.frecency = Default::default();
+    zero.rebuild();
+    open_detail(&mut zero, Widget::Activity);
+    let texts = compact_texts(&mut zero, vec![]);
+    assert!(has_text(&texts, "0 of 7 days"), "{texts:?}");
+    assert!(has_text(&texts, "No activity recorded in the last 7 days"), "{texts:?}");
+    let hook = lw::hook(&zero.ctx).unwrap();
+    assert_eq!(hook.detail_days.len(), 7);
+    assert!(hook.detail_state.is_some(), "zero activity adds the explanatory state card");
+}
+
+#[test]
+fn detail_back_and_escape_close_and_header_geometry() {
+    let mut app = rich_widget_app(Widgets::new([Widget::Notes]), true);
+    open_detail(&mut app, Widget::Notes);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Back") && has_text(&texts, "Notes"), "{texts:?}");
+    let hook = lw::hook(&app.ctx).unwrap();
+    let panel = hook.detail_panel.unwrap();
+    let back = detail_row(&app, "back");
+    assert!(panel.contains_rect(back), "Back pill sits inside the sheet header: {back:?} vs {panel:?}");
+    assert!(back.min.x <= panel.min.x + 20.0 && back.min.y <= panel.min.y + 30.0, "Back pill at the sheet top-left");
+
+    click_detail(&mut app, "back");
+    assert!(lw::hook(&app.ctx).unwrap().detail.is_none(), "Back closes the detail");
+
+    open_detail(&mut app, Widget::Notes);
+    let _ = render_compact(
+        &mut app,
+        vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }],
+    );
+    frame(&mut app);
+    assert!(lw::hook(&app.ctx).unwrap().detail.is_none(), "Escape closes the detail");
+}
+
+#[test]
+fn detail_screens_render_in_dark_and_light_with_glass_cards() {
+    for dark in [true, false] {
+        for widget in [
+            Widget::Notes,
+            Widget::RecentChats,
+            Widget::Weather,
+            Widget::MySchedule,
+            Widget::NextEvent,
+            Widget::NowPlaying,
+            Widget::Activity,
+        ] {
+            let mut app = rich_widget_app(Widgets::new([widget]), dark);
+            open_detail(&mut app, widget);
+            let d = compact_details(&mut app, vec![]);
+            let texts = compact_texts(&mut app, vec![]);
+            let hook = lw::hook(&app.ctx).unwrap();
+            let panel = hook.detail_panel.expect("detail panel");
+            assert!(has_text(&texts, "Back"), "dark={dark} {widget:?}: Back pill");
+            assert!(has_text(&texts, lw::widget_label(widget)), "dark={dark} {widget:?}: header title");
+            for (key, r) in &hook.detail_rows {
+                assert!(panel.contains_rect(*r), "dark={dark} {widget:?}: row `{key}` outside sheet: {r:?} vs {panel:?}");
+            }
+            assert!(d.rects.iter().any(|r| r.rect == panel && r.fill.a() > 200), "dark={dark} {widget:?}: glass sheet fill");
+            assert!(d.rects.iter().any(|r| r.rect == panel && r.stroke.width > 0.0), "dark={dark} {widget:?}: sheet rim stroke");
+        }
+    }
+}
+
+#[test]
+fn detail_sheet_copy_is_complete_in_all_seven_languages() {
+    use ferrocast_core::i18n::{take_misses, tr_in, with_language, Lang};
+    const KEYS: &[&str] = &[
+        "No activity recorded in the last 7 days",
+        "Last 7 days",
+        "Next 24 hours",
+        "Weather settings",
+        "Join meeting",
+        "Playing",
+        "Paused",
+        "No notes yet",
+        "Open Notes",
+        "No recent chats",
+        "Recent chats",
+        "Pinned",
+        "Recent",
+        "All day",
+        "Today",
+        "Tomorrow",
+        "Enable Now playing in Settings to control the track here",
+        "Nothing playing",
+        "High {n}°",
+        "Low {n}°",
+        "{n} of 7 days",
+        "No hourly forecast",
+    ];
+    for lang in Lang::ALL {
+        for key in KEYS {
+            let translated = tr_in(key, lang);
+            if lang == Lang::En {
+                assert_eq!(translated.as_ref(), *key, "English source key");
+            } else {
+                assert_ne!(translated.as_ref(), *key, "{lang:?} missing {key:?}");
+            }
+        }
+        if lang == Lang::En {
+            continue;
+        }
+        with_language(lang, || {
+            let _ = take_misses();
+            let mut app = rich_widget_app(Widgets::new([Widget::Weather, Widget::Notes, Widget::RecentChats, Widget::NowPlaying]), false);
+            for widget in [
+                Widget::Weather,
+                Widget::NowPlaying,
+                Widget::MySchedule,
+                Widget::NextEvent,
+                Widget::Notes,
+                Widget::RecentChats,
+                Widget::Activity,
+            ] {
+                app.widget_runtime.detail = Some(widget);
+                let _ = render_compact(&mut app, vec![]);
+            }
+            // Empty and media states.
+            app.notes.clear();
+            app.chats.clear();
+            app.widget_runtime.detail = Some(Widget::Notes);
+            let _ = render_compact(&mut app, vec![]);
+            app.widget_runtime.detail = Some(Widget::RecentChats);
+            let _ = render_compact(&mut app, vec![]);
+            app.widget_runtime.detail = Some(Widget::Activity);
+            app.frecency = Default::default();
+            app.settings.now_playing = false;
+            app.widget_runtime.detail = Some(Widget::NowPlaying);
+            let _ = render_compact(&mut app, vec![]);
+            // Weather loading/error/unconfigured/empty-hourly states.
+            app.widget_runtime.detail = Some(Widget::Weather);
+            app.widget_runtime.weather.loading = true;
+            app.widget_runtime.weather.weather = None;
+            let _ = render_compact(&mut app, vec![]);
+            app.widget_runtime.weather.loading = false;
+            app.widget_runtime.weather.error = Some(WeatherError::Offline);
+            let _ = render_compact(&mut app, vec![]);
+            app.widget_runtime.weather.error = None;
+            let mut empty_hourly = weather_fixture(1_700_000_000, TemperatureUnit::Celsius);
+            empty_hourly.hourly.clear();
+            app.widget_runtime.weather.weather = Some(empty_hourly);
+            let _ = render_compact(&mut app, vec![]);
+            app.settings.weather = WeatherConfig::default();
+            app.widget_runtime.weather.weather = None;
+            let _ = render_compact(&mut app, vec![]);
+            // Calendar gate/empty/hero states with a safe meeting link.
+            app.widget_runtime.detail = Some(Widget::MySchedule);
+            app.widget_runtime.calendar.started = true;
+            app.widget_runtime.calendar.status = Some(AccessStatus::NotDetermined);
+            let _ = render_compact(&mut app, vec![]);
+            app.widget_runtime.calendar.status = Some(AccessStatus::Denied);
+            let _ = render_compact(&mut app, vec![]);
+            app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+            app.widget_runtime.calendar.events_loaded = true;
+            app.widget_runtime.calendar.events.clear();
+            let _ = render_compact(&mut app, vec![]);
+            let now = 1_700_000_000;
+            app.ctx.data_mut(|d| d.insert_temp(Id::new("widget-now"), now));
+            let meeting = event_fixture("meet", "Event", now + 3600, now + 7200, Some("https://meet.example/x"));
+            app.widget_runtime.calendar.events = vec![meeting];
+            app.widget_runtime.detail = Some(Widget::NextEvent);
+            let _ = render_compact(&mut app, vec![]);
+            let misses: Vec<String> = take_misses()
+                .into_iter()
+                .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian") && !m.starts_with("http"))
+                .collect();
+            assert!(misses.is_empty(), "{lang:?} detail strings without translation: {misses:?}");
+        });
     }
 }

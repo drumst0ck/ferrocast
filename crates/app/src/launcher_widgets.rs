@@ -413,7 +413,6 @@ struct Glass {
     kbd: Color32,
     panel: Color32,
     panel_border: Color32,
-    row: Color32,
     row_hover: Color32,
     play_fill: Color32,
     play_icon: Color32,
@@ -454,7 +453,6 @@ fn glass(pal: &Palette, dark: bool) -> Glass {
             kbd: Color32::from_white_alpha(22),
             panel: Color32::from_rgba_unmultiplied(22, 23, 29, 246),
             panel_border: Color32::from_white_alpha(36),
-            row: Color32::from_white_alpha(12),
             row_hover: Color32::from_white_alpha(24),
             play_fill: Color32::from_rgb(243, 244, 247),
             play_icon: Color32::from_rgb(10, 11, 16),
@@ -492,7 +490,6 @@ fn glass(pal: &Palette, dark: bool) -> Glass {
             kbd: Color32::from_black_alpha(14),
             panel: Color32::from_rgba_unmultiplied(255, 255, 252, 248),
             panel_border: Color32::from_black_alpha(32),
-            row: Color32::from_black_alpha(10),
             row_hover: Color32::from_black_alpha(20),
             play_fill: Color32::from_rgb(23, 24, 28),
             play_icon: Color32::from_rgb(255, 255, 252),
@@ -595,6 +592,59 @@ fn content_rect(rect: Rect) -> Rect {
         Pos2::new(rect.min.x + TILE_PAD_X, rect.min.y + CONTENT_TOP),
         Pos2::new(rect.max.x - TILE_PAD_X, rect.max.y - CONTENT_BOTTOM_PAD),
     )
+}
+
+/// Shared rounded glass card used inside the widget detail sheets: translucent fill, vertical
+/// sheen, optional accent wash and a light double rim. Keeps every interior panel consistent with
+/// the Obsidian Glass shell in both themes.
+fn paint_glass_card(p: &egui::Painter, rect: Rect, radius: f32, g: &Glass, hot: bool, wash: bool) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let base = if hot { g.row_hover } else { g.tile_base };
+    p.rect_filled(rect, radius, base);
+    let (top, bottom) = if hot { (g.tile_top_hot, g.tile_bottom_hot) } else { (g.tile_top, g.tile_bottom) };
+    paint_gradient_rect(p, rect, radius, top, bottom);
+    if wash {
+        paint_gradient_rect(p, rect, radius, g.accent_soft, Color32::TRANSPARENT);
+    }
+    let border = if hot { g.tile_border_hot } else { g.tile_border };
+    p.rect_stroke(rect, radius, Stroke::new(1.0, border), StrokeKind::Inside);
+    p.rect_stroke(
+        rect.shrink(1.0),
+        (radius - 1.0).max(0.0),
+        Stroke::new(1.0, if g.dark { Color32::from_white_alpha(14) } else { Color32::from_white_alpha(130) }),
+        StrokeKind::Inside,
+    );
+}
+
+fn paint_activity_ring(p: &egui::Painter, center: Pos2, radius: f32, thickness: f32, fraction: f32, g: &Glass) {
+    let fraction = fraction.clamp(0.0, 1.0);
+    p.circle_filled(
+        center,
+        (radius - thickness * 0.4).max(0.0),
+        Color32::from_rgba_unmultiplied(240, 83, 95, if g.dark { 18 } else { 16 }),
+    );
+    p.circle_stroke(center, radius, Stroke::new(thickness, g.track));
+    if fraction <= 0.0 {
+        return;
+    }
+    let steps = 60usize;
+    let sweep = fraction * std::f32::consts::TAU;
+    let segments = ((steps as f32 * fraction).ceil() as usize).max(2);
+    for i in 0..segments {
+        let t0 = i as f32 / segments as f32;
+        let t1 = (i + 1) as f32 / segments as f32;
+        let a0 = -std::f32::consts::FRAC_PI_2 + sweep * t0;
+        let a1 = -std::f32::consts::FRAC_PI_2 + sweep * t1;
+        let p0 = Pos2::new(center.x + radius * a0.cos(), center.y + radius * a0.sin());
+        let p1 = Pos2::new(center.x + radius * a1.cos(), center.y + radius * a1.sin());
+        let color = lerp_color(g.accent, g.purple, t0);
+        p.line_segment([p0, p1], Stroke::new(thickness, color));
+    }
+    // rounded end cap on the leading edge
+    let end_a = -std::f32::consts::FRAC_PI_2 + sweep;
+    p.circle_filled(Pos2::new(center.x + radius * end_a.cos(), center.y + radius * end_a.sin()), thickness * 0.5, g.purple);
 }
 
 fn tile_dots_rect(rect: Rect) -> Rect {
@@ -1165,7 +1215,7 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
     }
 
     if let Some(detail) = state.detail {
-        action = draw_detail(ui, pal, state.dark, shell, state, detail, &mut rec.detail_rows, &mut detail_panel);
+        action = draw_detail(ui, pal, state.dark, shell, state, detail, &mut rec, &mut detail_panel);
     } else {
         let active_drag = drag.as_ref().filter(|d| d.active).cloned();
         if active_drag.is_some() {
@@ -1252,6 +1302,12 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
             detail: None,
             detail_panel: None,
             detail_rows: vec![],
+            detail_hourly: vec![],
+            detail_days: vec![],
+            detail_state: None,
+            detail_artwork: None,
+            detail_progress: None,
+            detail_ring: None,
             menu: None,
             menu_rect: None,
             menu_items: vec![],
@@ -1278,6 +1334,12 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
         hook.detail = state.detail;
         hook.detail_panel = detail_panel;
         hook.detail_rows = rec.detail_rows;
+        hook.detail_hourly = rec.detail_hourly;
+        hook.detail_days = rec.detail_days;
+        hook.detail_state = rec.detail_state;
+        hook.detail_artwork = rec.detail_artwork;
+        hook.detail_progress = rec.detail_progress;
+        hook.detail_ring = rec.detail_ring;
         hook.menu = rec.menu;
         hook.menu_rect = rec.menu_rect;
         hook.menu_items = rec.menu_items;
@@ -1306,6 +1368,12 @@ struct TileRecords {
     schedule_now: Option<f32>,
     strip: Vec<Rect>,
     detail_rows: Vec<(String, Rect)>,
+    detail_hourly: Vec<Rect>,
+    detail_days: Vec<Rect>,
+    detail_state: Option<Rect>,
+    detail_artwork: Option<Rect>,
+    detail_progress: Option<(Rect, f32)>,
+    detail_ring: Option<(Rect, f32)>,
     menu: Option<Widget>,
     menu_rect: Option<Rect>,
     menu_items: Vec<(String, Rect, bool)>,
@@ -1644,23 +1712,7 @@ fn draw_activity_tile(ui: &Ui, g: &Glass, rect: Rect, state: &HomeState, rec: &m
     let radius = 26.0;
     let center = Pos2::new(c.min.x + radius + 4.0, c.center().y);
     let fraction = (state.activity.recorded_days as f32 / ferrocast_core::widgets::ACTIVITY_DAYS as f32).clamp(0.0, 1.0);
-    p.circle_filled(center, radius - 2.0, Color32::from_rgba_unmultiplied(240, 83, 95, if g.dark { 18 } else { 16 }));
-    p.circle_stroke(center, radius, Stroke::new(5.0, g.track));
-    if fraction > 0.0 {
-        let steps = 48usize;
-        let sweep = fraction * std::f32::consts::TAU;
-        let segments = ((steps as f32 * fraction).ceil() as usize).max(2);
-        for i in 0..segments {
-            let t0 = i as f32 / segments as f32;
-            let t1 = (i + 1) as f32 / segments as f32;
-            let a0 = -std::f32::consts::FRAC_PI_2 + sweep * t0;
-            let a1 = -std::f32::consts::FRAC_PI_2 + sweep * t1;
-            let p0 = Pos2::new(center.x + radius * a0.cos(), center.y + radius * a0.sin());
-            let p1 = Pos2::new(center.x + radius * a1.cos(), center.y + radius * a1.sin());
-            let color = lerp_color(g.accent, g.purple, t0);
-            p.line_segment([p0, p1], Stroke::new(5.0, color));
-        }
-    }
+    paint_activity_ring(p, center, radius, 5.0, fraction, g);
     let ring_rect = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
     rec.ring = Some((ring_rect, fraction));
 
@@ -2469,6 +2521,271 @@ fn draw_recent_chats_tile(ui: &Ui, g: &Glass, rect: Rect, state: &HomeState) {
 
 // ---------------------------------------------------------------- detail sheets
 
+#[derive(Clone, Copy)]
+enum StateIcon {
+    Weather,
+    Calendar,
+    Media,
+    Notes,
+    Chat,
+    Activity,
+    Error,
+    Loading,
+    Lock,
+}
+
+fn paint_state_glyph(p: &egui::Painter, c: Pos2, r: f32, icon: StateIcon, g: &Glass) {
+    let color = g.accent_text;
+    let s = Stroke::new(1.7, color);
+    match icon {
+        StateIcon::Weather => paint_weather_glyph(p, c, r * 2.3, WeatherCondition::PartlyCloudy, g),
+        StateIcon::Calendar => {
+            let rect = Rect::from_center_size(c, Vec2::new(r * 2.0, r * 1.75));
+            p.rect_stroke(rect, 2.5, s, StrokeKind::Inside);
+            p.line_segment([Pos2::new(rect.min.x, rect.min.y + r * 0.55), Pos2::new(rect.max.x, rect.min.y + r * 0.55)], s);
+            p.line_segment([Pos2::new(c.x - r * 0.5, rect.min.y - r * 0.3), Pos2::new(c.x - r * 0.5, rect.min.y + r * 0.2)], s);
+            p.line_segment([Pos2::new(c.x + r * 0.5, rect.min.y - r * 0.3), Pos2::new(c.x + r * 0.5, rect.min.y + r * 0.2)], s);
+        }
+        StateIcon::Media => {
+            p.add(egui::Shape::convex_polygon(
+                vec![Pos2::new(c.x - r * 0.55, c.y - r * 0.8), Pos2::new(c.x - r * 0.55, c.y + r * 0.8), Pos2::new(c.x + r * 0.85, c.y)],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        StateIcon::Notes => paint_note_glyph(p, c, r * 0.72, color),
+        StateIcon::Chat => paint_chat_glyph(p, c, r * 0.78, color),
+        StateIcon::Activity => {
+            p.circle_stroke(c, r * 0.82, Stroke::new(1.8, g.track));
+            let steps = 18usize;
+            for i in 0..steps {
+                let a0 = -std::f32::consts::FRAC_PI_2 + 0.62 * std::f32::consts::TAU * i as f32 / steps as f32;
+                let a1 = -std::f32::consts::FRAC_PI_2 + 0.62 * std::f32::consts::TAU * (i + 1) as f32 / steps as f32;
+                p.line_segment(
+                    [
+                        Pos2::new(c.x + r * 0.82 * a0.cos(), c.y + r * 0.82 * a0.sin()),
+                        Pos2::new(c.x + r * 0.82 * a1.cos(), c.y + r * 0.82 * a1.sin()),
+                    ],
+                    Stroke::new(2.0, lerp_color(g.accent, g.purple, i as f32 / steps as f32)),
+                );
+            }
+        }
+        StateIcon::Error => {
+            let pts = vec![
+                Pos2::new(c.x, c.y - r * 0.95),
+                Pos2::new(c.x + r * 0.95, c.y + r * 0.75),
+                Pos2::new(c.x - r * 0.95, c.y + r * 0.75),
+                Pos2::new(c.x, c.y - r * 0.95),
+            ];
+            p.add(egui::Shape::line(pts, s));
+            p.line_segment([Pos2::new(c.x, c.y - r * 0.32), Pos2::new(c.x, c.y + r * 0.25)], s);
+            p.circle_filled(Pos2::new(c.x, c.y + r * 0.53), 1.4, color);
+        }
+        StateIcon::Loading => {
+            p.circle_stroke(c, r * 0.78, Stroke::new(1.6, g.track));
+            for i in 0..3 {
+                let a = i as f32 * std::f32::consts::TAU / 3.0;
+                let p0 = Pos2::new(c.x + r * 0.78 * a.cos(), c.y + r * 0.78 * a.sin());
+                let p1 = Pos2::new(c.x + r * 0.78 * (a + 0.6).cos(), c.y + r * 0.78 * (a + 0.6).sin());
+                p.line_segment([p0, p1], Stroke::new(1.9, lerp_color(g.accent, g.purple, i as f32 / 3.0)));
+            }
+        }
+        StateIcon::Lock => {
+            let body = Rect::from_center_size(Pos2::new(c.x, c.y + r * 0.28), Vec2::new(r * 1.45, r * 1.1));
+            p.rect_stroke(body, 2.5, s, StrokeKind::Inside);
+            p.add(egui::Shape::line(
+                vec![
+                    Pos2::new(c.x - r * 0.48, c.y - r * 0.18),
+                    Pos2::new(c.x - r * 0.48, c.y - r * 0.62),
+                    Pos2::new(c.x, c.y - r * 0.86),
+                    Pos2::new(c.x + r * 0.48, c.y - r * 0.62),
+                    Pos2::new(c.x + r * 0.48, c.y - r * 0.18),
+                ],
+                s,
+            ));
+        }
+    }
+}
+
+struct StateAction {
+    label: String,
+    key: String,
+    accent: bool,
+}
+
+impl StateAction {
+    fn new(label: impl Into<String>, key: &str, accent: bool) -> Self {
+        StateAction { label: label.into(), key: key.to_string(), accent }
+    }
+}
+
+fn paint_detail_pill(p: &egui::Painter, rect: Rect, g: &Glass, label: &str, font: FontId, accent: bool, hot: bool) {
+    if accent {
+        let fill = if hot { g.accent.gamma_multiply(1.12) } else { g.accent };
+        p.rect_filled(rect, 10.0, fill);
+        p.rect_stroke(rect, 10.0, Stroke::new(1.0, Color32::from_white_alpha(36)), StrokeKind::Inside);
+        p.text(rect.center(), Align2::CENTER_CENTER, label, font, g.accent_ink);
+    } else {
+        p.rect_filled(rect, 10.0, if hot { g.chrome_hover } else { g.chrome });
+        p.rect_stroke(rect, 10.0, Stroke::new(1.0, if hot { g.tile_border_hot } else { g.tile_border }), StrokeKind::Inside);
+        p.text(rect.center(), Align2::CENTER_CENTER, label, font, g.text);
+    }
+}
+
+fn detail_button_at(ui: &mut Ui, g: &Glass, rect: Rect, label: &str, key: &str, accent: bool, rows: &mut Vec<(String, Rect)>) -> bool {
+    let resp = ui.interact(rect, Id::new(("detail-button", key)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let resp = resp.on_hover_text(label);
+    let hot = resp.hovered() || resp.is_pointer_button_down_on();
+    paint_detail_pill(ui.painter(), rect, g, label, FontId::proportional(12.5), accent, hot);
+    rows.push((key.to_string(), rect));
+    resp.clicked()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn detail_state_card(
+    ui: &mut Ui,
+    g: &Glass,
+    icon: StateIcon,
+    message: &str,
+    actions: &[StateAction],
+    rows: &mut Vec<(String, Rect)>,
+    state_hook: &mut Option<Rect>,
+    height: f32,
+) -> Option<String> {
+    let width = ui.available_width().max(160.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    *state_hook = Some(rect);
+    let cx = rect.center().x;
+    let icon_y = rect.min.y + if actions.is_empty() { height * 0.34 } else { 52.0 };
+    let icon_r = 24.0;
+    let msg_y = icon_y + icon_r + 20.0;
+    {
+        let p = ui.painter();
+        paint_glass_card(p, rect, 16.0, g, false, true);
+        p.circle_filled(Pos2::new(cx, icon_y), icon_r, g.accent_soft);
+        p.circle_stroke(Pos2::new(cx, icon_y), icon_r, Stroke::new(1.0, g.accent_line));
+        paint_state_glyph(p, Pos2::new(cx, icon_y), icon_r * 0.42, icon, g);
+        let font = FontId::proportional(14.0);
+        let shown = elide_text(p, message, font.clone(), (rect.width() - 36.0).max(40.0));
+        p.text(Pos2::new(cx, msg_y), Align2::CENTER_CENTER, shown, font, g.text);
+    }
+    if actions.is_empty() {
+        return None;
+    }
+    let font = FontId::proportional(12.5);
+    let sizes: Vec<f32> = {
+        let p = ui.painter();
+        actions.iter().map(|a| p.layout_no_wrap(a.label.clone(), font.clone(), g.text).size().x + 34.0).collect()
+    };
+    let gap = 10.0;
+    let total: f32 = sizes.iter().sum::<f32>() + gap * actions.len().saturating_sub(1) as f32;
+    let mut x = (cx - total / 2.0).max(rect.min.x + 12.0);
+    let y = rect.max.y - 50.0;
+    let mut clicked = None;
+    for (i, a) in actions.iter().enumerate() {
+        let r = Rect::from_min_size(Pos2::new(x, y), Vec2::new(sizes[i], 34.0));
+        x += sizes[i] + gap;
+        if detail_button_at(ui, g, r, &a.label, &a.key, a.accent, rows) {
+            clicked = Some(a.key.clone());
+        }
+    }
+    clicked
+}
+
+fn detail_subtitle(widget: Widget, state: &HomeState) -> String {
+    match widget {
+        Widget::Weather => {
+            let city = state.weather.city.trim();
+            if !city.is_empty() {
+                city.to_string()
+            } else if state.weather.weather.is_some() {
+                tr("Next 24 hours").into_owned()
+            } else {
+                String::new()
+            }
+        }
+        Widget::NowPlaying => state
+            .media
+            .as_ref()
+            .map(|m| if !m.artist.trim().is_empty() { m.artist.trim().to_string() } else { m.album.trim().to_string() })
+            .unwrap_or_default(),
+        Widget::MySchedule => {
+            if state.calendar.status == Some(AccessStatus::Authorized) {
+                let count = upcoming_events(&state.calendar.events, state.now).len();
+                if count > 0 {
+                    trf("{n} upcoming events", &[("n", &count.to_string())])
+                } else {
+                    tr("No upcoming events").into_owned()
+                }
+            } else {
+                String::new()
+            }
+        }
+        Widget::NextEvent => upcoming_events(&state.calendar.events, state.now)
+            .first()
+            .map(|e| day_label(local_date(e.start), state.now))
+            .unwrap_or_default(),
+        Widget::Notes => {
+            if !state.notes.pinned.is_empty() {
+                tr("Pinned").into_owned()
+            } else if !state.notes.recent.is_empty() {
+                tr("Recent").into_owned()
+            } else {
+                String::new()
+            }
+        }
+        Widget::RecentChats => {
+            state.chats.first().map(|c| trf("Last answer · {when}", &[("when", &relative_time(state.now, c.updated))])).unwrap_or_default()
+        }
+        Widget::Activity => tr("Last 7 days").into_owned(),
+        Widget::RecentCommand => String::new(),
+    }
+}
+
+fn detail_header(ui: &mut Ui, g: &Glass, detail: Widget, state: &HomeState, rows: &mut Vec<(String, Rect)>) -> bool {
+    let width = ui.available_width().max(160.0);
+    let (header_rect, _) = ui.allocate_exact_size(Vec2::new(width, 46.0), Sense::hover());
+    let label = tr("Back").into_owned();
+    let font = FontId::proportional(12.5);
+    let text_w = ui.painter().layout_no_wrap(label.clone(), font.clone(), g.text).size().x;
+    let back_rect = Rect::from_min_size(Pos2::new(header_rect.min.x, header_rect.center().y - 15.0), Vec2::new(text_w + 38.0, 30.0));
+    let resp = ui.interact(back_rect, Id::new(("detail-back", detail)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label.as_str()));
+    let resp = resp.on_hover_text(label.as_str());
+    let hot = resp.hovered() || resp.is_pointer_button_down_on();
+    let title = tr(widget_label(detail)).into_owned();
+    let subtitle = detail_subtitle(detail, state);
+    {
+        let p = ui.painter();
+        p.rect_filled(back_rect, 10.0, if hot { g.chrome_hover } else { g.chrome });
+        p.rect_stroke(back_rect, 10.0, Stroke::new(1.0, if hot { g.tile_border_hot } else { g.tile_border }), StrokeKind::Inside);
+        let c = Pos2::new(back_rect.min.x + 14.0, back_rect.center().y);
+        let arrow = vec![Pos2::new(c.x + 2.5, c.y - 4.2), Pos2::new(c.x - 1.8, c.y), Pos2::new(c.x + 2.5, c.y + 4.2)];
+        p.add(egui::Shape::line(arrow, Stroke::new(1.5, g.text)));
+        p.text(Pos2::new(back_rect.min.x + 24.0, back_rect.center().y), Align2::LEFT_CENTER, label.as_str(), font, g.text);
+
+        let badge = Rect::from_center_size(Pos2::new(back_rect.max.x + 28.0, header_rect.center().y), Vec2::splat(34.0));
+        p.rect_filled(badge, 11.0, g.accent_soft);
+        p.rect_stroke(badge, 11.0, Stroke::new(1.0, g.accent_line), StrokeKind::Inside);
+        paint_tile_icon(p, detail, badge.center(), g.accent_text);
+        let title_x = badge.max.x + 10.0;
+        let max_w = (header_rect.max.x - title_x).max(40.0);
+        let tf = FontId::proportional(17.0);
+        let shown_title = elide_text(p, &title, tf.clone(), max_w);
+        if subtitle.is_empty() {
+            p.text(Pos2::new(title_x, header_rect.center().y), Align2::LEFT_CENTER, shown_title, tf, g.text);
+        } else {
+            p.text(Pos2::new(title_x, header_rect.center().y - 8.0), Align2::LEFT_CENTER, shown_title, tf, g.text);
+            let sf = FontId::proportional(10.5);
+            let shown_sub = elide_text(p, &subtitle, sf.clone(), max_w);
+            p.text(Pos2::new(title_x, header_rect.center().y + 10.0), Align2::LEFT_CENTER, shown_sub, sf, g.text3);
+        }
+    }
+    rows.push(("back".to_string(), back_rect));
+    resp.clicked()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_detail(
     ui: &mut Ui,
@@ -2477,7 +2794,7 @@ fn draw_detail(
     shell: Rect,
     state: &HomeState,
     detail: Widget,
-    rows: &mut Vec<(String, Rect)>,
+    rec: &mut TileRecords,
     panel_hook: &mut Option<Rect>,
 ) -> Option<HomeAction> {
     let g = glass(pal, dark);
@@ -2495,6 +2812,7 @@ fn draw_detail(
             if g.dark { Color32::from_white_alpha(16) } else { Color32::from_white_alpha(120) },
             Color32::TRANSPARENT,
         );
+        paint_gradient_rect(p, panel, 18.0, Color32::TRANSPARENT, g.accent_glow);
         p.rect_stroke(panel, 18.0, Stroke::new(1.0, g.panel_border), StrokeKind::Inside);
         p.rect_stroke(
             panel.shrink(1.4),
@@ -2510,156 +2828,424 @@ fn draw_detail(
         let width = content.width();
         ui.set_width(width);
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
-        // Back / close control and the panel title
-        ui.horizontal(|ui| {
-            if detail_button(ui, pal, dark, &tr("Back"), "back", rows, false) {
-                action = Some(HomeAction::CloseDetail);
-            }
-            ui.add_space(2.0);
-            ui.label(egui::RichText::new(tr(widget_label(detail))).size(17.0).strong().color(g.text));
-        });
+        if detail_header(ui, &g, detail, state, &mut rec.detail_rows) {
+            action = Some(HomeAction::CloseDetail);
+        }
         ui.add_space(2.0);
         egui::ScrollArea::vertical().id_salt(("widget-detail-scroll", detail.id())).auto_shrink([false, false]).show(ui, |ui| {
             ui.set_width(width);
-            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
             match detail {
-                Widget::Notes => draw_notes_detail(ui, pal, state, rows, &mut action),
-                Widget::RecentChats => draw_chats_detail(ui, pal, state, rows, &mut action),
-                Widget::Weather => draw_weather_detail(ui, pal, state, rows, &mut action),
-                Widget::MySchedule => draw_schedule_detail(ui, pal, state, rows, &mut action),
-                Widget::NextEvent => draw_next_event_detail(ui, pal, state, rows, &mut action),
-                Widget::NowPlaying => draw_now_playing_detail(ui, pal, state, rows, &mut action),
-                Widget::RecentCommand | Widget::Activity => {}
+                Widget::Notes => draw_notes_detail(ui, &g, state, rec, &mut action),
+                Widget::RecentChats => draw_chats_detail(ui, &g, state, rec, &mut action),
+                Widget::Weather => draw_weather_detail(ui, &g, state, rec, &mut action),
+                Widget::MySchedule => draw_schedule_detail(ui, &g, state, rec, &mut action),
+                Widget::NextEvent => draw_next_event_detail(ui, &g, state, rec, &mut action),
+                Widget::NowPlaying => draw_now_playing_detail(ui, &g, state, rec, &mut action),
+                Widget::Activity => draw_activity_detail(ui, &g, state, rec, &mut action),
+                Widget::RecentCommand => {}
             }
         });
     });
     action
 }
 
-fn draw_notes_detail(ui: &mut Ui, pal: &Palette, state: &HomeState, rows: &mut Vec<(String, Rect)>, action: &mut Option<HomeAction>) {
+fn paint_pin_glyph(p: &egui::Painter, c: Pos2, r: f32, color: Color32) {
+    p.circle_filled(Pos2::new(c.x, c.y - r * 0.32), r * 0.42, color);
+    p.line_segment([Pos2::new(c.x - r * 0.38, c.y - r * 0.02), Pos2::new(c.x + r * 0.38, c.y - r * 0.02)], Stroke::new(1.6, color));
+    p.line_segment([Pos2::new(c.x, c.y + r * 0.1), Pos2::new(c.x, c.y + r)], Stroke::new(1.6, color));
+}
+
+fn paint_chevron_right(p: &egui::Painter, c: Pos2, color: Color32) {
+    p.add(egui::Shape::line(
+        vec![Pos2::new(c.x - 2.6, c.y - 4.2), Pos2::new(c.x + 1.6, c.y), Pos2::new(c.x - 2.6, c.y + 4.2)],
+        Stroke::new(1.5, color),
+    ));
+}
+
+fn detail_note_card(ui: &mut Ui, g: &Glass, title: &str, sub: &str, pinned: bool, key: &str, rows: &mut Vec<(String, Rect)>) -> bool {
+    let width = ui.available_width().max(120.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 54.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let hot = resp.hovered() || resp.is_pointer_button_down_on();
+    {
+        let p = ui.painter();
+        paint_glass_card(p, rect, 13.0, g, hot, false);
+        let badge = Rect::from_center_size(Pos2::new(rect.min.x + 27.0, rect.center().y), Vec2::splat(30.0));
+        p.rect_filled(badge, 9.0, if pinned { g.accent_soft } else { g.chrome });
+        p.rect_stroke(badge, 9.0, Stroke::new(1.0, if pinned { g.accent_line } else { g.tile_border }), StrokeKind::Inside);
+        let ink = if pinned { g.accent_text } else { g.text2 };
+        if pinned {
+            paint_pin_glyph(p, badge.center(), 8.0, ink);
+        } else {
+            paint_note_glyph(p, badge.center(), 7.8, ink);
+        }
+        let tx = badge.max.x + 12.0;
+        let max_w = (rect.max.x - 16.0 - tx).max(30.0);
+        if sub.is_empty() {
+            let tf = FontId::proportional(13.5);
+            p.text(Pos2::new(tx, rect.center().y), Align2::LEFT_CENTER, elide_text(p, title, tf.clone(), max_w), tf, g.text);
+        } else {
+            let tf = FontId::proportional(13.5);
+            p.text(Pos2::new(tx, rect.center().y - 8.0), Align2::LEFT_CENTER, elide_text(p, title, tf.clone(), max_w), tf, g.text);
+            let sf = FontId::proportional(10.5);
+            p.text(Pos2::new(tx, rect.center().y + 9.0), Align2::LEFT_CENTER, elide_text(p, sub, sf.clone(), max_w), sf, g.text3);
+        }
+    }
+    rows.push((key.to_string(), rect));
+    resp.clicked()
+}
+
+fn detail_chat_card(ui: &mut Ui, g: &Glass, title: &str, sub: &str, key: &str, rows: &mut Vec<(String, Rect)>) -> bool {
+    let width = ui.available_width().max(120.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 58.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let hot = resp.hovered() || resp.is_pointer_button_down_on();
+    {
+        let p = ui.painter();
+        paint_glass_card(p, rect, 13.0, g, hot, false);
+        let badge = Rect::from_center_size(Pos2::new(rect.min.x + 27.0, rect.center().y), Vec2::splat(30.0));
+        p.rect_filled(badge, 9.0, g.accent_soft);
+        p.rect_stroke(badge, 9.0, Stroke::new(1.0, g.accent_line), StrokeKind::Inside);
+        paint_chat_glyph(p, badge.center(), 7.8, g.accent_text);
+        let tx = badge.max.x + 12.0;
+        let max_w = (rect.max.x - 34.0 - tx).max(30.0);
+        let tf = FontId::proportional(13.5);
+        p.text(Pos2::new(tx, rect.center().y - 8.0), Align2::LEFT_CENTER, elide_text(p, title, tf.clone(), max_w), tf, g.text);
+        if !sub.is_empty() {
+            let sf = FontId::proportional(10.5);
+            p.text(Pos2::new(tx, rect.center().y + 9.0), Align2::LEFT_CENTER, elide_text(p, sub, sf.clone(), max_w), sf, g.text3);
+        }
+        paint_chevron_right(p, Pos2::new(rect.max.x - 18.0, rect.center().y), if hot { g.text2 } else { g.text3 });
+    }
+    rows.push((key.to_string(), rect));
+    resp.clicked()
+}
+
+fn draw_notes_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut TileRecords, action: &mut Option<HomeAction>) {
     if state.notes.pinned.is_empty() && state.notes.recent.is_empty() {
-        detail_note(ui, pal, &tr("No notes yet"));
-        if detail_button(ui, pal, state.dark, &tr("Open Notes"), "open-notes", rows, true) {
+        let message = tr("No notes yet").into_owned();
+        let button = tr("Open Notes").into_owned();
+        let clicked = detail_state_card(
+            ui,
+            g,
+            StateIcon::Notes,
+            &message,
+            &[StateAction::new(button, "open-notes", true)],
+            &mut rec.detail_rows,
+            &mut rec.detail_state,
+            226.0,
+        );
+        if clicked.as_deref() == Some("open-notes") {
             *action = Some(HomeAction::OpenNotes);
         }
         return;
     }
     if !state.notes.pinned.is_empty() {
-        detail_section(ui, pal, &tr("Pinned"));
+        detail_section(ui, g, &tr("Pinned"));
         for note in &state.notes.pinned {
-            if detail_list_row(ui, pal, state.dark, &note.title, "", &format!("note:{}", note.id), rows) {
+            let sub = relative_time(state.now, note.modified);
+            if detail_note_card(ui, g, &note.title, &sub, true, &format!("note:{}", note.id), &mut rec.detail_rows) {
                 *action = Some(HomeAction::OpenNote(note.id.clone()));
             }
         }
     }
     if !state.notes.recent.is_empty() {
-        detail_section(ui, pal, &tr("Recent"));
+        detail_section(ui, g, &tr("Recent"));
         for note in &state.notes.recent {
-            if detail_list_row(ui, pal, state.dark, &note.title, "", &format!("note:{}", note.id), rows) {
+            let sub = relative_time(state.now, note.modified);
+            if detail_note_card(ui, g, &note.title, &sub, false, &format!("note:{}", note.id), &mut rec.detail_rows) {
                 *action = Some(HomeAction::OpenNote(note.id.clone()));
             }
         }
     }
 }
 
-fn draw_chats_detail(ui: &mut Ui, pal: &Palette, state: &HomeState, rows: &mut Vec<(String, Rect)>, action: &mut Option<HomeAction>) {
-    detail_section(ui, pal, &tr("Recent chats"));
+fn draw_chats_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut TileRecords, action: &mut Option<HomeAction>) {
     if state.chats.is_empty() {
-        detail_note(ui, pal, &tr("No recent chats"));
+        let message = tr("No recent chats").into_owned();
+        detail_state_card(ui, g, StateIcon::Chat, &message, &[], &mut rec.detail_rows, &mut rec.detail_state, 226.0);
         return;
     }
+    detail_section(ui, g, &tr("Recent chats"));
     for chat in &state.chats {
-        if detail_list_row(ui, pal, state.dark, &chat.title, "", &format!("chat:{}", chat.id), rows) {
+        let sub = relative_time(state.now, chat.updated);
+        if detail_chat_card(ui, g, &chat.title, &sub, &format!("chat:{}", chat.id), &mut rec.detail_rows) {
             *action = Some(HomeAction::OpenChat(chat.id.clone()));
         }
     }
 }
 
-fn draw_weather_detail(ui: &mut Ui, pal: &Palette, state: &HomeState, rows: &mut Vec<(String, Rect)>, action: &mut Option<HomeAction>) {
-    let w = &state.weather;
-    if let Some(weather) = &w.weather {
-        let unit = match weather.unit {
-            TemperatureUnit::Celsius => "°C",
-            TemperatureUnit::Fahrenheit => "°F",
-        };
-        ui.label(
-            egui::RichText::new(format!(
-                "{}{} · {}",
-                weather.current.temperature.round() as i32,
-                unit,
-                tr(condition_key(weather.current.condition))
-            ))
-            .size(24.0)
-            .strong()
-            .color(pal.text),
-        );
-        if !w.city.trim().is_empty() {
-            ui.label(egui::RichText::new(w.city.trim()).size(13.0).color(pal.sub_strong));
-        }
-        if w.error.is_some() {
-            ui.label(egui::RichText::new(tr("Could not refresh · showing cached weather")).size(12.0).color(pal.accent_text));
-        }
-        ui.add_space(4.0);
-        detail_section(ui, pal, &tr("Next 24 hours"));
-        if weather.hourly.is_empty() {
-            detail_note(ui, pal, &tr("No hourly forecast"));
-        } else {
-            let col_w = (ui.available_width() - 16.0) / 2.0;
-            for chunk in weather.hourly.chunks(2) {
-                ui.horizontal(|ui| {
-                    for hour in chunk {
-                        let (r, _) = ui.allocate_exact_size(Vec2::new(col_w, 20.0), Sense::hover());
-                        let p = ui.painter();
-                        let label = format!(
-                            "{}  ·  {}°  ·  {}",
-                            hour_label(weather, hour.time),
-                            hour.temperature.round() as i32,
-                            tr(condition_key(hour.condition))
-                        );
-                        p.text(
-                            Pos2::new(r.min.x + 2.0, r.center().y),
-                            Align2::LEFT_CENTER,
-                            elide_text(p, &label, FontId::proportional(12.0), r.width() - 4.0),
-                            FontId::proportional(12.0),
-                            pal.text,
-                        );
-                    }
-                });
-            }
-        }
-        if detail_button(ui, pal, state.dark, &tr("Weather settings"), "weather-settings", rows, false) {
-            *action = Some(HomeAction::OpenWeatherSettings);
-        }
-        return;
-    }
-    if w.loading {
-        detail_note(ui, pal, &tr("Loading weather…"));
-    } else if let Some(e) = w.error {
-        detail_note(ui, pal, &weather_error_text(e));
-        if detail_button(ui, pal, state.dark, &tr("Retry"), "weather-retry", rows, true) {
-            *action = Some(HomeAction::RetryWeather);
-        }
-    } else if !w.city.trim().is_empty() && !w.configured {
-        detail_note(ui, pal, &tr("Save the city in Settings to load the weather"));
-    } else {
-        detail_note(ui, pal, &tr("Set a city in Settings to see the weather"));
-    }
-    if detail_button(ui, pal, state.dark, &tr("Weather settings"), "weather-settings", rows, false) {
-        *action = Some(HomeAction::OpenWeatherSettings);
+fn unit_symbol(unit: TemperatureUnit) -> &'static str {
+    match unit {
+        TemperatureUnit::Celsius => "°C",
+        TemperatureUnit::Fahrenheit => "°F",
     }
 }
 
-fn draw_schedule_detail(ui: &mut Ui, pal: &Palette, state: &HomeState, rows: &mut Vec<(String, Rect)>, action: &mut Option<HomeAction>) {
-    if draw_calendar_gate(ui, pal, state, rows, action) {
+fn paint_chip_right(p: &egui::Painter, right: f32, y: f32, label: &str, g: &Glass, accent: bool) -> (Rect, f32) {
+    let font = FontId::proportional(9.5);
+    let text_w = p.layout_no_wrap(label.to_string(), font.clone(), g.text).size().x;
+    let w = text_w + 16.0;
+    let rect = Rect::from_min_size(Pos2::new(right - w, y), Vec2::new(w, 20.0));
+    p.rect_filled(rect, 8.0, if accent { g.accent_soft } else { g.chrome });
+    p.rect_stroke(rect, 8.0, Stroke::new(1.0, if accent { g.accent_line } else { g.tile_border }), StrokeKind::Inside);
+    p.text(rect.center(), Align2::CENTER_CENTER, label, font, if accent { g.accent_text } else { g.text2 });
+    (rect, w)
+}
+
+fn draw_weather_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut TileRecords, action: &mut Option<HomeAction>) {
+    let w = &state.weather;
+    if let Some(weather) = &w.weather {
+        let width = ui.available_width().max(160.0);
+        let (hero, _) = ui.allocate_exact_size(Vec2::new(width, 136.0), Sense::hover());
+        let settings_label = tr("Weather settings").into_owned();
+        let btn_font = FontId::proportional(11.5);
+        let btn_w = ui.painter().layout_no_wrap(settings_label.clone(), btn_font.clone(), g.text).size().x + 26.0;
+        let settings_rect = Rect::from_min_size(Pos2::new(hero.max.x - 14.0 - btn_w, hero.min.y + 12.0), Vec2::new(btn_w, 28.0));
+        let temp = format!("{}{}", weather.current.temperature.round() as i32, unit_symbol(weather.unit));
+        let condition = tr(condition_key(weather.current.condition)).into_owned();
+        let city = w.city.trim().to_string();
+        let (high, low) = weather_range(weather);
+        let high_label = trf("High {n}°", &[("n", &(high.round() as i32).to_string())]);
+        let low_label = trf("Low {n}°", &[("n", &(low.round() as i32).to_string())]);
+        let warning = w.error.is_some().then(|| tr("Could not refresh · showing cached weather").into_owned());
+        {
+            let p = ui.painter();
+            paint_glass_card(p, hero, 16.0, g, false, true);
+            paint_weather_glyph(p, Pos2::new(hero.min.x + 62.0, hero.min.y + 72.0), 82.0, weather.current.condition, g);
+            let tx = hero.min.x + 122.0;
+            p.text(Pos2::new(tx, hero.min.y + 49.0), Align2::LEFT_CENTER, temp, FontId::proportional(42.0), g.text);
+            p.text(Pos2::new(tx + 2.0, hero.min.y + 83.0), Align2::LEFT_CENTER, condition, FontId::proportional(14.0), g.text2);
+            if !city.is_empty() {
+                p.text(Pos2::new(tx + 2.0, hero.min.y + 105.0), Align2::LEFT_CENTER, city, FontId::proportional(11.5), g.text3);
+            }
+            let (_, low_w) = paint_chip_right(p, hero.max.x - 14.0, hero.max.y - 42.0, &low_label, g, false);
+            let _ = paint_chip_right(p, hero.max.x - 14.0 - low_w - 6.0, hero.max.y - 42.0, &high_label, g, false);
+            if let Some(warning) = &warning {
+                paint_chip_right(p, hero.max.x - 14.0, hero.max.y - 68.0, warning, g, true);
+            }
+        }
+        if detail_button_at(ui, g, settings_rect, &settings_label, "weather-settings", false, &mut rec.detail_rows) {
+            *action = Some(HomeAction::OpenWeatherSettings);
+        }
+
+        detail_section(ui, g, &tr("Next 24 hours"));
+        let empty_message = tr("No hourly forecast").into_owned();
+        if weather.hourly.is_empty() {
+            let width = ui.available_width().max(160.0);
+            let (card, _) = ui.allocate_exact_size(Vec2::new(width, 62.0), Sense::hover());
+            let p = ui.painter();
+            paint_glass_card(p, card, 12.0, g, false, false);
+            p.text(card.center(), Align2::CENTER_CENTER, empty_message, FontId::proportional(12.5), g.text3);
+            return;
+        }
+        let hourly = &weather.hourly;
+        egui::ScrollArea::horizontal().id_salt("widget-weather-hourly").auto_shrink([false, true]).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
+                for (i, hour) in hourly.iter().enumerate() {
+                    let (card, _) = ui.allocate_exact_size(Vec2::new(76.0, 96.0), Sense::hover());
+                    rec.detail_hourly.push(card);
+                    let hot = i == 0;
+                    let p = ui.painter();
+                    paint_glass_card(p, card, 12.0, g, false, hot);
+                    if hot {
+                        p.rect_stroke(card, 12.0, Stroke::new(1.0, g.accent_line), StrokeKind::Inside);
+                    }
+                    let time_label = hour_label(weather, hour.time);
+                    let tf = FontId::proportional(9.5);
+                    p.text(
+                        Pos2::new(card.center().x, card.min.y + 13.0),
+                        Align2::CENTER_CENTER,
+                        elide_text(p, &time_label, tf.clone(), card.width() - 8.0),
+                        tf,
+                        if hot { g.accent_text } else { g.text2 },
+                    );
+                    paint_weather_glyph(p, Pos2::new(card.center().x, card.min.y + 38.0), 26.0, hour.condition, g);
+                    let temp_label = format!("{}°", hour.temperature.round() as i32);
+                    p.text(
+                        Pos2::new(card.center().x, card.min.y + 61.0),
+                        Align2::CENTER_CENTER,
+                        temp_label,
+                        FontId::proportional(14.0),
+                        g.text,
+                    );
+                    let cond = tr(condition_key(hour.condition));
+                    let cf = FontId::proportional(8.0);
+                    p.text(
+                        Pos2::new(card.center().x, card.min.y + 81.0),
+                        Align2::CENTER_CENTER,
+                        elide_text(p, cond.as_ref(), cf.clone(), card.width() - 8.0),
+                        cf,
+                        if hot { g.accent_text } else { g.text3 },
+                    );
+                }
+            });
+        });
+        return;
+    }
+    let (icon, message, actions) = if w.loading {
+        (
+            StateIcon::Loading,
+            tr("Loading weather…").into_owned(),
+            vec![StateAction::new(tr("Weather settings").into_owned(), "weather-settings", false)],
+        )
+    } else if let Some(e) = w.error {
+        (
+            StateIcon::Error,
+            weather_error_text(e),
+            vec![
+                StateAction::new(tr("Retry").into_owned(), "weather-retry", true),
+                StateAction::new(tr("Weather settings").into_owned(), "weather-settings", false),
+            ],
+        )
+    } else if !w.city.trim().is_empty() && !w.configured {
+        (
+            StateIcon::Weather,
+            tr("Save the city in Settings to load the weather").into_owned(),
+            vec![StateAction::new(tr("Weather settings").into_owned(), "weather-settings", false)],
+        )
+    } else {
+        (
+            StateIcon::Weather,
+            tr("Set a city in Settings to see the weather").into_owned(),
+            vec![StateAction::new(tr("Weather settings").into_owned(), "weather-settings", false)],
+        )
+    };
+    if let Some(clicked) = detail_state_card(ui, g, icon, &message, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0) {
+        match clicked.as_str() {
+            "weather-retry" => *action = Some(HomeAction::RetryWeather),
+            "weather-settings" => *action = Some(HomeAction::OpenWeatherSettings),
+            _ => {}
+        }
+    }
+}
+
+fn draw_meta_chip(p: &egui::Painter, x: f32, y: f32, max_w: f32, label: &str, g: &Glass, accent: bool) -> f32 {
+    if max_w < 24.0 || label.is_empty() {
+        return 0.0;
+    }
+    let font = FontId::proportional(9.5);
+    let full_w = p.layout_no_wrap(label.to_string(), font.clone(), g.text).size().x;
+    let w = (full_w + 16.0).min(max_w);
+    let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, 20.0));
+    p.rect_filled(rect, 8.0, if accent { g.accent_soft } else { g.chrome });
+    p.rect_stroke(rect, 8.0, Stroke::new(1.0, if accent { g.accent_line } else { g.tile_border }), StrokeKind::Inside);
+    let shown = elide_text(p, label, font.clone(), (w - 14.0).max(4.0));
+    p.text(rect.center(), Align2::CENTER_CENTER, shown, font, if accent { g.accent_text } else { g.text2 });
+    w + 6.0
+}
+
+fn detail_day_header(ui: &mut Ui, g: &Glass, date: chrono::NaiveDate, now: i64, heading: &str) {
+    let width = ui.available_width().max(120.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::hover());
+    let today = date == local_date(now);
+    let wd = weekday_abbr(date);
+    let day = date.format("%-d").to_string();
+    let p = ui.painter();
+    let badge = Rect::from_min_size(Pos2::new(rect.min.x, rect.center().y - 11.0), Vec2::new(56.0, 22.0));
+    p.rect_filled(badge, 8.0, if today { g.accent_soft } else { g.chrome });
+    p.rect_stroke(badge, 8.0, Stroke::new(1.0, if today { g.accent_line } else { g.tile_border }), StrokeKind::Inside);
+    let wdf = FontId::proportional(8.5);
+    p.text(Pos2::new(badge.min.x + 7.0, badge.center().y), Align2::LEFT_CENTER, wd, wdf, if today { g.accent_text } else { g.text3 });
+    let df = FontId::proportional(10.5);
+    p.text(Pos2::new(badge.max.x - 7.0, badge.center().y), Align2::RIGHT_CENTER, day, df, if today { g.accent_text } else { g.text2 });
+    let hf = FontId::proportional(12.5);
+    let shown = elide_text(p, heading, hf.clone(), (rect.max.x - badge.max.x - 12.0).max(20.0));
+    p.text(Pos2::new(badge.max.x + 10.0, rect.center().y), Align2::LEFT_CENTER, shown, hf, g.text2);
+}
+
+fn draw_event_card(
+    ui: &mut Ui,
+    g: &Glass,
+    state: &HomeState,
+    event: &CalendarEvent,
+    rec: &mut TileRecords,
+    action: &mut Option<HomeAction>,
+) {
+    let width = ui.available_width().max(160.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 74.0), Sense::hover());
+    let hot = resp.hovered();
+    let meeting = event.meeting_url.as_deref().and_then(ferrocast_core::calendar::eligible_meeting_url);
+    let meet_label = tr("Join meeting").into_owned();
+    let meet_w = meeting
+        .as_ref()
+        .map(|_| ui.painter().layout_no_wrap(meet_label.clone(), FontId::proportional(11.5), g.text).size().x + 26.0)
+        .unwrap_or(0.0);
+    let meet_rect = meeting
+        .as_ref()
+        .map(|_| Rect::from_min_size(Pos2::new(rect.max.x - 12.0 - meet_w, rect.center().y - 14.0), Vec2::new(meet_w, 28.0)));
+    {
+        let p = ui.painter();
+        paint_glass_card(p, rect, 13.0, g, hot, false);
+        let rail = Rect::from_min_size(Pos2::new(rect.min.x + 8.0, rect.min.y + 12.0), Vec2::new(3.0, rect.height() - 24.0));
+        p.rect_filled(rail, 1.5, g.accent);
+        let time_x = rect.min.x + 20.0;
+        let time_col_w = 58.0;
+        if event.all_day {
+            let label = tr("All day");
+            let f = FontId::proportional(10.5);
+            p.text(
+                Pos2::new(time_x, rect.center().y),
+                Align2::LEFT_CENTER,
+                elide_text(p, label.as_ref(), f.clone(), time_col_w),
+                f,
+                g.text2,
+            );
+        } else {
+            let start = local_hhmm(event.start);
+            let end = local_hhmm(event.end);
+            let sf = FontId::proportional(12.5);
+            p.text(Pos2::new(time_x, rect.center().y - 9.0), Align2::LEFT_CENTER, start, sf, g.text);
+            let ef = FontId::proportional(10.5);
+            p.text(
+                Pos2::new(time_x, rect.center().y + 9.0),
+                Align2::LEFT_CENTER,
+                end,
+                ef,
+                if event.end > state.now { g.text2 } else { g.text3 },
+            );
+        }
+        let tx = time_x + time_col_w + 12.0;
+        let right_limit = meet_rect.map(|r| r.min.x - 10.0).unwrap_or(rect.max.x - 14.0);
+        let title_max = (right_limit - tx).max(30.0);
+        let tf = FontId::proportional(14.5);
+        p.text(Pos2::new(tx, rect.min.y + 21.0), Align2::LEFT_CENTER, elide_text(p, &event.title, tf.clone(), title_max), tf, g.text);
+        let mut cx = tx;
+        let chip_y = rect.min.y + 42.0;
+        if event.start <= state.now && event.end > state.now {
+            let label = tr("Now").into_owned();
+            cx += draw_meta_chip(p, cx, chip_y, (right_limit - cx).max(0.0), &label, g, true);
+        }
+        if let Some(location) = event.location.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+            cx += draw_meta_chip(p, cx, chip_y, (right_limit - cx).max(0.0), location, g, false);
+        }
+        if let Some(calendar) = event.calendar.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            let _ = draw_meta_chip(p, cx, chip_y, (right_limit - cx).max(0.0), calendar, g, false);
+        }
+    }
+    rec.detail_rows.push((format!("event:{}", event.id), rect));
+    if let (Some(url), Some(mrect)) = (meeting, meet_rect) {
+        if detail_button_at(ui, g, mrect, &meet_label, &format!("meeting:{}", event.id), true, &mut rec.detail_rows) {
+            *action = Some(HomeAction::OpenMeetingUrl(url));
+        }
+    }
+}
+
+fn draw_schedule_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut TileRecords, action: &mut Option<HomeAction>) {
+    if draw_calendar_gate(ui, g, state, rec, action) {
         return;
     }
     if state.calendar.events_loading && !state.calendar.events_loaded {
-        detail_note(ui, pal, &tr("Loading…"));
+        let message = tr("Loading…").into_owned();
+        detail_state_card(ui, g, StateIcon::Loading, &message, &[], &mut rec.detail_rows, &mut rec.detail_state, 226.0);
         return;
     }
     let upcoming: Vec<CalendarEvent> = state.calendar.events.iter().filter(|e| e.end > state.now).cloned().collect();
     if upcoming.is_empty() {
-        detail_note(ui, pal, &tr("No upcoming events"));
+        let message = tr("No upcoming events").into_owned();
+        detail_state_card(ui, g, StateIcon::Calendar, &message, &[], &mut rec.detail_rows, &mut rec.detail_state, 226.0);
         return;
     }
     let today = local_date(state.now);
@@ -2672,79 +3258,148 @@ fn draw_schedule_detail(ui: &mut Ui, pal: &Palette, state: &HomeState, rows: &mu
         } else {
             day.date.format("%Y-%m-%d").to_string()
         };
-        detail_section(ui, pal, &heading);
+        detail_day_header(ui, g, day.date, state.now, &heading);
         for event in &day.events {
-            draw_event_row(ui, pal, state, event, rows, action);
+            draw_event_card(ui, g, state, event, rec, action);
         }
     }
 }
 
-fn draw_next_event_detail(ui: &mut Ui, pal: &Palette, state: &HomeState, rows: &mut Vec<(String, Rect)>, action: &mut Option<HomeAction>) {
-    if draw_calendar_gate(ui, pal, state, rows, action) {
+fn draw_next_event_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut TileRecords, action: &mut Option<HomeAction>) {
+    if draw_calendar_gate(ui, g, state, rec, action) {
+        return;
+    }
+    if state.calendar.events_loading && !state.calendar.events_loaded {
+        let message = tr("Loading…").into_owned();
+        detail_state_card(ui, g, StateIcon::Loading, &message, &[], &mut rec.detail_rows, &mut rec.detail_state, 226.0);
         return;
     }
     match ferrocast_core::calendar::next_event(&state.calendar.events, state.now) {
-        Some(event) => draw_event_row(ui, pal, state, event, rows, action),
-        None => detail_note(ui, pal, &tr("No upcoming events")),
+        Some(event) => draw_next_event_hero(ui, g, state, event, rec, action),
+        None => {
+            let message = tr("No upcoming events").into_owned();
+            detail_state_card(ui, g, StateIcon::Calendar, &message, &[], &mut rec.detail_rows, &mut rec.detail_state, 226.0);
+        }
+    }
+}
+
+fn draw_next_event_hero(
+    ui: &mut Ui,
+    g: &Glass,
+    state: &HomeState,
+    event: &CalendarEvent,
+    rec: &mut TileRecords,
+    action: &mut Option<HomeAction>,
+) {
+    let width = ui.available_width().max(160.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 176.0), Sense::hover());
+    let hot = resp.hovered();
+    let meeting = event.meeting_url.as_deref().and_then(ferrocast_core::calendar::eligible_meeting_url);
+    let meet_label = tr("Join meeting").into_owned();
+    let meet_w = meeting
+        .as_ref()
+        .map(|_| ui.painter().layout_no_wrap(meet_label.clone(), FontId::proportional(12.0), g.text).size().x + 30.0)
+        .unwrap_or(0.0);
+    let meet_rect =
+        meeting.as_ref().map(|_| Rect::from_min_size(Pos2::new(rect.max.x - 18.0 - meet_w, rect.max.y - 44.0), Vec2::new(meet_w, 30.0)));
+    let day = day_label(local_date(event.start), state.now);
+    let time_line = event_time_and_countdown(event, state.now);
+    {
+        let p = ui.painter();
+        paint_glass_card(p, rect, 16.0, g, hot, true);
+        let rail = Rect::from_min_size(Pos2::new(rect.min.x + 12.0, rect.min.y + 18.0), Vec2::new(4.0, rect.height() - 36.0));
+        p.rect_filled(rail, 2.0, g.accent);
+        let (day_rect, _) = paint_chip_right(p, rect.max.x - 18.0, rect.min.y + 18.0, &day, g, false);
+        let tx = rect.min.x + 30.0;
+        let title_max = (day_rect.min.x - 12.0 - tx).max(60.0);
+        let tf = FontId::proportional(21.0);
+        p.text(Pos2::new(tx, rect.min.y + 38.0), Align2::LEFT_CENTER, elide_text(p, &event.title, tf.clone(), title_max), tf, g.text);
+        let time_font = FontId::proportional(15.0);
+        p.text(
+            Pos2::new(tx, rect.min.y + 68.0),
+            Align2::LEFT_CENTER,
+            elide_text(p, &time_line, time_font.clone(), (rect.max.x - 36.0 - tx).max(60.0)),
+            time_font,
+            g.accent_text,
+        );
+        let right_limit = meet_rect.map(|r| r.min.x - 12.0).unwrap_or(rect.max.x - 18.0);
+        let mut cx = tx;
+        let chip_y = rect.min.y + 90.0;
+        if let Some(location) = event.location.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+            cx += draw_meta_chip(p, cx, chip_y, (right_limit - cx).max(0.0), location, g, false);
+        }
+        if let Some(calendar) = event.calendar.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            let _ = draw_meta_chip(p, cx, chip_y, (right_limit - cx).max(0.0), calendar, g, false);
+        }
+    }
+    rec.detail_rows.push((format!("event:{}", event.id), rect));
+    if let (Some(url), Some(mrect)) = (meeting, meet_rect) {
+        if detail_button_at(ui, g, mrect, &meet_label, &format!("meeting:{}", event.id), true, &mut rec.detail_rows) {
+            *action = Some(HomeAction::OpenMeetingUrl(url));
+        }
     }
 }
 
 /// Returns true when access is not granted and the gate drew its state/action.
-fn draw_calendar_gate(
-    ui: &mut Ui,
-    pal: &Palette,
-    state: &HomeState,
-    rows: &mut Vec<(String, Rect)>,
-    action: &mut Option<HomeAction>,
-) -> bool {
+fn draw_calendar_gate(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut TileRecords, action: &mut Option<HomeAction>) -> bool {
     let c = &state.calendar;
     if let Some(e) = &c.error {
         let msg = match e {
             CalendarError::Unavailable => tr("Calendar is not available on this Mac").into_owned(),
             CalendarError::Other(_) => tr("Could not read calendars").into_owned(),
         };
-        detail_note(ui, pal, &msg);
-        if detail_button(ui, pal, state.dark, &tr("Retry"), "calendar-retry", rows, true) {
+        let actions = [StateAction::new(tr("Retry").into_owned(), "calendar-retry", true)];
+        let clicked = detail_state_card(ui, g, StateIcon::Error, &msg, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0);
+        if clicked.as_deref() == Some("calendar-retry") {
             *action = Some(HomeAction::RetryCalendar);
         }
         return true;
     }
     if c.status.is_none() || c.status_loading {
-        detail_note(ui, pal, &tr("Loading…"));
+        let message = tr("Loading…").into_owned();
+        detail_state_card(ui, g, StateIcon::Loading, &message, &[], &mut rec.detail_rows, &mut rec.detail_state, 226.0);
         return true;
     }
     match c.status {
         Some(AccessStatus::Authorized) => false,
         Some(AccessStatus::NotDetermined) => {
-            detail_note(ui, pal, &tr("Allow Ferrocast to read your calendars to show upcoming events"));
-            if detail_button(ui, pal, state.dark, &tr("Connect Calendar"), "calendar-connect", rows, true) {
+            let msg = tr("Allow Ferrocast to read your calendars to show upcoming events").into_owned();
+            let actions = [StateAction::new(tr("Connect Calendar").into_owned(), "calendar-connect", true)];
+            let clicked = detail_state_card(ui, g, StateIcon::Calendar, &msg, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0);
+            if clicked.as_deref() == Some("calendar-connect") {
                 *action = Some(HomeAction::ConnectCalendar);
             }
             true
         }
         Some(AccessStatus::Denied) => {
-            detail_note(ui, pal, &tr("Calendar access is denied"));
-            ui.horizontal(|ui| {
-                if detail_button(ui, pal, state.dark, &tr("Open System Settings"), "calendar-settings", rows, false) {
-                    *action = Some(HomeAction::OpenCalendarSettings);
-                }
-                if detail_button(ui, pal, state.dark, &tr("Retry"), "calendar-retry", rows, true) {
-                    *action = Some(HomeAction::RetryCalendar);
-                }
-            });
+            let msg = tr("Calendar access is denied").into_owned();
+            let actions = [
+                StateAction::new(tr("Open System Settings").into_owned(), "calendar-settings", false),
+                StateAction::new(tr("Retry").into_owned(), "calendar-retry", true),
+            ];
+            let clicked = detail_state_card(ui, g, StateIcon::Lock, &msg, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0);
+            match clicked.as_deref() {
+                Some("calendar-settings") => *action = Some(HomeAction::OpenCalendarSettings),
+                Some("calendar-retry") => *action = Some(HomeAction::RetryCalendar),
+                _ => {}
+            }
             true
         }
         Some(AccessStatus::Restricted) => {
-            detail_note(ui, pal, &tr("Calendar access is restricted on this Mac"));
+            let msg = tr("Calendar access is restricted on this Mac").into_owned();
+            detail_state_card(ui, g, StateIcon::Lock, &msg, &[], &mut rec.detail_rows, &mut rec.detail_state, 226.0);
             true
         }
         Some(AccessStatus::Unavailable) => {
-            detail_note(ui, pal, &tr("Calendar is not available on this Mac"));
+            let msg = tr("Calendar is not available on this Mac").into_owned();
+            detail_state_card(ui, g, StateIcon::Calendar, &msg, &[], &mut rec.detail_rows, &mut rec.detail_state, 226.0);
             true
         }
         Some(AccessStatus::Error) | None => {
-            detail_note(ui, pal, &tr("Could not read calendars"));
-            if detail_button(ui, pal, state.dark, &tr("Retry"), "calendar-retry", rows, true) {
+            let msg = tr("Could not read calendars").into_owned();
+            let actions = [StateAction::new(tr("Retry").into_owned(), "calendar-retry", true)];
+            let clicked = detail_state_card(ui, g, StateIcon::Error, &msg, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0);
+            if clicked.as_deref() == Some("calendar-retry") {
                 *action = Some(HomeAction::RetryCalendar);
             }
             true
@@ -2752,141 +3407,307 @@ fn draw_calendar_gate(
     }
 }
 
-fn draw_event_row(
-    ui: &mut Ui,
-    pal: &Palette,
-    state: &HomeState,
-    event: &CalendarEvent,
-    rows: &mut Vec<(String, Rect)>,
-    action: &mut Option<HomeAction>,
-) {
-    let time = event_time_text(event, state.now);
-    let mut sub = time;
-    if let Some(location) = &event.location {
-        sub.push_str(" · ");
-        sub.push_str(location);
-    }
-    detail_list_row(ui, pal, state.dark, &event.title, &sub, &format!("event:{}", event.id), rows);
-    if let Some(url) = event.meeting_url.as_deref().and_then(ferrocast_core::calendar::eligible_meeting_url) {
-        ui.horizontal(|ui| {
-            if detail_button(ui, pal, state.dark, &tr("Join meeting"), &format!("meeting:{}", event.id), rows, true) {
-                *action = Some(HomeAction::OpenMeetingUrl(url));
-            }
-        });
-    }
+#[derive(Clone, Copy)]
+enum MediaGlyph {
+    Prev,
+    Play,
+    Pause,
+    Next,
 }
 
-fn draw_now_playing_detail(ui: &mut Ui, pal: &Palette, state: &HomeState, rows: &mut Vec<(String, Rect)>, action: &mut Option<HomeAction>) {
+fn detail_media_control(
+    ui: &mut Ui,
+    g: &Glass,
+    rect: Rect,
+    label: &str,
+    key: &str,
+    glyph: MediaGlyph,
+    primary: bool,
+    rows: &mut Vec<(String, Rect)>,
+) -> bool {
+    let resp = ui.interact(rect, Id::new(("detail-media", key)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let resp = resp.on_hover_text(label);
+    let hot = resp.hovered() || resp.is_pointer_button_down_on();
+    {
+        let p = ui.painter();
+        let c = rect.center();
+        let radius = rect.width().min(rect.height()) / 2.0;
+        let fill = if primary {
+            if hot {
+                g.accent.gamma_multiply(1.12)
+            } else {
+                g.accent
+            }
+        } else if hot {
+            g.chrome_hover
+        } else {
+            g.chrome
+        };
+        p.circle_filled(c, radius, fill);
+        p.circle_stroke(
+            c,
+            radius,
+            Stroke::new(
+                1.0,
+                if primary {
+                    Color32::from_white_alpha(40)
+                } else if hot {
+                    g.tile_border_hot
+                } else {
+                    g.tile_border
+                },
+            ),
+        );
+        let ink = if primary { g.accent_ink } else { g.text };
+        match glyph {
+            MediaGlyph::Prev => {
+                p.add(egui::Shape::convex_polygon(
+                    vec![Pos2::new(c.x + 4.6, c.y - 5.2), Pos2::new(c.x + 4.6, c.y + 5.2), Pos2::new(c.x - 3.6, c.y)],
+                    ink,
+                    Stroke::NONE,
+                ));
+                p.rect_filled(Rect::from_min_size(Pos2::new(c.x - 6.0, c.y - 5.2), Vec2::new(2.2, 10.4)), 1.0, ink);
+            }
+            MediaGlyph::Next => {
+                p.add(egui::Shape::convex_polygon(
+                    vec![Pos2::new(c.x - 4.6, c.y - 5.2), Pos2::new(c.x - 4.6, c.y + 5.2), Pos2::new(c.x + 3.6, c.y)],
+                    ink,
+                    Stroke::NONE,
+                ));
+                p.rect_filled(Rect::from_min_size(Pos2::new(c.x + 3.8, c.y - 5.2), Vec2::new(2.2, 10.4)), 1.0, ink);
+            }
+            MediaGlyph::Play => {
+                p.add(egui::Shape::convex_polygon(
+                    vec![Pos2::new(c.x - 4.6, c.y - 6.2), Pos2::new(c.x - 4.6, c.y + 6.2), Pos2::new(c.x + 6.4, c.y)],
+                    ink,
+                    Stroke::NONE,
+                ));
+            }
+            MediaGlyph::Pause => {
+                for dx in [-3.2, 1.0] {
+                    p.rect_filled(Rect::from_min_size(Pos2::new(c.x + dx, c.y - 6.0), Vec2::new(2.8, 12.0)), 0.8, ink);
+                }
+            }
+        }
+    }
+    rows.push((key.to_string(), rect));
+    resp.clicked()
+}
+
+fn paint_album_fallback(p: &egui::Painter, rect: Rect, g: &Glass) {
+    let top = lerp_color(g.purple, g.accent, 0.55);
+    let bottom = Color32::from_rgb(56, 38, 82);
+    p.rect_filled(rect, 16.0, top);
+    paint_gradient_rect(p, rect, 16.0, top, bottom);
+    let c = rect.center();
+    let disc_r = rect.width() * 0.34;
+    p.circle_filled(c, disc_r, Color32::from_rgba_unmultiplied(12, 10, 18, if g.dark { 230 } else { 205 }));
+    p.circle_stroke(c, disc_r * 0.72, Stroke::new(1.0, Color32::from_white_alpha(26)));
+    p.circle_stroke(c, disc_r * 0.46, Stroke::new(1.0, Color32::from_white_alpha(22)));
+    p.circle_filled(c, disc_r * 0.26, g.accent);
+    p.circle_filled(c, disc_r * 0.07, Color32::from_white_alpha(220));
+    p.line_segment(
+        [Pos2::new(rect.min.x + 14.0, rect.max.y - 18.0), Pos2::new(rect.max.x - 18.0, rect.min.y + 14.0)],
+        Stroke::new(1.2, Color32::from_white_alpha(42)),
+    );
+}
+
+fn draw_now_playing_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut TileRecords, action: &mut Option<HomeAction>) {
     if !state.media_enabled {
-        detail_note(ui, pal, &tr("Enable Now playing in Settings to control the track here"));
-        if detail_button(ui, pal, state.dark, &tr("Open Settings"), "media-settings", rows, true) {
+        let message = tr("Enable Now playing in Settings to control the track here").into_owned();
+        let button = tr("Open Settings").into_owned();
+        let clicked = detail_state_card(
+            ui,
+            g,
+            StateIcon::Media,
+            &message,
+            &[StateAction::new(button, "media-settings", true)],
+            &mut rec.detail_rows,
+            &mut rec.detail_state,
+            226.0,
+        );
+        if clicked.as_deref() == Some("media-settings") {
             *action = Some(HomeAction::OpenMediaSettings);
         }
         return;
     }
     let Some(m) = &state.media else {
-        detail_note(ui, pal, &tr("Nothing playing"));
+        let message = tr("Nothing playing").into_owned();
+        detail_state_card(ui, g, StateIcon::Media, &message, &[], &mut rec.detail_rows, &mut rec.detail_state, 226.0);
         return;
     };
+    let width = ui.available_width().max(160.0);
+    let (hero, resp) = ui.allocate_exact_size(Vec2::new(width, 224.0), Sense::hover());
+    let hot = resp.hovered();
     let title = if m.title.trim().is_empty() { tr("Now playing").into_owned() } else { m.title.clone() };
-    ui.label(egui::RichText::new(title).size(19.0).strong().color(pal.text));
-    let sub = if !m.artist.trim().is_empty() { m.artist.clone() } else { m.album.clone() };
-    if !sub.trim().is_empty() {
-        ui.label(egui::RichText::new(sub).size(13.0).color(pal.sub_strong));
-    }
-    if m.duration > 0.0 {
-        let frac = (m.position / m.duration).clamp(0.0, 1.0) as f32;
-        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
+    let artist_line = if !m.artist.trim().is_empty() {
+        m.artist.trim().to_string()
+    } else if !m.album.trim().is_empty() {
+        m.album.trim().to_string()
+    } else {
+        tr("Now playing").into_owned()
+    };
+    let album_line = (!m.artist.trim().is_empty() && !m.album.trim().is_empty()).then(|| m.album.trim().to_string());
+    let is_playing = m.state == PlayState::Playing;
+    let state_label = tr(if is_playing { "Playing" } else { "Paused" }).into_owned();
+    let progress = if m.duration > 0.0 { (m.position / m.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    let texture = artwork_texture(ui, m);
+    let art_rect = Rect::from_min_size(Pos2::new(hero.min.x + 18.0, hero.min.y + 18.0), Vec2::splat(140.0));
+    rec.detail_artwork = Some(art_rect);
+    let info_x = art_rect.max.x + 18.0;
+    let info_w = (hero.max.x - info_x - 18.0).max(80.0);
+    let info_right = hero.max.x - 18.0;
+    let controls_y = hero.min.y + 128.0;
+    let prev_rect = Rect::from_min_size(Pos2::new(info_x, controls_y - 18.0), Vec2::splat(36.0));
+    let play_rect = Rect::from_min_size(Pos2::new(prev_rect.max.x + 10.0, controls_y - 24.0), Vec2::splat(48.0));
+    let next_rect = Rect::from_min_size(Pos2::new(play_rect.max.x + 10.0, controls_y - 18.0), Vec2::splat(36.0));
+    let bar = Rect::from_min_size(Pos2::new(hero.min.x + 18.0, hero.max.y - 40.0), Vec2::new(hero.width() - 36.0, 6.0));
+    {
         let p = ui.painter();
-        p.rect_filled(r.shrink2(Vec2::new(0.0, 2.0)), 2.0, pal.field.gamma_multiply(2.2));
-        let fill = Rect::from_min_size(r.min + Vec2::new(0.0, 2.0), Vec2::new(r.width() * frac, 4.0));
-        p.rect_filled(fill, 2.0, pal.accent);
-        ui.label(egui::RichText::new(format!("{} / {}", clock(m.position), clock(m.duration))).size(11.5).color(pal.sub_strong));
+        paint_glass_card(p, hero, 18.0, g, hot, true);
+        let glow =
+            if g.dark { Color32::from_rgba_unmultiplied(120, 84, 180, 78) } else { Color32::from_rgba_unmultiplied(120, 84, 180, 36) };
+        p.add(RectShape::filled(art_rect.expand(6.0), 20.0, glow).with_blur_width(16.0));
+        if let Some(tex) = &texture {
+            p.rect_filled(art_rect, 12.0, Color32::from_white_alpha(18));
+            artwork_shape(p, art_rect, tex);
+        } else {
+            paint_album_fallback(p, art_rect, g);
+        }
+        p.rect_stroke(
+            art_rect,
+            12.0,
+            Stroke::new(1.0, if g.dark { Color32::from_white_alpha(46) } else { Color32::from_white_alpha(200) }),
+            StrokeKind::Inside,
+        );
+
+        let state_font = FontId::proportional(10.5);
+        let state_w = p.layout_no_wrap(state_label.clone(), state_font.clone(), g.accent_text).size().x + 18.0;
+        let chip = Rect::from_min_size(Pos2::new(info_right - state_w, hero.min.y + 16.0), Vec2::new(state_w, 22.0));
+        p.rect_filled(chip, 9.0, g.accent_soft);
+        p.rect_stroke(chip, 9.0, Stroke::new(1.0, g.accent_line), StrokeKind::Inside);
+        p.text(chip.center(), Align2::CENTER_CENTER, state_label.as_str(), state_font, g.accent_text);
+
+        let title_max = (info_w - state_w - 10.0).max(80.0);
+        let tf = FontId::proportional(21.0);
+        p.text(Pos2::new(info_x, hero.min.y + 38.0), Align2::LEFT_CENTER, elide_text(p, &title, tf.clone(), title_max), tf, g.text);
+        let af = FontId::proportional(13.5);
+        p.text(Pos2::new(info_x, hero.min.y + 65.0), Align2::LEFT_CENTER, elide_text(p, &artist_line, af.clone(), info_w), af, g.text2);
+        if let Some(album) = &album_line {
+            let lf = FontId::proportional(11.0);
+            p.text(Pos2::new(info_x, hero.min.y + 85.0), Align2::LEFT_CENTER, elide_text(p, album, lf.clone(), info_w), lf, g.text3);
+        }
+        p.rect_filled(bar, 3.0, g.track);
+        if progress > 0.0 {
+            let fill = Rect::from_min_size(bar.min, Vec2::new((bar.width() * progress).max(1.0), bar.height()));
+            paint_gradient_rect(p, fill, 3.0, g.purple, g.accent);
+            p.circle_filled(Pos2::new(fill.max.x, fill.center().y), 4.0, g.accent);
+        }
+        rec.detail_progress = Some((bar, progress));
+        if m.duration > 0.0 {
+            let tf = FontId::proportional(10.0);
+            p.text(Pos2::new(hero.min.x + 18.0, hero.max.y - 20.0), Align2::LEFT_CENTER, clock(m.position), tf.clone(), g.text3);
+            p.text(Pos2::new(hero.max.x - 18.0, hero.max.y - 20.0), Align2::RIGHT_CENTER, clock(m.duration), tf, g.text3);
+        }
     }
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        if detail_button(ui, pal, state.dark, &tr("Previous Track"), "play-prev", rows, false) {
-            *action = Some(HomeAction::PreviousTrack);
-        }
-        let label = if m.state == PlayState::Playing { tr("Pause") } else { tr("Play") };
-        if detail_button(ui, pal, state.dark, &label, "play-pause", rows, true) {
-            *action = Some(HomeAction::PlayPause);
-        }
-        if detail_button(ui, pal, state.dark, &tr("Next Track"), "play-next", rows, false) {
-            *action = Some(HomeAction::NextTrack);
-        }
-    });
-}
-
-fn detail_section(ui: &mut Ui, pal: &Palette, text: &str) {
-    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
-    ui.painter().text(Pos2::new(r.min.x + 2.0, r.center().y), Align2::LEFT_CENTER, text, FontId::proportional(12.0), pal.sub_strong);
-}
-
-fn detail_note(ui: &mut Ui, pal: &Palette, text: &str) {
-    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
-    ui.painter().text(Pos2::new(r.min.x + 2.0, r.center().y), Align2::LEFT_CENTER, text, FontId::proportional(13.0), pal.sub_strong);
-}
-
-fn detail_button(ui: &mut Ui, pal: &Palette, dark: bool, label: &str, key: &str, rows: &mut Vec<(String, Rect)>, accent: bool) -> bool {
-    let g = glass(pal, dark);
-    let font = FontId::proportional(12.5);
-    let text_w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), g.text).size().x;
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(text_w + 26.0, 30.0), Sense::click());
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let p = ui.painter();
-    let hot = resp.hovered() || resp.is_pointer_button_down_on();
-    if accent {
-        let fill = if hot { g.accent.gamma_multiply(1.12) } else { g.accent };
-        p.rect_filled(r, 9.0, fill);
-        p.rect_stroke(r, 9.0, Stroke::new(1.0, Color32::from_white_alpha(36)), StrokeKind::Inside);
-        p.text(r.center(), Align2::CENTER_CENTER, label, font, g.accent_ink);
-    } else {
-        p.rect_filled(r, 9.0, if hot { g.chrome_hover } else { g.chrome });
-        p.rect_stroke(r, 9.0, Stroke::new(1.0, if hot { g.tile_border_hot } else { g.tile_border }), StrokeKind::Inside);
-        p.text(r.center(), Align2::CENTER_CENTER, label, font, g.text);
+    let prev_label = tr("Previous Track").into_owned();
+    if detail_media_control(ui, g, prev_rect, &prev_label, "play-prev", MediaGlyph::Prev, false, &mut rec.detail_rows) {
+        *action = Some(HomeAction::PreviousTrack);
     }
-    rows.push((key.to_string(), r));
-    resp.clicked()
+    let play_label = tr(if is_playing { "Pause" } else { "Play" }).into_owned();
+    let play_glyph = if is_playing { MediaGlyph::Pause } else { MediaGlyph::Play };
+    if detail_media_control(ui, g, play_rect, &play_label, "play-pause", play_glyph, true, &mut rec.detail_rows) {
+        *action = Some(HomeAction::PlayPause);
+    }
+    let next_label = tr("Next Track").into_owned();
+    if detail_media_control(ui, g, next_rect, &next_label, "play-next", MediaGlyph::Next, false, &mut rec.detail_rows) {
+        *action = Some(HomeAction::NextTrack);
+    }
 }
 
-fn detail_list_row(ui: &mut Ui, pal: &Palette, dark: bool, title: &str, sub: &str, key: &str, rows: &mut Vec<(String, Rect)>) -> bool {
-    let g = glass(pal, dark);
-    let h = if sub.is_empty() { 34.0 } else { 46.0 };
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::click());
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let p = ui.painter();
-    let hot = resp.hovered() || resp.is_pointer_button_down_on();
-    p.rect_filled(r, 11.0, if hot { g.row_hover } else { g.row });
-    p.rect_stroke(r, 11.0, Stroke::new(1.0, if hot { g.tile_border_hot } else { g.tile_border }), StrokeKind::Inside);
-    let tx = r.min.x + 12.0;
-    let max_w = (r.max.x - 12.0 - tx).max(20.0);
-    if sub.is_empty() {
+fn draw_activity_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut TileRecords, _action: &mut Option<HomeAction>) {
+    let width = ui.available_width().max(160.0);
+    let (hero, resp) = ui.allocate_exact_size(Vec2::new(width, 172.0), Sense::hover());
+    let fraction = (state.activity.recorded_days as f32 / ferrocast_core::widgets::ACTIVITY_DAYS as f32).clamp(0.0, 1.0);
+    let heading = trf("{n} of 7 days", &[("n", &state.activity.recorded_days.to_string())]);
+    let sub = tr("Last 7 days").into_owned();
+    {
+        let p = ui.painter();
+        paint_glass_card(p, hero, 16.0, g, resp.hovered(), true);
+        let radius = 58.0;
+        let center = Pos2::new(hero.min.x + 84.0, hero.center().y);
+        paint_activity_ring(p, center, radius, 9.0, fraction, g);
+        let ring_rect = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
+        rec.detail_ring = Some((ring_rect, fraction));
+        let tx = ring_rect.max.x + 26.0;
+        let hf = FontId::proportional(25.0);
         p.text(
-            Pos2::new(tx, r.center().y),
+            Pos2::new(tx, hero.center().y - 20.0),
             Align2::LEFT_CENTER,
-            elide_text(p, title, FontId::proportional(13.0), max_w),
-            FontId::proportional(13.0),
+            elide_text(p, &heading, hf.clone(), (hero.max.x - tx - 18.0).max(60.0)),
+            hf,
             g.text,
         );
-    } else {
+        let sf = FontId::proportional(12.5);
         p.text(
-            Pos2::new(tx, r.center().y - 9.0),
+            Pos2::new(tx, hero.center().y + 8.0),
             Align2::LEFT_CENTER,
-            elide_text(p, title, FontId::proportional(13.0), max_w),
-            FontId::proportional(13.0),
-            g.text,
-        );
-        p.text(
-            Pos2::new(tx, r.center().y + 9.0),
-            Align2::LEFT_CENTER,
-            elide_text(p, sub, FontId::proportional(11.5), max_w),
-            FontId::proportional(11.5),
+            elide_text(p, &sub, sf.clone(), (hero.max.x - tx - 18.0).max(60.0)),
+            sf,
             g.text2,
         );
     }
-    rows.push((key.to_string(), r));
-    resp.clicked()
+    let gap = 8.0;
+    let cell_w = ((width - gap * 6.0) / 7.0).max(20.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(gap, 0.0);
+        for day in &state.activity.days {
+            let (cell, _) = ui.allocate_exact_size(Vec2::new(cell_w, 64.0), Sense::hover());
+            rec.detail_days.push(cell);
+            let date = chrono::DateTime::<chrono::Utc>::from_timestamp(day.day * 86_400, 0).map(|d| d.date_naive());
+            let wd = date.map(weekday_abbr).unwrap_or_default();
+            let num = date.map(|d| d.format("%-d").to_string()).unwrap_or_default();
+            let p = ui.painter();
+            paint_glass_card(p, cell, 12.0, g, false, day.active);
+            if day.active {
+                p.rect_stroke(cell, 12.0, Stroke::new(1.0, g.accent_line), StrokeKind::Inside);
+            }
+            let wf = FontId::proportional(9.0);
+            p.text(
+                Pos2::new(cell.center().x, cell.min.y + 16.0),
+                Align2::CENTER_CENTER,
+                wd,
+                wf,
+                if day.active { g.accent_text } else { g.text3 },
+            );
+            let nf = FontId::proportional(12.5);
+            p.text(
+                Pos2::new(cell.center().x, cell.min.y + 34.0),
+                Align2::CENTER_CENTER,
+                num,
+                nf,
+                if day.active { g.text } else { g.text3 },
+            );
+            p.circle_filled(
+                Pos2::new(cell.center().x, cell.min.y + 52.0),
+                if day.active { 3.2 } else { 2.2 },
+                if day.active { g.accent } else { g.track },
+            );
+        }
+    });
+    if state.activity.recorded_days == 0 {
+        let message = tr("No activity recorded in the last 7 days").into_owned();
+        detail_state_card(ui, g, StateIcon::Activity, &message, &[], &mut rec.detail_rows, &mut rec.detail_state, 118.0);
+    }
+}
+
+fn detail_section(ui: &mut Ui, g: &Glass, text: &str) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
+    let p = ui.painter();
+    let bar = Rect::from_min_size(Pos2::new(r.min.x, r.center().y - 5.0), Vec2::new(3.0, 10.0));
+    p.rect_filled(bar, 1.5, g.accent);
+    p.text(Pos2::new(r.min.x + 10.0, r.center().y), Align2::LEFT_CENTER, text, FontId::proportional(11.5), g.text3);
 }
 
 pub fn widget_label(widget: Widget) -> &'static str {
@@ -2937,18 +3758,6 @@ pub fn weather_error_key(e: WeatherError) -> &'static str {
 
 pub fn weather_error_text(e: WeatherError) -> String {
     tr(weather_error_key(e)).into_owned()
-}
-
-fn event_time_text(event: &CalendarEvent, now: i64) -> String {
-    if event.all_day {
-        return tr("All day").into_owned();
-    }
-    let range = format!("{}–{}", local_hhmm(event.start), local_hhmm(event.end));
-    if event.start <= now && event.end > now {
-        format!("{} · {}", tr("Now"), range)
-    } else {
-        range
-    }
 }
 
 fn hour_label(weather: &Weather, ts: i64) -> String {
@@ -3027,6 +3836,12 @@ pub fn record_chrome(ctx: &Context, chrome: ChromeRects) {
                 detail: None,
                 detail_panel: None,
                 detail_rows: vec![],
+                detail_hourly: vec![],
+                detail_days: vec![],
+                detail_state: None,
+                detail_artwork: None,
+                detail_progress: None,
+                detail_ring: None,
                 menu: None,
                 menu_rect: None,
                 menu_items: vec![],
@@ -3075,6 +3890,12 @@ pub struct HomeHook {
     pub detail: Option<Widget>,
     pub detail_panel: Option<Rect>,
     pub detail_rows: Vec<(String, Rect)>,
+    pub detail_hourly: Vec<Rect>,
+    pub detail_days: Vec<Rect>,
+    pub detail_state: Option<Rect>,
+    pub detail_artwork: Option<Rect>,
+    pub detail_progress: Option<(Rect, f32)>,
+    pub detail_ring: Option<(Rect, f32)>,
     pub menu: Option<Widget>,
     pub menu_rect: Option<Rect>,
     /// Menu rows as `(action key, row rect, enabled)` in visual order.

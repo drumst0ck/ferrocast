@@ -877,6 +877,7 @@ fn dev_screenshot(ctx: &Context, app: &mut App) {
                     Ok("schedule") => Some(Widget::MySchedule),
                     Ok("next") => Some(Widget::NextEvent),
                     Ok("nowplaying") => Some(Widget::NowPlaying),
+                    Ok("activity") => Some(Widget::Activity),
                     _ => None,
                 };
             }
