@@ -1497,6 +1497,7 @@ impl App {
             intro: None,
         };
         app.shared.visible.store(app.visible, Ordering::Relaxed);
+        app.ext.widgets.set_spawner(Box::new(crate::ext_widgets::SidecarSpawner::new(app.bus.clone())));
         if tour::first_run(&mut app.settings, hidden) {
             let _ = app.store.save("settings.json", &app.settings);
             app.stack.push(View::Welcome);
@@ -1756,6 +1757,7 @@ impl App {
             self.sync_tiling();
         }
         self.sync_now_playing();
+        self.ext_widgets_tick(Instant::now());
     }
 
     /// Start or stop the notch player to match the setting; a no-op while it already does.
@@ -2484,6 +2486,7 @@ impl App {
             }
         }
         self.github_tick(now);
+        self.ext_widgets_tick(now);
     }
 
     const WEATHER_TTL: Duration = Duration::from_secs(30 * 60);
@@ -2847,6 +2850,7 @@ impl App {
         self.editor_flush();
         self.flush_saves_now();
         launcher_widgets::clear_widget_interaction(&self.ctx);
+        self.ext.widgets.stop_visible_sessions();
         // a maximised editor goes back to the launcher's size before the window disappears
         self.leave_fullscreen();
         self.visible = false;
@@ -3974,6 +3978,7 @@ impl App {
     /// Quit from the tray or the launcher. A recording is stopped and saved first (the exit follows
     /// its `Finished` event, or the bounded wait), so `project.json` always gets its duration and sources.
     fn quit(&mut self) {
+        self.ext.widgets.stop_all();
         if !self.record.is_idle() {
             let effect = self.record.request_stop();
             self.perform_record(effect);
@@ -9587,3 +9592,7 @@ pub(crate) fn running_tileable_apps() -> Vec<(String, String)> {
     v.sort_by_key(|a| a.1.to_lowercase());
     v
 }
+
+#[cfg(test)]
+#[path = "ext_widgets_tests.rs"]
+mod ext_widgets_tests;

@@ -142,11 +142,33 @@ impl Store {
     }
 }
 
+/// One path component reduced to `[A-Za-z0-9._-]`, never `.`/`..`/empty.
+fn safe_component(name: &str) -> String {
+    let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' }).collect();
+    if safe.is_empty() || safe.chars().all(|c| c == '.') {
+        "_".to_string()
+    } else {
+        safe
+    }
+}
+
 /// Root folder for Ferrocast-owned widget extensions: `<data_root>/widgets`. The child name is a
 /// fixed literal, so the path cannot escape the data root. Discovery and the widget installer
 /// share this helper so they always agree on the location.
 pub fn widgets_extensions_dir(data_root: &Path) -> PathBuf {
     data_root.join("widgets")
+}
+
+/// Folder for cached extension widget cards: `<data_root>/extensions/widget-cards`.
+pub fn widget_cards_dir(data_root: &Path) -> PathBuf {
+    data_root.join("extensions").join("widget-cards")
+}
+
+/// Confined path of the last complete card of one extension widget, keyed by safe manifest and
+/// widget names. The name of each component is reduced to `[A-Za-z0-9._-]` so it cannot escape the
+/// data root; the folder is separate from extension support/preferences files.
+pub fn widget_card_path(data_root: &Path, extension: &str, widget: &str) -> PathBuf {
+    widget_cards_dir(data_root).join(safe_component(extension)).join(format!("{}.json", safe_component(widget)))
 }
 
 /// Built-in items have fixed ids so every Mac (and every launch) means the same item.
@@ -293,6 +315,20 @@ mod tests {
         assert_eq!(widgets_extensions_dir(Path::new("/data")), PathBuf::from("/data/widgets"));
         assert_eq!(widgets_extensions_dir(Path::new("/data/")), PathBuf::from("/data/widgets"));
         assert_eq!(widgets_extensions_dir(Path::new("/")), PathBuf::from("/widgets"));
+    }
+
+    #[test]
+    fn widget_cards_are_under_a_fixed_child_and_confined_per_widget() {
+        assert_eq!(widget_cards_dir(Path::new("/data")), PathBuf::from("/data/extensions/widget-cards"));
+        assert_eq!(
+            widget_card_path(Path::new("/data"), "github-tools", "pull-requests"),
+            PathBuf::from("/data/extensions/widget-cards/github-tools/pull-requests.json")
+        );
+        assert_eq!(
+            widget_card_path(Path::new("/data"), "../../etc", "../x"),
+            PathBuf::from("/data/extensions/widget-cards/.._.._etc/.._x.json")
+        );
+        assert_eq!(widget_card_path(Path::new("/data"), "..", ""), PathBuf::from("/data/extensions/widget-cards/_/_.json"));
     }
 
     #[test]

@@ -26,6 +26,7 @@ const FIRST_RENDER_LIMIT: Duration = Duration::from_secs(30);
 thread_local! {
     static CONCEALED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     static NOTIFIED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    static EXT_OPENED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Replace the clipboard with a secret that clipboard managers must not record.
@@ -51,6 +52,11 @@ pub(crate) fn take_concealed() -> Vec<String> {
 #[cfg(test)]
 pub(crate) fn take_notified() -> Vec<String> {
     NOTIFIED.with(|o| std::mem::take(&mut *o.borrow_mut()))
+}
+
+#[cfg(test)]
+pub(crate) fn take_ext_opened() -> Vec<String> {
+    EXT_OPENED.with(|o| std::mem::take(&mut *o.borrow_mut()))
 }
 
 struct Session {
@@ -285,6 +291,8 @@ pub struct ExtState {
     local: storage::LocalStores,
     /// The preferences form of one extension while Settings → Integrations shows it.
     prefs: Option<PrefsEdit>,
+    /// Host lifecycle of selected extension widgets (T9).
+    pub(crate) widgets: crate::ext_widgets::WidgetManager,
 }
 
 /// What the user is editing in the preferences form of an extension.
@@ -452,6 +460,7 @@ impl App {
     pub(crate) fn ext_settings_changed(&mut self) {
         self.ext_kill();
         self.ext.stop_background();
+        self.ext.widgets.stop_all();
         self.ext.loaded = false;
         self.ext.manifests.clear();
         self.rebuild();
@@ -485,6 +494,7 @@ impl App {
                 let line = self.ext.manifests.iter().find(|m| m.name == edit.ext).map(|m| m.logged_keys(&edit.values)).unwrap_or_default();
                 self.ext_log(&format!("preferences of {} saved (keys: {line})", edit.ext));
                 self.toast("Preferences saved");
+                self.ext_widgets_tick(Instant::now());
             }
             Err(e) => {
                 self.toast(trf("Could not save the preferences: {e}", &[("e", &e.to_string())]));
@@ -647,6 +657,7 @@ impl App {
             },
             launch_context: extras.context,
             fallback_text: extras.fallback_text,
+            widget: None,
         };
         if let Err(e) = sc.send(&launch) {
             return Err(trf("Cannot talk to Node.js: {e}", &[("e", &e.to_string())]));
@@ -764,7 +775,12 @@ impl App {
                     self.ext_bg_end(id);
                 }
                 // a screen, the window or the navigation belong to the user's command
-                RuntimeMsg::Render { .. } | RuntimeMsg::Pop { .. } | RuntimeMsg::PopToRoot | RuntimeMsg::CloseMainWindow => {}
+                RuntimeMsg::Render { .. }
+                | RuntimeMsg::Pop { .. }
+                | RuntimeMsg::PopToRoot
+                | RuntimeMsg::CloseMainWindow
+                | RuntimeMsg::Widget { .. }
+                | RuntimeMsg::WidgetError { .. } => {}
             },
         }
     }
@@ -856,6 +872,9 @@ impl App {
     // ------------------------------------------------------------ runtime -> app
 
     pub(crate) fn ext_event(&mut self, id: u64, ev: Event) {
+        if self.ext.widgets.has_session(id) {
+            return self.ext_widget_event_at(id, ev, Instant::now());
+        }
         if self.ext.bg.iter().any(|s| s.id == id) {
             return self.ext_bg_event(id, ev);
         }
@@ -904,6 +923,7 @@ impl App {
                     self.hide();
                     self.reset_to_root();
                 }
+                RuntimeMsg::Widget { .. } | RuntimeMsg::WidgetError { .. } => {}
                 RuntimeMsg::Exit => self.ext_finished(),
             },
         }
@@ -922,7 +942,15 @@ impl App {
     /// Run `f` off the UI thread and deliver its result as the answer to runtime call `call`.
     /// `f` gets the session's cancel flag (set when the session ends) to stop what it runs.
     fn ext_later(&mut self, session: u64, call: u64, f: impl FnOnce(&AtomicBool) -> Result<Value, String> + Send + 'static) -> Reply {
-        let Some(cancel) = self.ext.session_mut(session).map(|s| s.cancel.clone()) else {
+        let cancel = self
+            .ext
+            .sess
+            .as_ref()
+            .filter(|s| s.id == session)
+            .map(|s| s.cancel.clone())
+            .or_else(|| self.ext.bg.iter().find(|s| s.id == session).map(|s| s.cancel.clone()))
+            .or_else(|| self.ext.widgets.cancel_flag(session));
+        let Some(cancel) = cancel else {
             return Reply::Now(Err("the command is not running".into()));
         };
         let Some(slot) = self.ext.pending.acquire() else {
@@ -1159,11 +1187,18 @@ impl App {
                 let target = params.get("target").and_then(Value::as_str).ok_or("open: no target")?;
                 let with = params.get("application").and_then(Value::as_str);
                 ferrocast_core::extensions::validate_open(target, with)?;
-                // /usr/bin/open can take a while: never on the UI thread
-                let (target, with) = (target.to_string(), with.map(str::to_string));
-                std::thread::spawn(move || {
-                    let _ = apps::open(&target, with.as_deref());
-                });
+                #[cfg(test)]
+                {
+                    EXT_OPENED.with(|o| o.borrow_mut().push(target.to_string()));
+                }
+                #[cfg(not(test))]
+                {
+                    // /usr/bin/open can take a while: never on the UI thread
+                    let (target, with) = (target.to_string(), with.map(str::to_string));
+                    std::thread::spawn(move || {
+                        let _ = apps::open(&target, with.as_deref());
+                    });
+                }
                 Ok(Value::Null)
             }
             "showInFinder" => {
@@ -1442,6 +1477,115 @@ impl App {
             self.ext_trigger(id);
         }
         true
+    }
+}
+
+impl App {
+    /// Whether the launcher home widget row is visible (same conditions as `draw_home`).
+    pub(crate) fn ext_widgets_home_visible(&self) -> bool {
+        self.visible && self.compact_home() && self.widget_runtime.detail.is_none()
+    }
+
+    /// Per-frame widget lifecycle tick: reconcile selected extension widgets and their sessions.
+    pub(crate) fn ext_widgets_tick(&mut self, now: Instant) {
+        let manifests: Vec<Manifest> = if self.settings.run_raycast_extensions {
+            self.ext.manifests.iter().filter(|m| self.ext_enabled(&m.name)).cloned().collect()
+        } else {
+            Vec::new()
+        };
+        let selected: Vec<ferrocast_core::widgets::WidgetRef> =
+            self.settings.launcher_widgets.iter().filter(|w| !w.is_native()).cloned().collect();
+        let data_root = self.store.root.clone();
+        let node = self.ext.node.clone();
+        self.ext.widgets.configure(&data_root, manifests, node);
+        let visible = self.ext_widgets_home_visible();
+        self.ext.widgets.tick(now, visible, &selected);
+        if let Some(delay) = self.ext.widgets.next_repaint_in(now, visible) {
+            self.ctx.request_repaint_after(delay);
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ext_widget_state(&self, reference: &ferrocast_core::widgets::WidgetRef) -> Option<&crate::ext_widgets::WidgetState> {
+        self.ext.widgets.state_for(reference)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ext_widget_state_by_key(&self, key: &str) -> Option<&crate::ext_widgets::WidgetState> {
+        self.ext.widgets.state(key)
+    }
+
+    /// Snapshot of selected extension widget states in selection order (for the launcher UI).
+    #[allow(dead_code)]
+    pub(crate) fn ext_widget_states(&self) -> Vec<crate::ext_widgets::WidgetState> {
+        self.ext.widgets.ordered_states().into_iter().cloned().collect()
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ext_widget_event(&mut self, id: u64, ev: Event) {
+        self.ext_widget_event_at(id, ev, Instant::now());
+    }
+
+    pub(crate) fn ext_widget_event_at(&mut self, id: u64, ev: Event, now: Instant) {
+        use crate::ext_widgets::WidgetEventOutcome;
+        let outcome = self.ext.widgets.handle_event(id, ev, now);
+        match outcome {
+            WidgetEventOutcome::None => {}
+            WidgetEventOutcome::Log(line) => self.ext_log(&format!("widget {line}")),
+            WidgetEventOutcome::Toast { style, title, message, own_title } => {
+                let title = if own_title { tr(&title).into_owned() } else { title };
+                let sep = if title.is_empty() || message.is_empty() { "" } else { ": " };
+                let text = format!("{title}{sep}{message}");
+                let text = if style == "failure" { format!("⚠ {text}") } else { text };
+                if self.visible {
+                    self.toast_verbatim(text);
+                } else if style != "animated" {
+                    notify_ext(&text);
+                }
+            }
+            WidgetEventOutcome::Hud { title, own_title } => {
+                let text = if own_title { tr(&title).into_owned() } else { title };
+                if self.visible {
+                    self.toast_verbatim(text);
+                } else {
+                    notify_ext(&text);
+                }
+            }
+            WidgetEventOutcome::Call { session, ext, call, method, params } => match self.ext_call(&ext, session, call, &method, &params) {
+                Reply::Now(r) => self.ext.widgets.answer_at(session, call, r, now),
+                Reply::Later | Reply::Replaced => {}
+            },
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ext_widget_dispatch_action(&mut self, key: &str, action_id: &str) -> Result<(), String> {
+        self.ext.widgets.dispatch_action(key, action_id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ext_widget_dispatch_action_at(&mut self, key: &str, action_id: &str, now: Instant) -> Result<(), String> {
+        self.ext.widgets.dispatch_action_at(key, action_id, now)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ext_widget_retry(&mut self, key: &str) {
+        self.ext.widgets.retry(key);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ext_widget_dismiss(&mut self, key: &str) {
+        self.ext.widgets.dismiss(key);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ext_widget_clear_cache(&mut self, key: &str) {
+        self.ext.widgets.clear_cache(key);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ext_widget_stop_all(&mut self) {
+        self.ext.widgets.stop_all();
     }
 }
 

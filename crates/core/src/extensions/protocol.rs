@@ -39,6 +39,9 @@ pub enum HostMsg {
         /// `fallbackText` of a `launchCommand` call (`props.fallbackText`). Absent when there is none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fallback_text: Option<String>,
+        /// Widget name when `mode` is `"widget"`; absent for commands (their JSON stays unchanged).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        widget: Option<String>,
     },
     /// The search bar text changed.
     Search { text: String },
@@ -73,7 +76,7 @@ pub struct Environment {
 }
 
 /// Runtime -> app.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum RuntimeMsg {
     /// The tree of the screen at navigation `depth` (1 = the command's first screen).
@@ -112,6 +115,16 @@ pub enum RuntimeMsg {
     /// Close the main window / leave the extension (no more output follows `Exit`).
     PopToRoot,
     CloseMainWindow,
+    /// A complete widget card (only after the top-level template rendered `isLoading: false`).
+    Widget {
+        widget: String,
+        tree: Node,
+    },
+    /// A fatal widget error; the runtime follows it with `Exit`.
+    WidgetError {
+        widget: String,
+        message: String,
+    },
     Exit,
 }
 
@@ -172,6 +185,7 @@ mod tests {
             environment: env,
             launch_context: None,
             fallback_text: None,
+            widget: None,
         });
         let v: Value = serde_json::from_str(&l).unwrap();
         assert_eq!(v["type"], "launch");
@@ -200,6 +214,7 @@ mod tests {
             },
             launch_context: ctx,
             fallback_text: fb.map(String::from),
+            widget: None,
         }
     }
 
@@ -270,5 +285,47 @@ mod tests {
         assert!(parse_runtime("").is_err());
         assert!(parse_runtime("hello world").is_err());
         assert!(parse_runtime(r#"{"type":"nope"}"#).is_err());
+    }
+
+    #[test]
+    fn widget_frames_parse_into_typed_runtime_messages_and_round_trip() {
+        let raw = r#"{"type":"widget","widget":"board","tree":{"t":"Widget.Status","p":{"isLoading":false,"title":"Ok"},"c":[]}}"#;
+        let msg = parse_runtime(raw).unwrap();
+        let RuntimeMsg::Widget { widget, tree } = &msg else { panic!("expected Widget, got {msg:?}") };
+        assert_eq!(widget, "board");
+        assert_eq!(tree.t, "Widget.Status");
+        assert_eq!(tree.p["isLoading"], json!(false));
+        let round: RuntimeMsg = serde_json::from_str(&serde_json::to_string(&msg).unwrap()).unwrap();
+        assert_eq!(round, msg);
+
+        let raw = r#"{"type":"widgetError","widget":"board","message":"boom"}"#;
+        let msg = parse_runtime(raw).unwrap();
+        assert_eq!(msg, RuntimeMsg::WidgetError { widget: "board".into(), message: "boom".into() });
+        let round: RuntimeMsg = serde_json::from_str(&serde_json::to_string(&msg).unwrap()).unwrap();
+        assert_eq!(round, msg);
+        // malformed widget frames surface an error instead of panicking
+        assert!(parse_runtime(r#"{"type":"widget","widget":"board"}"#).is_err());
+        assert!(parse_runtime(r#"{"type":"widgetError","widget":"board"}"#).is_err());
+        assert!(parse_runtime(r#"{"type":"widget","tree":{"t":"x"}}"#).is_err());
+    }
+
+    #[test]
+    fn widget_launch_serializes_mode_widget_and_widget_name_and_round_trips() {
+        let raw = r#"{"type":"launch","entry":"/x/w.js","extension":"e","command":"board","widget":"board","title":"Board","mode":"widget","arguments":{},"preferences":{"token":"t"},"environment":{"extensionName":"e","commandName":"board","supportPath":"/s","assetsPath":"/a","isDevelopment":false,"raycastVersion":"1.100.0","launchType":"background"}}"#;
+        let m: HostMsg = serde_json::from_str(raw).unwrap();
+        let v: Value = serde_json::from_str(&encode_host(&m)).unwrap();
+        assert_eq!(v["type"], "launch");
+        assert_eq!(v["mode"], "widget");
+        assert_eq!(v["widget"], "board");
+        assert_eq!(v["command"], "board");
+        assert_eq!(v["environment"]["launchType"], "background");
+        assert_eq!(v["environment"]["commandName"], "board");
+        assert_eq!(serde_json::from_str::<HostMsg>(&encode_host(&m)).unwrap(), m);
+
+        // without the widget field the old view/no-view JSON shape is unchanged
+        let legacy = launch_with(None, None, "userInitiated");
+        let v: Value = serde_json::from_str(&encode_host(&legacy)).unwrap();
+        assert_eq!(v["mode"], "no-view");
+        assert!(v.get("widget").is_none(), "command launches never grow a widget field");
     }
 }

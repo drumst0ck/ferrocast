@@ -301,6 +301,7 @@ mod tests {
             },
             launch_context: None,
             fallback_text: None,
+            widget: None,
         })
         .unwrap();
         Some((sc, rx, tmp))
@@ -543,6 +544,7 @@ mod tests {
             },
             launch_context: None,
             fallback_text: None,
+            widget: None,
         });
         let mut stdin = child.stdin.take().unwrap();
         writeln!(stdin, "{launch}").unwrap();
@@ -665,6 +667,7 @@ mod tests {
             },
             launch_context: None,
             fallback_text: None,
+            widget: None,
         })
         .unwrap();
         let line = collect(&rx, 5000, 50).into_iter().find_map(|e| match e {

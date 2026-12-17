@@ -5,6 +5,7 @@ mod clipboard_policy;
 mod editor_ctl;
 mod editor_export;
 mod editor_panels;
+mod ext_widgets;
 mod fonts;
 mod github_ctl;
 #[cfg(test)]
