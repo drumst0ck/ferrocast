@@ -1,0 +1,64 @@
+---
+import Base from '../../../layouts/Base.astro';
+import SiteHeader from '../../../components/SiteHeader.astro';
+import SiteFooter from '../../../components/SiteFooter.astro';
+import Crumbs from '../../../components/seo/Crumbs.astro';
+import SeoNav from '../../../components/seo/SeoNav.astro';
+import { allWidgets, sourceUrl } from '../../../lib/seo/widgets';
+import { breadcrumbs, SITE } from '../../../lib/seo/jsonld';
+import {
+  widgetCategoriesEs,
+  widgetDescriptionsEs,
+  widgetTitlesEs,
+  widgetsEsCopy,
+  widgetsEsMeta,
+} from '../../../i18n/widgets-es';
+import '../../../styles/seo.css';
+
+const widgets = allWidgets();
+const { title, description } = widgetsEsMeta(widgets.length);
+for (const w of widgets) {
+  if (!widgetTitlesEs[w.slug]) throw new Error(`no Spanish title for widget ${w.slug}`);
+  if (!widgetDescriptionsEs[w.slug]) throw new Error(`no Spanish description for widget ${w.slug}`);
+  if (!widgetCategoriesEs[w.category]) throw new Error(`no Spanish category for ${w.category}`);
+}
+const crumbs: [string, string][] = [['Inicio', '/es/'], ['Widgets', '/es/widgets/']];
+const canonical = `${SITE}/es/widgets/`;
+const alternates = { en: `${SITE}/widgets/`, es: canonical, 'x-default': `${SITE}/widgets/` };
+---
+<Base title={title} description={description} canonical={canonical} jsonLd={breadcrumbs(crumbs)} lang="es" alternates={alternates}>
+  <SiteHeader lang="es" current="" switchHref="/widgets/" switchLabel="EN" switchAria="Read this page in English">
+    <SeoNav slot="nav" lang="es" />
+    <span slot="cta">Instalar</span>
+  </SiteHeader>
+  <main class="seo" id="main">
+    <Crumbs items={crumbs} />
+    <h1>{widgetsEsCopy.h1}</h1>
+    <p class="lead">{widgetsEsCopy.lead(widgets.length)}</p>
+    <p class="note">{widgetsEsCopy.installNote}</p>
+    <p>
+      <a class="tl" href={widgetsEsCopy.docsHref}>{widgetsEsCopy.docsLink}</a> ·
+      <a class="tl" href="/widgets.json">{widgetsEsCopy.jsonLink}</a> ·
+      <a class="tl" href="/es/widgets/hacker-news/">Hacker News</a>
+    </p>
+    {widgets.map((w) => (
+      <section>
+        <h2><a class="tl" href={`/es/widgets/${w.slug}/`}>{widgetTitlesEs[w.slug]}</a></h2>
+        <p>{widgetDescriptionsEs[w.slug]}</p>
+        <ul class="chips">
+          {w.templates.map((template) => <li><code>{template}</code></li>)}
+          <li><code>{widgetCategoriesEs[w.category]}</code></li>
+        </ul>
+        <p>
+          {widgetsEsCopy.author}: {w.author} · v{w.version} ·
+          <a class="tl" href={`/es/widgets/${w.slug}/`}>{widgetsEsCopy.backToCatalog}</a> ·
+          <a class="tl" href={sourceUrl(w.slug)}>{widgetsEsCopy.source}</a> ·
+          <a class="tl" href={`/widgets/${w.slug}/`} hreflang="en">English</a>
+        </p>
+      </section>
+    ))}
+    <h2>{widgetsEsCopy.buildOwn}</h2>
+    <p>Cualquier paquete de widget compatible con Raycast funciona en Ferrocast. Consulta la <a class="tl" href={widgetsEsCopy.docsHref}>{widgetsEsCopy.docsLink.toLowerCase()}</a> para conocer el manifiesto, las plantillas y el flujo de instalación.</p>
+  </main>
+  <SiteFooter lang="es" />
+</Base>

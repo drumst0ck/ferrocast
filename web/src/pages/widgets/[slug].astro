@@ -1,0 +1,73 @@
+---
+import Base from '../../layouts/Base.astro';
+import SiteHeader from '../../components/SiteHeader.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import Crumbs from '../../components/seo/Crumbs.astro';
+import { allWidgets, downloadUrl, installUrl, sourceUrl, widgetMeta } from '../../lib/seo/widgets';
+import { breadcrumbs, SITE } from '../../lib/seo/jsonld';
+import '../../styles/seo.css';
+
+export function getStaticPaths() {
+  return allWidgets().map((widget) => ({ params: { slug: widget.slug }, props: { widget } }));
+}
+const { widget: w } = Astro.props;
+const meta = widgetMeta(w);
+const canonical = `${SITE}/widgets/${w.slug}/`;
+const alternates = { en: canonical, es: `${SITE}/es/widgets/${w.slug}/`, 'x-default': canonical };
+const crumbs: [string, string][] = [['Home', '/'], ['Widgets', '/widgets/'], [w.title, `/widgets/${w.slug}/`]];
+const install = installUrl(w.slug);
+const download = downloadUrl(w.slug);
+const source = sourceUrl(w.slug);
+---
+<Base title={meta.title} description={meta.description} canonical={canonical} jsonLd={breadcrumbs(crumbs)} alternates={alternates}>
+  <SiteHeader current="" switchHref={`/es/widgets/${w.slug}/`} switchAria="Leer esta página en español" />
+  <main class="seo" id="main">
+    <Crumbs items={crumbs} />
+    <p><img src={w.icon} alt={`${w.title} icon`} width="64" height="64" /></p>
+    <h1>{w.title} widget</h1>
+    <p class="lead">{w.description}</p>
+    <p>
+      <a class="btn" href={install}>Install in Ferrocast</a>{' '}
+      <a class="tl" href={download}>Download .zip</a>
+    </p>
+    <dl>
+      <dt>Templates</dt>
+      <dd><ul class="chips">{w.templates.map((template) => <li><code>{template}</code></li>)}</ul></dd>
+      <dt>Category</dt><dd>{w.category}</dd>
+      <dt>Author</dt><dd>{w.author}</dd>
+      <dt>Version</dt><dd>{w.version}</dd>
+      <dt>Refresh</dt><dd>{w.interval ? `Every ${w.interval} in the background` : 'Only when shown'}</dd>
+      <dt>Network access</dt>
+      <dd>
+        {w.network.length > 0 ? (
+          <>{w.network.map((host, i) => <><code>{host}</code>{i < w.network.length - 1 ? ' ' : ''}</>)}. It makes outbound HTTPS requests only to these hosts; nothing is sent to Ferrocast.</>
+        ) : (
+          'No network requests; it runs locally.'
+        )}
+      </dd>
+      <dt>Preferences</dt>
+      <dd>
+        {w.preferences.length > 0 ? (
+          <ul>
+            {w.preferences.map((pref) => (
+              <li><strong>{pref.title}</strong> (<code>{pref.name}</code>, {pref.type}, {pref.required ? 'required' : 'optional'}): {pref.description}</li>
+            ))}
+          </ul>
+        ) : (
+          'None; it works without configuration.'
+        )}
+      </dd>
+      <dt>Source</dt>
+      <dd><a class="tl" href={source}>{w.sourcePath} on GitHub</a></dd>
+    </dl>
+    <p class="note">
+      Press <strong>Install in Ferrocast</strong> to open <code>{install}</code>. If Ferrocast does not open, copy the download URL and use <strong>Settings → Widgets</strong>. The package is a zip with its Raycast-compatible manifest, compiled entry point, icon and source.
+    </p>
+    <p>
+      <a class="tl" href="/docs/launcher/widgets/">Build your own widget</a> ·
+      <a class="tl" href="/widgets/">All widgets</a> ·
+      <a class="tl" href="/widgets.json">Catalog JSON</a>
+    </p>
+  </main>
+  <SiteFooter />
+</Base>

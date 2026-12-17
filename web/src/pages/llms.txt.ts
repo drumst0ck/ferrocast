@@ -2,6 +2,7 @@ import { familyHubs } from '../lib/seo/convert';
 import { SITE } from '../lib/seo/jsonld';
 import { counts } from '../data/status';
 import { allTools, toolMeta } from '../lib/seo/tools';
+import { allWidgets, downloadUrl, installUrl } from '../lib/seo/widgets';
 import { toolGuides } from '../lib/seo/tool-guides';
 import { page as organizePdf } from '../lib/seo/organize-pdf';
 
@@ -65,6 +66,9 @@ export async function GET() {
     `- [File tools index](${SITE}/tools/): all local file tools`,
     `- [Explorador de archivos](${SITE}/es/files/): el explorador de conversiones y herramientas en español`,
     `- [Herramientas de archivo](${SITE}/es/tools/): el índice de herramientas en español`,
+    `- [Widget repository](${SITE}/widgets/): installable Raycast-compatible widgets with source, download zips and install links`,
+    `- [Repositorio de widgets](${SITE}/es/widgets/): los mismos widgets en español`,
+    `- [Widget catalog JSON](${SITE}/widgets.json): machine-readable catalog with downloadUrl, installUrl and sourceUrl for every widget`,
     `- [Documentation](${SITE}/docs/): install, launcher features, file tools reference`,
     `- [Changelog](${SITE}/changelog/): release notes`,
     '',
@@ -75,6 +79,7 @@ export async function GET() {
     `- [Organize PDF pages](${SITE}/tools/organize-pdf/): PDF organizer for Mac. Reorder, rotate, duplicate and remove pages offline, with buttons as well as keys`,
     `- [Sync with iCloud](${SITE}/docs/launcher/sync/): opt-in, off by default. Settings, snippets, quicklinks, notes, clipboard history, Ask AI chats and custom themes through iCloud Drive. Keychain API keys stay on each Mac`,
     `- [Run Raycast extensions](${SITE}/docs/launcher/raycast-extensions/): extensions already installed with Raycast, off by default, Node.js 22 or newer. Does not contact Raycast's Store. Not every command works`,
+    `- [Raycast-compatible widgets](${SITE}/docs/launcher/widgets/): author widgets with the Raycast Widget API, test them and install packages through ferrocast://widgets/install?url=`,
     `- [Custom themes](${SITE}/docs/launcher/themes/)`,
     `- [Window tiling](${SITE}/docs/launcher/tiling/): optional, off by default`,
     `- [Interface language](${SITE}/docs/launcher/settings/#language): English, Spanish, German, French, Brazilian Portuguese, Japanese and Simplified Chinese. Follows macOS or Settings → General → Language. Per Mac, not synced. Untranslated text falls back to English`,
@@ -82,6 +87,9 @@ export async function GET() {
     `- [Migrating from Raycast](${SITE}/docs/getting-started/migrating-from-raycast/)`,
     `- [Data and privacy](${SITE}/docs/reference/data-and-privacy/)`,
     `- [FAQ in docs](${SITE}/docs/reference/faq/)`,
+    '',
+    '## Widgets',
+    ...allWidgets().map((w) => `- [${w.title}](${SITE}/widgets/${w.slug}/): ${w.description} Download: ${downloadUrl(w.slug)} · Install: ${installUrl(w.slug)}`),
     '',
     '## File tools',
     ...allTools().map((t) => `- [${t.name}](${SITE}/tools/${t.slug}/): ${toolDescription(t)}`),

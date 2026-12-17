@@ -1,0 +1,23 @@
+{
+  "name": "hacker-news",
+  "title": "Hacker News",
+  "description": "Top Hacker News stories on your Mac desktop, with points and comment counts, plus one-key actions to open or copy any story link.",
+  "icon": "icon.png",
+  "author": "ferrocast",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "News",
+    "Productivity"
+  ],
+  "license": "MIT",
+  "widgets": [
+    {
+      "name": "top-stories",
+      "title": "Hacker News",
+      "description": "Top Hacker News stories on your Mac desktop, with points and comment counts, plus one-key actions to open or copy any story link.",
+      "interval": "15m"
+    }
+  ]
+}

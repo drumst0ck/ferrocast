@@ -1,0 +1,67 @@
+{
+  "widgets": [
+    {
+      "slug": "hacker-news",
+      "entry": "top-stories",
+      "title": "Hacker News",
+      "description": "Top Hacker News stories on your Mac desktop, with points and comment counts, plus one-key actions to open or copy any story link.",
+      "category": "News",
+      "templates": [
+        "List"
+      ],
+      "author": "ferrocast",
+      "version": "1.0.0",
+      "interval": "15m",
+      "network": [
+        "hn.algolia.com",
+        "news.ycombinator.com"
+      ],
+      "preferences": [],
+      "sourcePath": "widgets/hacker-news",
+      "icon": "/widgets/hacker-news.png",
+      "theme": "system",
+      "accent": "#ff6600"
+    },
+    {
+      "slug": "crypto-charts",
+      "entry": "price-chart",
+      "title": "Crypto Charts",
+      "description": "A compact 24-hour Bitcoin price chart with color-coded change, current price and a reference line, refreshed in the background every 15 minutes.",
+      "category": "Finance",
+      "templates": [
+        "Charts"
+      ],
+      "author": "ferrocast",
+      "version": "1.0.0",
+      "interval": "15m",
+      "network": [
+        "api.coingecko.com",
+        "www.coingecko.com"
+      ],
+      "preferences": [],
+      "sourcePath": "widgets/crypto-charts",
+      "icon": "/widgets/crypto-charts.png",
+      "theme": "system",
+      "accent": "#f7931a"
+    },
+    {
+      "slug": "focus-timer",
+      "entry": "focus-timer",
+      "title": "Focus Timer",
+      "description": "A 25-minute Pomodoro countdown that survives restarts, with Start and Reset actions and a clear empty state before a session begins.",
+      "category": "Productivity",
+      "templates": [
+        "Timer"
+      ],
+      "author": "ferrocast",
+      "version": "1.0.0",
+      "interval": null,
+      "network": [],
+      "preferences": [],
+      "sourcePath": "widgets/focus-timer",
+      "icon": "/widgets/focus-timer.png",
+      "theme": "system",
+      "accent": "#f0535f"
+    }
+  ]
+}

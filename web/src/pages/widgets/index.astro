@@ -1,0 +1,48 @@
+---
+import Base from '../../layouts/Base.astro';
+import SiteHeader from '../../components/SiteHeader.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import Crumbs from '../../components/seo/Crumbs.astro';
+import { allWidgets, sourceUrl, widgetsHubMeta } from '../../lib/seo/widgets';
+import { breadcrumbs, SITE } from '../../lib/seo/jsonld';
+import '../../styles/seo.css';
+
+const widgets = allWidgets();
+const { title, description } = widgetsHubMeta(widgets.length);
+const crumbs: [string, string][] = [['Home', '/'], ['Widgets', '/widgets/']];
+const canonical = `${SITE}/widgets/`;
+const alternates = { en: canonical, es: `${SITE}/es/widgets/`, 'x-default': canonical };
+---
+<Base title={title} description={description} canonical={canonical} jsonLd={breadcrumbs(crumbs)} alternates={alternates}>
+  <SiteHeader current="" switchHref="/es/widgets/" switchAria="Leer esta página en español" />
+  <main class="seo" id="main">
+    <Crumbs items={crumbs} />
+    <h1>Widgets for your Mac</h1>
+    <p class="lead">{widgets.length} widgets that run in Ferrocast and follow the Raycast widget API. Every package ships its source, a compiled entry point and a one-click install link.</p>
+    <p class="note">
+      Widgets install through Ferrocast: open <strong>Settings → Widgets</strong> or press <strong>Install in Ferrocast</strong> on a widget page. That opens <code>ferrocast://widgets/install?url=&lt;https zip url&gt;</code>; Ferrocast checks the package over HTTPS, validates its manifest, extracts it into its widgets folder and adds it to the launcher row.
+    </p>
+    <p>
+      <a class="tl" href="/docs/launcher/widgets/">How to build a widget</a> ·
+      <a class="tl" href="/widgets.json">Widget catalog JSON</a> ·
+      <a class="tl" href="/widgets/hacker-news/">Hacker News</a>
+    </p>
+    {widgets.map((w) => (
+      <section>
+        <h2><a class="tl" href={`/widgets/${w.slug}/`}>{w.title}</a></h2>
+        <p>{w.description}</p>
+        <ul class="chips">
+          {w.templates.map((template) => <li><code>{template}</code></li>)}
+          <li><code>{w.category}</code></li>
+        </ul>
+        <p>
+          By {w.author} · v{w.version} · <a class="tl" href={`/widgets/${w.slug}/`}>View {w.title}</a> ·
+          <a class="tl" href={sourceUrl(w.slug)}>Source</a>
+        </p>
+      </section>
+    ))}
+    <h2>Build your own</h2>
+    <p>Any Raycast-compatible widget package works in Ferrocast. Read the <a class="tl" href="/docs/launcher/widgets/">widget authoring documentation</a> to learn the manifest, the templates and the install flow.</p>
+  </main>
+  <SiteFooter />
+</Base>

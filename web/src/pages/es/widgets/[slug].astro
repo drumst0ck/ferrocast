@@ -1,0 +1,89 @@
+---
+import Base from '../../../layouts/Base.astro';
+import SiteHeader from '../../../components/SiteHeader.astro';
+import SiteFooter from '../../../components/SiteFooter.astro';
+import Crumbs from '../../../components/seo/Crumbs.astro';
+import SeoNav from '../../../components/seo/SeoNav.astro';
+import { allWidgets, downloadUrl, installUrl, sourceUrl } from '../../../lib/seo/widgets';
+import { breadcrumbs, SITE } from '../../../lib/seo/jsonld';
+import {
+  widgetCategoriesEs,
+  widgetDescriptionsEs,
+  widgetEsMeta,
+  widgetTitlesEs,
+  widgetsEsCopy,
+} from '../../../i18n/widgets-es';
+import '../../../styles/seo.css';
+
+export function getStaticPaths() {
+  return allWidgets().map((widget) => ({ params: { slug: widget.slug }, props: { widget } }));
+}
+const { widget: w } = Astro.props;
+const esTitle = widgetTitlesEs[w.slug] ?? w.title;
+const esDescription = widgetDescriptionsEs[w.slug];
+if (!esDescription) throw new Error(`no Spanish description for widget ${w.slug}`);
+const esCategory = widgetCategoriesEs[w.category] ?? w.category;
+const meta = widgetEsMeta(w);
+const canonical = `${SITE}/es/widgets/${w.slug}/`;
+const alternates = { en: `${SITE}/widgets/${w.slug}/`, es: canonical, 'x-default': `${SITE}/widgets/${w.slug}/` };
+const crumbs: [string, string][] = [['Inicio', '/es/'], ['Widgets', '/es/widgets/'], [esTitle, `/es/widgets/${w.slug}/`]];
+const install = installUrl(w.slug);
+const download = downloadUrl(w.slug);
+const source = sourceUrl(w.slug);
+---
+<Base title={meta.title} description={meta.description} canonical={canonical} jsonLd={breadcrumbs(crumbs)} lang="es" alternates={alternates}>
+  <SiteHeader lang="es" current="" switchHref={`/widgets/${w.slug}/`} switchLabel="EN" switchAria="Read this page in English">
+    <SeoNav slot="nav" lang="es" />
+    <span slot="cta">Instalar</span>
+  </SiteHeader>
+  <main class="seo" id="main">
+    <Crumbs items={crumbs} />
+    <p><img src={w.icon} alt={`Icono de ${esTitle}`} width="64" height="64" /></p>
+    <h1>{esTitle}</h1>
+    <p class="lead">{esDescription}</p>
+    <p>
+      <a class="btn" href={install}>{widgetsEsCopy.install}</a>{' '}
+      <a class="tl" href={download}>{widgetsEsCopy.download}</a>
+    </p>
+    <dl>
+      <dt>{widgetsEsCopy.templates}</dt>
+      <dd><ul class="chips">{w.templates.map((template) => <li><code>{template}</code></li>)}</ul></dd>
+      <dt>{widgetsEsCopy.category}</dt><dd>{esCategory}</dd>
+      <dt>{widgetsEsCopy.author}</dt><dd>{w.author}</dd>
+      <dt>{widgetsEsCopy.version}</dt><dd>{w.version}</dd>
+      <dt>{widgetsEsCopy.refresh}</dt>
+      <dd>{w.interval ? widgetsEsCopy.refreshInterval(w.interval) : widgetsEsCopy.refreshOnDemand}</dd>
+      <dt>{widgetsEsCopy.network}</dt>
+      <dd>
+        {w.network.length > 0 ? (
+          <>{w.network.map((host, i) => <><code>{host}</code>{i < w.network.length - 1 ? ' ' : ''}</>)}. {widgetsEsCopy.networkNote}</>
+        ) : (
+          widgetsEsCopy.noNetwork
+        )}
+      </dd>
+      <dt>{widgetsEsCopy.preferences}</dt>
+      <dd>
+        {w.preferences.length > 0 ? (
+          <ul>
+            {w.preferences.map((pref) => (
+              <li><strong>{pref.title}</strong> (<code>{pref.name}</code>, {pref.type}, {pref.required ? widgetsEsCopy.required : widgetsEsCopy.optional}): {pref.description}</li>
+            ))}
+          </ul>
+        ) : (
+          widgetsEsCopy.noPreferences
+        )}
+      </dd>
+      <dt>{widgetsEsCopy.source}</dt>
+      <dd><a class="tl" href={source}>{widgetsEsCopy.sourceLabel(w.sourcePath)}</a></dd>
+    </dl>
+    <p class="note">
+      Pulsa <strong>{widgetsEsCopy.install}</strong> para abrir <code>{install}</code>. {widgetsEsCopy.installFallback} El paquete es un zip con el manifiesto compatible con Raycast, el punto de entrada compilado, el icono y el código fuente.
+    </p>
+    <p>
+      <a class="tl" href={widgetsEsCopy.docsHref}>{widgetsEsCopy.buildOwn}</a> ·
+      <a class="tl" href="/es/widgets/">{widgetsEsCopy.backToCatalog}</a> ·
+      <a class="tl" href={`/widgets/${w.slug}/`} hreflang="en">English</a>
+    </p>
+  </main>
+  <SiteFooter lang="es" />
+</Base>

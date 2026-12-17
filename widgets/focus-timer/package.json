@@ -1,0 +1,21 @@
+{
+  "name": "focus-timer",
+  "title": "Focus Timer",
+  "description": "A 25-minute Pomodoro countdown that survives restarts, with Start and Reset actions and a clear empty state before a session begins.",
+  "icon": "icon.png",
+  "author": "ferrocast",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "Productivity"
+  ],
+  "license": "MIT",
+  "widgets": [
+    {
+      "name": "focus-timer",
+      "title": "Focus Timer",
+      "description": "A 25-minute Pomodoro countdown that survives restarts, with Start and Reset actions and a clear empty state before a session begins."
+    }
+  ]
+}

@@ -14,7 +14,8 @@
     "test": "vitest run",
     "db:migrate": "node scripts/migrate.mjs",
     "db:generate": "drizzle-kit generate",
-    "changelog:push": "tsx scripts/changelog/push.ts"
+    "changelog:push": "tsx scripts/changelog/push.ts",
+    "widgets:build": "node scripts/build-widgets.mjs"
   },
   "dependencies": {
     "@astrojs/node": "^9.5.5",
