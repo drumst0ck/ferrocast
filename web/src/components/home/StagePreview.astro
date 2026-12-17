@@ -1,0 +1,169 @@
+---
+/*
+ * Command Stage hero visual: a static launcher preview (state 0 in HTML) that cycles
+ * only when JS and motion preferences allow it. Keycaps are decorative.
+ */
+import type { HomeCopy } from '../../i18n/home.en';
+
+interface Props { hero: HomeCopy['hero']; mock: HomeCopy['mock'] }
+const { hero, mock } = Astro.props;
+const first = hero.states[0];
+const keycaps = ['⌥', 'Space', '⇧', '⌘', '⌃'];
+---
+<div class="cs-visual">
+  <div class="cs-glow" aria-hidden="true"></div>
+  <div class="cs-keycaps" aria-hidden="true">
+    {keycaps.map((k, i) => <span class={`cs-keycap cs-kc-${i + 1}`}>{k}</span>)}
+  </div>
+
+  <div class="cs-launcher" role="group" aria-label={hero.stageAria}>
+    <div class="cs-search">
+      <svg class="cs-search-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+        <circle cx="8.5" cy="8.5" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"></circle>
+        <path d="M12.4 12.4l4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
+      </svg>
+      <span class="cs-query" id="cs-query">{first.query}</span>
+      <span class="cs-caret" aria-hidden="true"></span>
+      <span class="cs-search-spacer"></span>
+      <kbd>esc</kbd>
+    </div>
+    <div class="cs-rows" id="cs-rows">
+      {first.rows.map(([icon, title, sub, meta], i) => (
+        <div class:list={['cs-row', { 'is-selected': i === 0 }]}>
+          <span class="cs-row-icon" aria-hidden="true">{icon}</span>
+          <span class="cs-row-text"><span class="cs-row-title">{title}</span><span class="cs-row-sub">{sub}</span></span>
+          <span class="cs-row-meta">{meta}</span>
+        </div>
+      ))}
+    </div>
+    <div class="cs-lfoot">
+      <span class="cs-lfoot-brand">{mock.brand}</span>
+      <span class="cs-lfoot-keys"><kbd>↑</kbd><kbd>↓</kbd> {mock.move}</span>
+      <span class="cs-lfoot-keys"><kbd>↵</kbd> {mock.run}</span>
+      <span class="cs-lfoot-keys"><kbd>⌘</kbd><kbd>K</kbd> {mock.actions}</span>
+    </div>
+  </div>
+
+  <div class="cs-stage-controls" role="group" aria-label={hero.controlsAria}>
+    {hero.states.map((state, i) => (
+      <button type="button" class="cs-stage-btn" data-state={i} aria-pressed={i === 0 ? 'true' : 'false'}>{state.label}</button>
+    ))}
+    <button type="button" class="cs-pause" id="cs-pause" aria-pressed="false">{hero.pause}</button>
+  </div>
+</div>
+
+<script is:inline define:vars={{ stageStates: hero.states, stageLabels: { pause: hero.pause, play: hero.play } }}>
+(function () {
+  'use strict';
+  var rowsEl = document.getElementById('cs-rows');
+  var queryEl = document.getElementById('cs-query');
+  if (!rowsEl || !queryEl) return;
+  var buttons = Array.prototype.slice.call(document.querySelectorAll('.cs-stage-btn'));
+  var pauseBtn = document.getElementById('cs-pause');
+  var visual = document.querySelector('.cs-visual');
+  var reduceQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var current = 0;
+  var timer = null;
+  var userPaused = false;
+  var inside = false;
+  var visible = true;
+  var states = stageStates;
+
+  function renderRows(index) {
+    var state = states[index];
+    if (!state) return;
+    current = index;
+    queryEl.textContent = state.query;
+    while (rowsEl.firstChild) rowsEl.removeChild(rowsEl.firstChild);
+    state.rows.forEach(function (row, i) {
+      var el = document.createElement('div');
+      el.className = 'cs-row' + (i === 0 ? ' is-selected' : '');
+      var icon = document.createElement('span');
+      icon.className = 'cs-row-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = row[0];
+      var text = document.createElement('span');
+      text.className = 'cs-row-text';
+      var title = document.createElement('span');
+      title.className = 'cs-row-title';
+      title.textContent = row[1];
+      var sub = document.createElement('span');
+      sub.className = 'cs-row-sub';
+      sub.textContent = row[2];
+      text.appendChild(title);
+      text.appendChild(sub);
+      var meta = document.createElement('span');
+      meta.className = 'cs-row-meta';
+      meta.textContent = row[3];
+      el.appendChild(icon);
+      el.appendChild(text);
+      el.appendChild(meta);
+      rowsEl.appendChild(el);
+    });
+    buttons.forEach(function (btn, i) {
+      btn.setAttribute('aria-pressed', i === index ? 'true' : 'false');
+    });
+  }
+
+  function reduced() {
+    return !!(reduceQuery && reduceQuery.matches);
+  }
+
+  function canAuto() {
+    return !userPaused && !inside && !reduced() && visible && !document.hidden;
+  }
+
+  function schedule() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+    if (canAuto()) {
+      timer = setInterval(function () {
+        renderRows((current + 1) % states.length);
+      }, 5200);
+    }
+  }
+
+  buttons.forEach(function (btn, i) {
+    btn.addEventListener('click', function () {
+      renderRows(i);
+      schedule();
+    });
+  });
+
+  if (pauseBtn) {
+    pauseBtn.addEventListener('click', function () {
+      userPaused = !userPaused;
+      pauseBtn.textContent = userPaused ? stageLabels.play : stageLabels.pause;
+      pauseBtn.setAttribute('aria-pressed', userPaused ? 'true' : 'false');
+      schedule();
+    });
+  }
+
+  if (visual) {
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (entries) {
+        visible = entries[0].isIntersecting;
+        schedule();
+      }, { threshold: 0.05 }).observe(visual);
+    }
+    visual.addEventListener('mouseenter', function () { inside = true; schedule(); });
+    visual.addEventListener('mouseleave', function () { inside = false; schedule(); });
+    visual.addEventListener('focusin', function () { inside = true; schedule(); });
+    visual.addEventListener('focusout', function (e) {
+      if (!visual.contains(e.relatedTarget)) {
+        inside = false;
+        schedule();
+      }
+    });
+  }
+
+  document.addEventListener('visibilitychange', schedule);
+  if (reduceQuery) {
+    if (reduceQuery.addEventListener) reduceQuery.addEventListener('change', schedule);
+    else if (reduceQuery.addListener) reduceQuery.addListener(schedule);
+  }
+  schedule();
+})();
+</script>

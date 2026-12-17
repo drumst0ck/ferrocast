@@ -45,3 +45,69 @@ describe('home copy', () => {
     expect(en.demo.cmds).toHaveLength(9);
   });
 });
+
+describe('home Command Stage copy', () => {
+  it('has three stage preview states with four rows each in both languages', () => {
+    for (const t of [en, es]) {
+      const states = (t.hero as any).states as any[];
+      expect(states).toHaveLength(3);
+      for (const s of states) {
+        expect(typeof s.label).toBe('string');
+        expect(s.label.length).toBeGreaterThan(0);
+        expect(typeof s.query).toBe('string');
+        expect(s.query.length).toBeGreaterThan(0);
+        expect(s.rows).toHaveLength(4);
+        for (const row of s.rows) expect(row).toHaveLength(4);
+      }
+    }
+    const labels = (t: typeof en) => ((t.hero as any).states as any[]).map((s) => s.label);
+    expect(labels(es)).not.toEqual(labels(en));
+  });
+
+  it('has three tour chapters with local links and mock data', () => {
+    for (const t of [en, es]) {
+      const tour = t.tour as any;
+      for (const id of ['search', 'convert', 'ai'] as const) {
+        const ch = tour[id];
+        expect(ch.num).toBeTruthy();
+        expect(ch.title).toBeTruthy();
+        expect(ch.tabDesc).toBeTruthy();
+        expect(ch.body).toBeTruthy();
+        expect(ch.linkLabel).toBeTruthy();
+        expect(ch.linkHref.startsWith('/')).toBe(true);
+      }
+      expect(tour.search.rows).toHaveLength(4);
+      expect(tour.convert.wheelRows).toHaveLength(3);
+    }
+    expect((es.tour as any).convert.title).not.toBe((en.tour as any).convert.title);
+    expect((es.tour as any).ai.linkHref).toContain('/es/');
+  });
+
+  it('lists the secondary links, proof strip and install band in both languages', () => {
+    for (const t of [en, es]) {
+      const more = t.more as any;
+      expect(more.title).toBeTruthy();
+      expect(more.items).toHaveLength(6);
+      for (const [label, href] of more.items as [string, string][]) {
+        expect(label).toBeTruthy();
+        expect(href.startsWith('/')).toBe(true);
+      }
+      const proof = t.proof as any;
+      expect(proof.items).toHaveLength(5);
+      for (const [num, text] of proof.items as [string, string][]) {
+        expect(num).toBeTruthy();
+        expect(text).toBeTruthy();
+      }
+      const install = t.install as any;
+      expect(install.titlePre).toBeTruthy();
+      expect(install.titleKey).toContain('⌥ Space');
+      expect(install.brewCmd).toBe('brew upgrade ferrocast');
+      expect(install.guide).toBeTruthy();
+      const footer = t.footer as any;
+      expect(footer.linksAria).toBeTruthy();
+      expect(footer.copyright).toContain('MIT');
+    }
+    expect((es.more as any).title).not.toBe((en.more as any).title);
+    expect((es.install as any).cta).not.toBe((en.install as any).cta);
+  });
+});

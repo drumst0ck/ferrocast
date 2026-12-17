@@ -1,0 +1,200 @@
+---
+/*
+ * Command Stage tour: three chapters (Search, Convert, Ask AI). Without JS the tab list
+ * is hidden and all chapters stay visible in order; with JS they become accessible tabs.
+ */
+import type { HomeCopy } from '../../i18n/home.en';
+import conversions from '../../data/conversions.json';
+import { counts } from '../../data/status';
+
+interface Props { tour: HomeCopy['tour']; mock: HomeCopy['mock'] }
+const { tour, mock } = Astro.props;
+const c = counts();
+const vars = { pairs: c.pairs, inputs: c.inputs, tools: c.tools, actions: c.actions };
+const fill = (s: string, extra: Record<string, string | number> = {}) =>
+  s.replace(/\{(\w+)\}/g, (m, k) => (k in extra ? String(extra[k]) : k in vars ? String((vars as Record<string, string | number>)[k]) : m));
+
+const heic = conversions.families.flatMap((fam) => fam.inputs).find((i) => i.ext === 'heic');
+if (!heic) throw new Error('heic input missing from conversions.json');
+const wheelExts = ['jpg', 'png', 'webp', 'pdf', 'tiff', 'avif'];
+const wheelOuts = wheelExts.map((ext) => heic.outputs.find((o) => o.ext === ext)).filter((o): o is NonNullable<typeof o> => !!o);
+if (!wheelOuts.length) throw new Error('heic outputs missing from conversions.json');
+const resultFile = `photo.${wheelOuts[0].ext}`;
+const resultLabel = wheelOuts[0].label;
+const angleFor = (i: number) => `${Math.round(((i + 0.5) * 360) / wheelOuts.length)}deg`;
+
+const chapters = [
+  { id: 'search', ch: tour.search },
+  { id: 'convert', ch: tour.convert },
+  { id: 'ai', ch: tour.ai },
+] as const;
+---
+<section class="cs-tour" id="tour" aria-labelledby="cs-tour-title">
+  <div class="cs-wrap">
+    <div class="cs-section-head">
+      <p class="cs-eyebrow">{tour.eyebrow}</p>
+      <h2 id="cs-tour-title">{tour.title}</h2>
+    </div>
+
+    <div class="cs-tour-grid">
+      <div class="cs-tabs" role="tablist" aria-orientation="vertical" aria-label={tour.tabsAria}>
+        {chapters.map(({ id, ch }, i) => (
+          <button
+            class="cs-tab"
+            type="button"
+            role="tab"
+            id={`cs-tab-${id}`}
+            aria-controls={`cs-panel-${id}`}
+            aria-selected={i === 0 ? 'true' : 'false'}
+            tabindex={i === 0 ? '0' : '-1'}
+          >
+            <span class="cs-tab-num" aria-hidden="true">{ch.num}</span>
+            <span class="cs-tab-text"><span class="cs-tab-title">{ch.title}</span><span class="cs-tab-desc">{ch.tabDesc}</span></span>
+          </button>
+        ))}
+      </div>
+
+      <div class="cs-panels">
+        <article class="cs-chapter" id="cs-panel-search" role="tabpanel" aria-labelledby="cs-tab-search" tabindex="0">
+          <div class="cs-chapter-copy">
+            <h3>{tour.search.title}</h3>
+            <p>{tour.search.body}</p>
+            <a class="cs-text-link" href={tour.search.linkHref}>{tour.search.linkLabel} <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="cs-chapter-mock">
+            <div class="cs-mock" role="group" aria-label={tour.search.mockAria}>
+              <div class="cs-search">
+                <svg class="cs-search-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                  <circle cx="8.5" cy="8.5" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"></circle>
+                  <path d="M12.4 12.4l4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
+                </svg>
+                <span class="cs-query">{tour.search.query}</span>
+                <span class="cs-caret" aria-hidden="true"></span>
+              </div>
+              <div class="cs-rows">
+                {tour.search.rows.map(([icon, title, sub, meta], i) => (
+                  <div class:list={['cs-row', { 'is-selected': i === 0 }]}>
+                    <span class="cs-row-icon" aria-hidden="true">{icon}</span>
+                    <span class="cs-row-text"><span class="cs-row-title">{title}</span><span class="cs-row-sub">{sub}</span></span>
+                    <span class="cs-row-meta">{meta}</span>
+                  </div>
+                ))}
+              </div>
+              <div class="cs-lfoot">
+                <span class="cs-lfoot-brand">{mock.brand}</span>
+                <span class="cs-lfoot-keys"><kbd>⌘</kbd><kbd>K</kbd> {mock.actions}</span>
+                <span class="cs-lfoot-keys"><kbd>↵</kbd> {mock.run}</span>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="cs-chapter" id="cs-panel-convert" role="tabpanel" aria-labelledby="cs-tab-convert" tabindex="0">
+          <div class="cs-chapter-copy">
+            <h3>{tour.convert.title}</h3>
+            <p>{fill(tour.convert.body)}</p>
+            <a class="cs-text-link" href={tour.convert.linkHref}>{tour.convert.linkLabel} <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="cs-chapter-mock">
+            <div class="cs-wheel-grid" role="group" aria-label={tour.convert.mockAria}>
+              <div class="cs-wheel-side">
+                <span class="cs-file-chip"><span class="cs-file-chip-dot" aria-hidden="true"></span>{tour.convert.fileChip} <span class="cs-file-chip-kind">{tour.convert.fileKind}</span></span>
+                <div class="cs-wheel" aria-hidden="true">
+                  {wheelOuts.map((o, i) => (
+                    <span
+                      class:list={['cs-wheel-label', { 'is-sel': i === 0 }]}
+                      style={`--a:${angleFor(i)}`}
+                    >{o.label}</span>
+                  ))}
+                  <div class="cs-wheel-center">
+                    <span class="cs-wheel-key">{tour.convert.wheelKey}</span>
+                    <strong>{tour.convert.wheelTitle}</strong>
+                  </div>
+                </div>
+              </div>
+              <div class="cs-wheel-info">
+                <div class="cs-wheel-keys">
+                  {tour.convert.wheelRows.map(([sym, title, detail], i) => (
+                    <div class:list={['cs-wheel-row', { 'is-on': i === 0 }]}>
+                      <kbd>{sym}</kbd><strong>{title}</strong><span>{fill(detail)}</span>
+                    </div>
+                  ))}
+                </div>
+                <p class="cs-wheel-result"><span class="cs-tick" aria-hidden="true">✓</span><span>{fill(tour.convert.result, { label: resultLabel, file: resultFile })}</span></p>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="cs-chapter" id="cs-panel-ai" role="tabpanel" aria-labelledby="cs-tab-ai" tabindex="0">
+          <div class="cs-chapter-copy">
+            <h3>{tour.ai.title}</h3>
+            <p>{tour.ai.body}</p>
+            <a class="cs-text-link" href={tour.ai.linkHref}>{tour.ai.linkLabel} <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="cs-chapter-mock">
+            <div class="cs-mock" role="group" aria-label={tour.ai.mockAria}>
+              <div class="cs-ai-top">
+                <strong>{tour.ai.topTitle}</strong>
+                <span class="cs-ai-pill">{tour.ai.pill}</span>
+              </div>
+              <div class="cs-ai-msgs">
+                <div class="cs-ai-msg cs-ai-user">
+                  <span class="cs-ai-label">{tour.ai.userLabel}</span>
+                  <p class="cs-ai-bubble">{tour.ai.userText}</p>
+                </div>
+                <div class="cs-ai-msg cs-ai-bot">
+                  <span class="cs-ai-label">{tour.ai.botLabel}</span>
+                  <p class="cs-ai-bubble">{tour.ai.botText}</p>
+                </div>
+              </div>
+              <div class="cs-ai-input"><span>{tour.ai.inputPlaceholder}</span><kbd>↵</kbd></div>
+            </div>
+            <p class="cs-ai-note">{tour.ai.note}</p>
+          </div>
+        </article>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script is:inline>
+(function () {
+  'use strict';
+  var tablist = document.querySelector('.cs-tabs');
+  if (!tablist) return;
+  var tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
+  var panels = tabs.map(function (tab) {
+    return document.getElementById(tab.getAttribute('aria-controls'));
+  });
+  if (!tabs.length) return;
+
+  function selectTab(index, moveFocus) {
+    tabs.forEach(function (tab, i) {
+      var on = i === index;
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.setAttribute('tabindex', on ? '0' : '-1');
+      var panel = panels[i];
+      if (panel) panel.hidden = !on;
+    });
+    if (moveFocus) tabs[index].focus();
+  }
+
+  tabs.forEach(function (tab, i) {
+    tab.addEventListener('click', function () { selectTab(i, false); });
+    tab.addEventListener('keydown', function (e) {
+      var next = -1;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabs.length - 1;
+      if (next >= 0) {
+        e.preventDefault();
+        selectTab(next, true);
+      }
+    });
+  });
+
+  selectTab(0, false);
+})();
+</script>

@@ -9,34 +9,70 @@
   </head>
   <body>
     <a class="skip" href="#main">Skip</a>
-    <div class="cursor-light" aria-hidden="true"></div>
     <header class="top">
       <a class="mark" href="/"><img src="/icon.png" alt="" width="30" height="30" />Ferrocast</a>
       <div class="menu" id="site-menu">
         <nav class="nav" aria-label="Main">
-          <a href="#features">Features</a>
           <a href="/docs/">Docs</a>
+          <a href="/files/">File tools</a>
+          <a href="https://github.com/drumst0ck/ferrocast">GitHub</a>
         </nav>
         <a class="lang" href="/es/" lang="es">Español</a>
       </div>
       <button class="burger" type="button" aria-expanded="false"><span></span></button>
-      <a class="btn" href="#install">Install</a>
+      <a class="btn" href="/#install">Download</a>
     </header>
-    <main id="main">
-      <section class="hero">
-        <div class="hero-bg" aria-hidden="true"><i></i><i></i></div>
-        <div class="copy">
-          <h1 class="lines">
-            <span class="line"><span data-line style="--i:0">Line one</span></span>
-            <span class="line"><span data-line style="--i:1">Line two</span></span>
-          </h1>
-          <p class="sub">Subhead</p>
-          <div class="acts"><a class="btn big" href="#">Install</a><a class="btn alt big" href="#">Files</a></div>
-          <p class="proof">Proof</p>
-        </div>
-        <div class="hero-3d fallback">
-          <canvas id="keys" aria-hidden="true"></canvas>
-          <img class="fb" src="/icon.png" alt="" width="256" height="256" />
+    <main id="main" class="cs-main">
+      <section class="cs-hero" aria-labelledby="cs-hero-title">
+        <div class="cs-wrap cs-hero-inner">
+          <a class="cs-chip" href="/files/">
+            <span class="cs-chip-dot" aria-hidden="true"></span>
+            <span>275 conversions across 46 formats, all local</span>
+            <span class="cs-chip-arrow" aria-hidden="true">→</span>
+          </a>
+          <h1 id="cs-hero-title" class="cs-h1">One keystroke for your Mac.<br /><span class="cs-h1-dim">One drop for your files.</span></h1>
+          <p class="cs-hero-sub">Search apps, commands and files from one field, ask AI, or drop a file to convert it across 46 formats. Conversions run on your Mac. MIT licensed, no account.</p>
+          <div class="cs-hero-cta">
+            <a class="btn cs-btn-primary" href="#install">Download for Mac</a>
+            <a class="cs-link-quiet" href="#install">or install with Homebrew</a>
+          </div>
+          <div class="cs-visual">
+            <div class="cs-glow" aria-hidden="true"></div>
+            <div class="cs-keycaps" aria-hidden="true">
+              <span class="cs-keycap cs-kc-1">⌥</span>
+              <span class="cs-keycap cs-kc-2">Space</span>
+              <span class="cs-keycap cs-kc-3">⇧</span>
+              <span class="cs-keycap cs-kc-4">⌘</span>
+              <span class="cs-keycap cs-kc-5">⌃</span>
+            </div>
+            <div class="cs-launcher" role="group" aria-label="Ferrocast launcher preview">
+              <div class="cs-search">
+                <svg class="cs-search-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"></circle><path d="M12.4 12.4l4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg>
+                <span class="cs-query" id="cs-query">photo.heic</span>
+                <span class="cs-caret" aria-hidden="true"></span>
+                <span class="cs-search-spacer"></span>
+                <kbd>esc</kbd>
+              </div>
+              <div class="cs-rows" id="cs-rows">
+                <div class="cs-row is-selected"><span class="cs-row-icon" aria-hidden="true">⇧</span><span class="cs-row-text"><span class="cs-row-title">photo.heic → photo.jpg</span><span class="cs-row-sub">Convert · local · saves next to the original</span></span><span class="cs-row-meta">Convert</span></div>
+                <div class="cs-row"><span class="cs-row-icon" aria-hidden="true">▤</span><span class="cs-row-text"><span class="cs-row-title">photo.heic</span><span class="cs-row-sub">File · Pictures · Quick Look</span></span><span class="cs-row-meta">File</span></div>
+                <div class="cs-row"><span class="cs-row-icon" aria-hidden="true">=</span><span class="cs-row-text"><span class="cs-row-title">18% of 240 = 43.2</span><span class="cs-row-sub">Calculator</span></span><span class="cs-row-meta">Copy Answer</span></div>
+                <div class="cs-row"><span class="cs-row-icon" aria-hidden="true">AI</span><span class="cs-row-text"><span class="cs-row-title">Ask AI: what is a HEIC file?</span><span class="cs-row-sub">Ollama · on this Mac</span></span><span class="cs-row-meta">AI</span></div>
+              </div>
+              <div class="cs-lfoot">
+                <span class="cs-lfoot-brand">Ferrocast</span>
+                <span class="cs-lfoot-keys"><kbd>↑</kbd><kbd>↓</kbd> Move</span>
+                <span class="cs-lfoot-keys"><kbd>↵</kbd> Run</span>
+                <span class="cs-lfoot-keys"><kbd>⌘</kbd><kbd>K</kbd> Actions</span>
+              </div>
+            </div>
+            <div class="cs-stage-controls" role="group" aria-label="Preview states">
+              <button type="button" class="cs-stage-btn" data-state="0" aria-pressed="true">Photo</button>
+              <button type="button" class="cs-stage-btn" data-state="1" aria-pressed="false">Calculator</button>
+              <button type="button" class="cs-stage-btn" data-state="2" aria-pressed="false">Ask AI</button>
+              <button type="button" class="cs-pause" aria-pressed="false">Pause</button>
+            </div>
+          </div>
         </div>
       </section>
     </main>
