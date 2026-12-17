@@ -1,13 +1,14 @@
 ---
 /*
- * Command Stage hero visual: a static launcher preview (state 0 in HTML) that cycles
- * only when JS and motion preferences allow it. Keycaps are decorative.
+ * Command Stage hero visual: the unreleased Ferrocast Obsidian glass launcher home.
+ * Static dashboard so it stays readable with JS off; glass tokens mirror the app code
+ * (crates/app/src/launcher_widgets.rs and crates/app/src/draw.rs).
  */
 import type { HomeCopy } from '../../i18n/home.en';
 
 interface Props { hero: HomeCopy['hero']; mock: HomeCopy['mock'] }
 const { hero, mock } = Astro.props;
-const first = hero.states[0];
+const w = hero.widgets;
 const keycaps = ['⌥', 'Space', '⇧', '⌘', '⌃'];
 ---
 <div class="cs-visual">
@@ -18,152 +19,179 @@ const keycaps = ['⌥', 'Space', '⇧', '⌘', '⌃'];
 
   <div class="cs-launcher" role="group" aria-label={hero.stageAria}>
     <div class="cs-search">
-      <svg class="cs-search-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-        <circle cx="8.5" cy="8.5" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"></circle>
-        <path d="M12.4 12.4l4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
-      </svg>
-      <span class="cs-query" id="cs-query">{first.query}</span>
-      <span class="cs-caret" aria-hidden="true"></span>
+      <span class="cs-mark" aria-hidden="true">
+        <svg viewBox="0 0 28 28" width="26" height="26" focusable="false">
+          <rect width="28" height="28" rx="8" fill="#e64856"></rect>
+          <path d="M0 8a8 8 0 0 1 8-8h12a8 8 0 0 1 8 8v6.56H0z" fill="#ff7a84" opacity=".75"></path>
+          <rect x="9" y="8.5" width="3.4" height="11" fill="#fff" opacity=".95"></rect>
+          <rect x="9" y="8.5" width="10" height="3" fill="#fff" opacity=".95"></rect>
+          <rect x="12.4" y="13.7" width="5.2" height="2.8" fill="#fff" opacity=".95"></rect>
+          <circle cx="19.4" cy="19.1" r="1.5" fill="#fff" opacity=".9"></circle>
+        </svg>
+      </span>
+      <span class="cs-placeholder">{mock.searchPlaceholder}</span>
       <span class="cs-search-spacer"></span>
-      <kbd>esc</kbd>
+      <span class="cs-usage">{mock.usage}</span>
+      <span class="cs-quickai">
+        <svg class="cs-quickai-spark" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M8.6 2.5c.5 3.4 1.7 4.6 5.1 5.1-3.4.5-4.6 1.7-5.1 5.1-.5-3.4-1.7-4.6-5.1-5.1 3.4-.5 4.6-1.7 5.1-5.1Z"></path>
+          <path d="M14.8 11.4c.2 1.3.7 1.8 2 2-1.3.2-1.8.7-2 2-.2-1.3-.7-1.8-2-2 1.3-.2 1.8-.7 2-2Z"></path>
+        </svg>
+        <span>{mock.quickAi}</span>
+        <kbd aria-hidden="true">⌘↵</kbd>
+      </span>
     </div>
-    <div class="cs-rows" id="cs-rows">
-      {first.rows.map(([icon, title, sub, meta], i) => (
-        <div class:list={['cs-row', { 'is-selected': i === 0 }]}>
-          <span class="cs-row-icon" aria-hidden="true">{icon}</span>
-          <span class="cs-row-text"><span class="cs-row-title">{title}</span><span class="cs-row-sub">{sub}</span></span>
-          <span class="cs-row-meta">{meta}</span>
-        </div>
-      ))}
-    </div>
-    <div class="cs-lfoot">
-      <span class="cs-lfoot-brand">{mock.brand}</span>
-      <span class="cs-lfoot-keys"><kbd>↑</kbd><kbd>↓</kbd> {mock.move}</span>
-      <span class="cs-lfoot-keys"><kbd>↵</kbd> {mock.run}</span>
-      <span class="cs-lfoot-keys"><kbd>⌘</kbd><kbd>K</kbd> {mock.actions}</span>
-    </div>
-  </div>
 
-  <div class="cs-stage-controls" role="group" aria-label={hero.controlsAria}>
-    {hero.states.map((state, i) => (
-      <button type="button" class="cs-stage-btn" data-state={i} aria-pressed={i === 0 ? 'true' : 'false'}>{state.label}</button>
-    ))}
-    <button type="button" class="cs-pause" id="cs-pause" aria-pressed="false">{hero.pause}</button>
+    <ul class="cs-widgets" aria-label={hero.widgetsAria}>
+      <li class="cs-tile cs-tile-recent">
+        <h2 class="cs-tile-title">
+          <svg class="cs-tile-ic" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" focusable="false">
+            <circle cx="8" cy="9" r="5"></circle><path d="M8 6.4V9l1.8 1.1M6.2 2h3.6"></path>
+          </svg>
+          <span>{w.recent.title}</span>
+        </h2>
+        <div class="cs-recent">
+          <div class="cs-recent-main">
+            <span class="cs-recent-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="13.5" r="7"></circle><path d="M12 9.8v3.7l2.6 1.6M9.4 3.6h5.2"></path>
+              </svg>
+            </span>
+            <div class="cs-recent-copy">
+              <p class="cs-recent-name">{w.recent.name}</p>
+              <p class="cs-recent-sub">{w.recent.lastRun}</p>
+            </div>
+          </div>
+          <div class="cs-recent-foot">
+            <span class="cs-chip-label">{w.recent.chip}</span>
+            <span class="cs-key-hint"><kbd aria-hidden="true">↵</kbd> {w.recent.repeat}</span>
+          </div>
+        </div>
+      </li>
+
+      <li class="cs-tile cs-tile-now">
+        <h2 class="cs-tile-title">
+          <svg class="cs-tile-ic" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M6 2.6v10.8l8-5.4-8-5.4Z"></path><path d="M3 3.4v9.2"></path>
+          </svg>
+          <span>{w.now.title}</span>
+        </h2>
+        <div class="cs-np">
+          <div class="cs-np-main">
+            <div class="cs-np-cover" aria-hidden="true">
+              <svg viewBox="0 0 64 64" preserveAspectRatio="xMidYMid slice" focusable="false">
+                <defs>
+                  <linearGradient id="cs-cover01" x1="0" y1="0" x2=".85" y2="1">
+                    <stop offset="0" stop-color="#1c1846"></stop>
+                    <stop offset=".55" stop-color="#5b357c"></stop>
+                    <stop offset="1" stop-color="#d8546a"></stop>
+                  </linearGradient>
+                </defs>
+                <rect width="64" height="64" fill="url(#cs-cover01)"></rect>
+                <circle cx="44" cy="18" r="8.5" fill="#f7e6c4" opacity=".9"></circle>
+                <rect x="0" y="49" width="64" height="15" fill="#0b0918" opacity=".84"></rect>
+                <path d="M5 49V39h6v10zM14 49V33h7v16zM25 49V42h5v7zM33 49V36h6v13zM43 49V29h7v20zM54 49V38h6v11z" fill="#0b0918"></path>
+                <path d="M7 39h3v-1.6H7zM16 33h3v-1.6h-3zM45 29h3v-1.6h-3zM36 36h2.4v-1.6H36z" fill="#ffd58f" opacity=".85"></path>
+              </svg>
+            </div>
+            <div class="cs-np-meta">
+              <p class="cs-np-title">{w.now.track}</p>
+              <p class="cs-np-artist">{w.now.artist}</p>
+              <div class="cs-np-controls">
+                <span class="cs-np-play" aria-hidden="true">
+                  <svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor" focusable="false">
+                    <rect x="2" y="1.5" width="2.8" height="9" rx=".7"></rect><rect x="7.2" y="1.5" width="2.8" height="9" rx=".7"></rect>
+                  </svg>
+                </span>
+                <span class="cs-np-state">{w.now.state}</span>
+              </div>
+            </div>
+          </div>
+          <div class="cs-np-progress">
+            <div class="cs-np-bar" role="progressbar" aria-label={w.now.progressAria} aria-valuemin="0" aria-valuemax="243" aria-valuenow="161" aria-valuetext={w.now.progressValue}>
+              <span class="cs-np-fill"></span>
+            </div>
+            <div class="cs-np-times" aria-hidden="true"><span>{w.now.elapsed}</span><span>{w.now.duration}</span></div>
+          </div>
+        </div>
+      </li>
+
+      <li class="cs-tile cs-tile-weather">
+        <h2 class="cs-tile-title">
+          <svg class="cs-tile-ic" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <circle cx="6" cy="6" r="2.4"></circle><path d="M6 1.8v1.1M1.8 6h1.1M3 3l.8.8M9 3l-.8.8M9.7 9.5a2.4 2.4 0 0 0-2.3-3.1 2.7 2.7 0 0 0-2.6 1.9 2 2 0 0 0 .3 4h5.1a1.9 1.9 0 0 0-.5-2.8Z"></path>
+          </svg>
+          <span>{w.weather.title}</span>
+        </h2>
+        <div class="cs-wx">
+          <div class="cs-wx-main">
+            <div class="cs-wx-now">
+              <span class="cs-wx-icon" aria-hidden="true">
+                <svg viewBox="0 0 40 40" width="38" height="38" focusable="false">
+                  <circle class="cs-wx-sun" cx="26" cy="14" r="6"></circle>
+                  <path class="cs-wx-sun-ray" d="M26 4.2v2.6M26 21.2v2.6M36 14h-2.6M18.6 14H16M33.1 6.9l-1.8 1.8M33.1 21.1l-1.8-1.8" stroke-width="1.5" stroke-linecap="round" opacity=".85"></path>
+                  <path class="cs-wx-cloud" d="M11 31a6.6 6.6 0 0 1 1.2-13 8.4 8.4 0 0 1 15.7 2.6A5.3 5.3 0 0 1 27 31H11Z" opacity=".94"></path>
+                </svg>
+              </span>
+              <div>
+                <p class="cs-wx-temp">{w.weather.temp}</p>
+                <p class="cs-wx-cond">{w.weather.condition}</p>
+              </div>
+            </div>
+            <p class="cs-wx-range">{w.weather.high}<br>{w.weather.low}</p>
+          </div>
+          <div class="cs-wx-hourly">
+            <svg class="cs-wx-graph" viewBox="0 0 260 46" preserveAspectRatio="none" role="img" aria-label={w.weather.graphAria} focusable="false">
+              <defs>
+                <linearGradient id="cs-wx-fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop class="cs-wx-stop-a" offset="0"></stop>
+                  <stop class="cs-wx-stop-b" offset="1"></stop>
+                </linearGradient>
+              </defs>
+              <path class="cs-wx-area" d="M26 29 L78 19 L130 13 L182 24 L234 35 L234 46 L26 46 Z"></path>
+              <path class="cs-wx-line" d="M26 29 L78 19 L130 13 L182 24 L234 35"></path>
+              <circle class="cs-wx-dot cs-wx-dot-now" cx="26" cy="29" r="3.2"></circle>
+              <circle class="cs-wx-dot" cx="78" cy="19" r="2.6"></circle>
+              <circle class="cs-wx-dot" cx="130" cy="13" r="2.6"></circle>
+              <circle class="cs-wx-dot" cx="182" cy="24" r="2.6"></circle>
+              <circle class="cs-wx-dot" cx="234" cy="35" r="2.6"></circle>
+            </svg>
+            <div class="cs-wx-hours" aria-hidden="true">{w.weather.hours.map((h) => <span>{h}</span>)}</div>
+          </div>
+        </div>
+      </li>
+
+      <li class="cs-tile cs-tile-agenda">
+        <h2 class="cs-tile-title">
+          <svg class="cs-tile-ic" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <rect x="2.2" y="3" width="11.6" height="10.8" rx="2.2"></rect><path d="M2.2 6.4h11.6M5.2 1.8v2.4M10.8 1.8v2.4"></path>
+          </svg>
+          <span>{w.agenda.title}</span>
+        </h2>
+        <div class="cs-ag">
+          <div class="cs-ag-top">
+            <div class="cs-ag-next">
+              <span class="cs-ag-mark" aria-hidden="true"></span>
+              <div>
+                <p class="cs-ag-event">{w.agenda.event}</p>
+                <p class="cs-ag-time">{w.agenda.time}</p>
+              </div>
+            </div>
+            <span class="cs-ag-today">{w.agenda.today}</span>
+          </div>
+          <div class="cs-ag-days" aria-hidden="true">
+            {w.agenda.days.map(([day, date], i) => (
+              <span class:list={['cs-ag-day', { 'is-today': i === 3 }]}><b>{day}</b><i>{date}</i></span>
+            ))}
+          </div>
+          <div class="cs-ag-track" role="img" aria-label={w.agenda.timelineAria}>
+            <span class="cs-ag-block"></span>
+            <span class="cs-ag-now"></span>
+          </div>
+          <div class="cs-ag-ticks" aria-hidden="true"><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span></div>
+          <p class="cs-ag-more">{w.agenda.after}</p>
+        </div>
+      </li>
+    </ul>
   </div>
 </div>
-
-<script is:inline define:vars={{ stageStates: hero.states, stageLabels: { pause: hero.pause, play: hero.play } }}>
-(function () {
-  'use strict';
-  var rowsEl = document.getElementById('cs-rows');
-  var queryEl = document.getElementById('cs-query');
-  if (!rowsEl || !queryEl) return;
-  var buttons = Array.prototype.slice.call(document.querySelectorAll('.cs-stage-btn'));
-  var pauseBtn = document.getElementById('cs-pause');
-  var visual = document.querySelector('.cs-visual');
-  var reduceQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-  var current = 0;
-  var timer = null;
-  var userPaused = false;
-  var inside = false;
-  var visible = true;
-  var states = stageStates;
-
-  function renderRows(index) {
-    var state = states[index];
-    if (!state) return;
-    current = index;
-    queryEl.textContent = state.query;
-    while (rowsEl.firstChild) rowsEl.removeChild(rowsEl.firstChild);
-    state.rows.forEach(function (row, i) {
-      var el = document.createElement('div');
-      el.className = 'cs-row' + (i === 0 ? ' is-selected' : '');
-      var icon = document.createElement('span');
-      icon.className = 'cs-row-icon';
-      icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = row[0];
-      var text = document.createElement('span');
-      text.className = 'cs-row-text';
-      var title = document.createElement('span');
-      title.className = 'cs-row-title';
-      title.textContent = row[1];
-      var sub = document.createElement('span');
-      sub.className = 'cs-row-sub';
-      sub.textContent = row[2];
-      text.appendChild(title);
-      text.appendChild(sub);
-      var meta = document.createElement('span');
-      meta.className = 'cs-row-meta';
-      meta.textContent = row[3];
-      el.appendChild(icon);
-      el.appendChild(text);
-      el.appendChild(meta);
-      rowsEl.appendChild(el);
-    });
-    buttons.forEach(function (btn, i) {
-      btn.setAttribute('aria-pressed', i === index ? 'true' : 'false');
-    });
-  }
-
-  function reduced() {
-    return !!(reduceQuery && reduceQuery.matches);
-  }
-
-  function canAuto() {
-    return !userPaused && !inside && !reduced() && visible && !document.hidden;
-  }
-
-  function schedule() {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
-    if (canAuto()) {
-      timer = setInterval(function () {
-        renderRows((current + 1) % states.length);
-      }, 5200);
-    }
-  }
-
-  buttons.forEach(function (btn, i) {
-    btn.addEventListener('click', function () {
-      renderRows(i);
-      schedule();
-    });
-  });
-
-  if (pauseBtn) {
-    pauseBtn.addEventListener('click', function () {
-      userPaused = !userPaused;
-      pauseBtn.textContent = userPaused ? stageLabels.play : stageLabels.pause;
-      pauseBtn.setAttribute('aria-pressed', userPaused ? 'true' : 'false');
-      schedule();
-    });
-  }
-
-  if (visual) {
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver(function (entries) {
-        visible = entries[0].isIntersecting;
-        schedule();
-      }, { threshold: 0.05 }).observe(visual);
-    }
-    visual.addEventListener('mouseenter', function () { inside = true; schedule(); });
-    visual.addEventListener('mouseleave', function () { inside = false; schedule(); });
-    visual.addEventListener('focusin', function () { inside = true; schedule(); });
-    visual.addEventListener('focusout', function (e) {
-      if (!visual.contains(e.relatedTarget)) {
-        inside = false;
-        schedule();
-      }
-    });
-  }
-
-  document.addEventListener('visibilitychange', schedule);
-  if (reduceQuery) {
-    if (reduceQuery.addEventListener) reduceQuery.addEventListener('change', schedule);
-    else if (reduceQuery.addListener) reduceQuery.addListener(schedule);
-  }
-  schedule();
-})();
-</script>

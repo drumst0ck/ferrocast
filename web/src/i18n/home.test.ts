@@ -47,24 +47,84 @@ describe('home copy', () => {
 });
 
 describe('home Command Stage copy', () => {
-  it('has three stage preview states with four rows each in both languages', () => {
+  it('has localized Obsidian glass launcher header and widget copy in both languages', () => {
     for (const t of [en, es]) {
-      const states = (t.hero as any).states as any[];
-      expect(states).toHaveLength(3);
-      for (const s of states) {
-        expect(typeof s.label).toBe('string');
-        expect(s.label.length).toBeGreaterThan(0);
-        expect(typeof s.query).toBe('string');
-        expect(s.query.length).toBeGreaterThan(0);
-        expect(s.rows).toHaveLength(4);
-        for (const row of s.rows) expect(row).toHaveLength(4);
+      for (const k of ['usage', 'quickAi', 'searchPlaceholder'] as const) {
+        expect(typeof t.mock[k], k).toBe('string');
+        expect(t.mock[k].length, k).toBeGreaterThan(0);
       }
+      const w = t.hero.widgets;
+      expect(Object.keys(w).sort()).toEqual(['agenda', 'now', 'recent', 'weather']);
+      for (const id of ['recent', 'now', 'weather', 'agenda'] as const) {
+        expect(w[id].title.length, id).toBeGreaterThan(0);
+      }
+      expect(w.recent.name).toBeTruthy();
+      expect(w.recent.lastRun).toBeTruthy();
+      expect(w.recent.chip).toBeTruthy();
+      expect(w.recent.repeat).toBeTruthy();
+      expect(w.now.track).toBe('Midnight City');
+      expect(w.now.artist).toContain('M83');
+      expect(w.now.state).toBeTruthy();
+      expect(w.now.progressAria).toBeTruthy();
+      expect(w.now.progressValue).toBeTruthy();
+      expect(w.now.elapsed).toBe('2:41');
+      expect(w.now.duration).toBe('4:03');
+      expect(w.weather.temp).toBe('18°');
+      expect(w.weather.condition).toBeTruthy();
+      expect(w.weather.high).toBeTruthy();
+      expect(w.weather.low).toBeTruthy();
+      expect(w.weather.graphAria).toBeTruthy();
+      expect(w.weather.hours).toEqual(['12', '14', '16', '18', '20']);
+      expect(w.agenda.event).toBeTruthy();
+      expect(w.agenda.time).toBeTruthy();
+      expect(w.agenda.today).toBeTruthy();
+      expect(w.agenda.days).toHaveLength(5);
+      for (const day of w.agenda.days) {
+        expect(day).toHaveLength(2);
+        expect(day[0].length).toBeGreaterThan(0);
+        expect(day[1].length).toBeGreaterThan(0);
+      }
+      expect(w.agenda.timelineAria).toBeTruthy();
+      expect(w.agenda.after).toBeTruthy();
     }
-    const labels = (t: typeof en) => ((t.hero as any).states as any[]).map((s) => s.label);
-    expect(labels(es)).not.toEqual(labels(en));
+    expect(en.mock.usage).toBe('4 of 4');
+    expect(es.mock.usage).toBe('4 de 4');
+    expect(en.mock.quickAi).toBe('Quick AI');
+    expect(es.mock.quickAi).toBe('IA rápida');
+    expect(es.mock.searchPlaceholder).not.toBe(en.mock.searchPlaceholder);
+    expect(en.hero.widgets.recent.title).toBe('Recent command');
+    expect(es.hero.widgets.recent.title).toBe('Comando reciente');
+    expect(en.hero.widgets.recent.name).toBe('Timers');
+    expect(es.hero.widgets.recent.name).toBe('Temporizadores');
+    expect(en.hero.widgets.recent.lastRun).toBe('Last run · 2 min ago');
+    expect(es.hero.widgets.recent.lastRun).toBe('Última ejecución · hace 2 min');
+    expect(en.hero.widgets.recent.chip).toBe('Command');
+    expect(es.hero.widgets.recent.chip).toBe('Comando');
+    expect(en.hero.widgets.recent.repeat).toBe('Repeat');
+    expect(es.hero.widgets.recent.repeat).toBe('Repetir');
+    expect(en.hero.widgets.now.title).toBe('Now playing');
+    expect(es.hero.widgets.now.title).toBe('Reproduciendo ahora');
+    expect(en.hero.widgets.now.state).toBe('Playing');
+    expect(es.hero.widgets.now.state).toBe('En reproducción');
+    expect(en.hero.widgets.weather.title).toBe('Weather · Madrid');
+    expect(es.hero.widgets.weather.title).toBe('Tiempo · Madrid');
+    expect(en.hero.widgets.weather.condition).toBe('Partly cloudy');
+    expect(es.hero.widgets.weather.condition).toBe('Parcialmente nublado');
+    expect(en.hero.widgets.weather.high).toBe('High 21°');
+    expect(es.hero.widgets.weather.low).toBe('Mín 14°');
+    expect(en.hero.widgets.agenda.title).toBe('My agenda');
+    expect(es.hero.widgets.agenda.title).toBe('Mi agenda');
+    expect(en.hero.widgets.agenda.event).toBe('Design review');
+    expect(es.hero.widgets.agenda.today).toBe('Hoy');
+    expect(en.hero.widgets.agenda.time).toContain('in 24 min');
+    expect(es.hero.widgets.agenda.time).toContain('en 24 min');
+    expect(es.hero.widgets.agenda.event).not.toBe(en.hero.widgets.agenda.event);
+    for (const id of ['recent', 'now', 'weather', 'agenda'] as const) {
+      expect(es.hero.widgets[id].title, id).not.toBe(en.hero.widgets[id].title);
+    }
   });
 
-  it('has three tour chapters with local links and mock data', () => {
+  it('has three tour chapters with local links and photo.heic glass search results', () => {
     for (const t of [en, es]) {
       const tour = t.tour as any;
       for (const id of ['search', 'convert', 'ai'] as const) {
@@ -76,11 +136,27 @@ describe('home Command Stage copy', () => {
         expect(ch.linkLabel).toBeTruthy();
         expect(ch.linkHref.startsWith('/')).toBe(true);
       }
+      expect(tour.search.query).toBe('photo.heic');
       expect(tour.search.rows).toHaveLength(4);
+      for (const row of tour.search.rows) {
+        expect(row).toHaveLength(4);
+        for (const cell of row) expect(cell.length).toBeGreaterThan(0);
+      }
       expect(tour.convert.wheelRows).toHaveLength(3);
     }
+    expect(en.tour.search.rows[0][1]).toBe('photo.heic → photo.jpg');
+    expect(es.tour.search.rows[0][3]).toBe('Convertir');
+    expect(es.tour.search.rows[2][1]).toBe('18% de 240 = 43,2');
     expect((es.tour as any).convert.title).not.toBe((en.tour as any).convert.title);
     expect((es.tour as any).ai.linkHref).toContain('/es/');
+  });
+
+  it('keeps the legacy shared demo and navigation keys intact', () => {
+    expect(en.nav.main).toBe('Main');
+    expect(es.nav.main).toBe('Principal');
+    expect(en.mock.brand).toBe('Ferrocast');
+    expect(es.mock.brand).toBe('Ferrocast');
+    expect((en.hero as any).states).toBeUndefined();
   });
 
   it('lists the secondary links, proof strip and install band in both languages', () => {

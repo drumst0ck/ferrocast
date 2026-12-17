@@ -62,21 +62,36 @@ const chapters = [
             <a class="cs-text-link" href={tour.search.linkHref}>{tour.search.linkLabel} <span aria-hidden="true">→</span></a>
           </div>
           <div class="cs-chapter-mock">
-            <div class="cs-mock" role="group" aria-label={tour.search.mockAria}>
+            <div class="cs-launcher cs-launcher-results" role="group" aria-label={tour.search.mockAria}>
               <div class="cs-search">
-                <svg class="cs-search-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-                  <circle cx="8.5" cy="8.5" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"></circle>
-                  <path d="M12.4 12.4l4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
-                </svg>
+                <span class="cs-mark" aria-hidden="true">
+                  <svg viewBox="0 0 28 28" width="26" height="26" focusable="false">
+                    <rect width="28" height="28" rx="8" fill="#e64856"></rect>
+                    <path d="M0 8a8 8 0 0 1 8-8h12a8 8 0 0 1 8 8v6.56H0z" fill="#ff7a84" opacity=".75"></path>
+                    <rect x="9" y="8.5" width="3.4" height="11" fill="#fff" opacity=".95"></rect>
+                    <rect x="9" y="8.5" width="10" height="3" fill="#fff" opacity=".95"></rect>
+                    <rect x="12.4" y="13.7" width="5.2" height="2.8" fill="#fff" opacity=".95"></rect>
+                    <circle cx="19.4" cy="19.1" r="1.5" fill="#fff" opacity=".9"></circle>
+                  </svg>
+                </span>
                 <span class="cs-query">{tour.search.query}</span>
-                <span class="cs-caret" aria-hidden="true"></span>
+                <span class="cs-search-spacer"></span>
+                <span class="cs-usage">{mock.usage}</span>
+                <span class="cs-quickai">
+                  <svg class="cs-quickai-spark" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                    <path d="M8.6 2.5c.5 3.4 1.7 4.6 5.1 5.1-3.4.5-4.6 1.7-5.1 5.1-.5-3.4-1.7-4.6-5.1-5.1 3.4-.5 4.6-1.7 5.1-5.1Z"></path>
+                    <path d="M14.8 11.4c.2 1.3.7 1.8 2 2-1.3.2-1.8.7-2 2-.2-1.3-.7-1.8-2-2 1.3-.2 1.8-.7 2-2Z"></path>
+                  </svg>
+                  <span>{mock.quickAi}</span>
+                  <kbd aria-hidden="true">⌘↵</kbd>
+                </span>
               </div>
-              <div class="cs-rows">
+              <div class="cs-results">
                 {tour.search.rows.map(([icon, title, sub, meta], i) => (
-                  <div class:list={['cs-row', { 'is-selected': i === 0 }]}>
-                    <span class="cs-row-icon" aria-hidden="true">{icon}</span>
-                    <span class="cs-row-text"><span class="cs-row-title">{title}</span><span class="cs-row-sub">{sub}</span></span>
-                    <span class="cs-row-meta">{meta}</span>
+                  <div class:list={['cs-result', { 'is-selected': i === 0 }]}>
+                    <span class="cs-result-icon" aria-hidden="true">{icon}</span>
+                    <span class="cs-result-text"><span class="cs-result-title">{title}</span><span class="cs-result-sub">{sub}</span></span>
+                    <span class="cs-result-meta">{meta}</span>
                   </div>
                 ))}
               </div>

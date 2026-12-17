@@ -47,30 +47,178 @@
             </div>
             <div class="cs-launcher" role="group" aria-label="Ferrocast launcher preview">
               <div class="cs-search">
-                <svg class="cs-search-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"></circle><path d="M12.4 12.4l4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg>
-                <span class="cs-query" id="cs-query">photo.heic</span>
-                <span class="cs-caret" aria-hidden="true"></span>
+                <span class="cs-mark" aria-hidden="true">
+                  <svg viewBox="0 0 28 28" width="26" height="26" focusable="false">
+                    <rect width="28" height="28" rx="8" fill="#e64856"></rect>
+                    <path d="M0 8a8 8 0 0 1 8-8h12a8 8 0 0 1 8 8v6.56H0z" fill="#ff7a84" opacity=".75"></path>
+                    <rect x="9" y="8.5" width="3.4" height="11" fill="#fff" opacity=".95"></rect>
+                    <rect x="9" y="8.5" width="10" height="3" fill="#fff" opacity=".95"></rect>
+                    <rect x="12.4" y="13.7" width="5.2" height="2.8" fill="#fff" opacity=".95"></rect>
+                    <circle cx="19.4" cy="19.1" r="1.5" fill="#fff" opacity=".9"></circle>
+                  </svg>
+                </span>
+                <span class="cs-placeholder">Search apps, commands, files… or calculate</span>
                 <span class="cs-search-spacer"></span>
-                <kbd>esc</kbd>
+                <span class="cs-usage">4 of 4</span>
+                <span class="cs-quickai">
+                  <svg class="cs-quickai-spark" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                    <path d="M8.6 2.5c.5 3.4 1.7 4.6 5.1 5.1-3.4.5-4.6 1.7-5.1 5.1-.5-3.4-1.7-4.6-5.1-5.1 3.4-.5 4.6-1.7 5.1-5.1Z"></path>
+                    <path d="M14.8 11.4c.2 1.3.7 1.8 2 2-1.3.2-1.8.7-2 2-.2-1.3-.7-1.8-2-2 1.3-.2 1.8-.7 2-2Z"></path>
+                  </svg>
+                  <span>Quick AI</span>
+                  <kbd aria-hidden="true">⌘↵</kbd>
+                </span>
               </div>
-              <div class="cs-rows" id="cs-rows">
-                <div class="cs-row is-selected"><span class="cs-row-icon" aria-hidden="true">⇧</span><span class="cs-row-text"><span class="cs-row-title">photo.heic → photo.jpg</span><span class="cs-row-sub">Convert · local · saves next to the original</span></span><span class="cs-row-meta">Convert</span></div>
-                <div class="cs-row"><span class="cs-row-icon" aria-hidden="true">▤</span><span class="cs-row-text"><span class="cs-row-title">photo.heic</span><span class="cs-row-sub">File · Pictures · Quick Look</span></span><span class="cs-row-meta">File</span></div>
-                <div class="cs-row"><span class="cs-row-icon" aria-hidden="true">=</span><span class="cs-row-text"><span class="cs-row-title">18% of 240 = 43.2</span><span class="cs-row-sub">Calculator</span></span><span class="cs-row-meta">Copy Answer</span></div>
-                <div class="cs-row"><span class="cs-row-icon" aria-hidden="true">AI</span><span class="cs-row-text"><span class="cs-row-title">Ask AI: what is a HEIC file?</span><span class="cs-row-sub">Ollama · on this Mac</span></span><span class="cs-row-meta">AI</span></div>
-              </div>
-              <div class="cs-lfoot">
-                <span class="cs-lfoot-brand">Ferrocast</span>
-                <span class="cs-lfoot-keys"><kbd>↑</kbd><kbd>↓</kbd> Move</span>
-                <span class="cs-lfoot-keys"><kbd>↵</kbd> Run</span>
-                <span class="cs-lfoot-keys"><kbd>⌘</kbd><kbd>K</kbd> Actions</span>
-              </div>
-            </div>
-            <div class="cs-stage-controls" role="group" aria-label="Preview states">
-              <button type="button" class="cs-stage-btn" data-state="0" aria-pressed="true">Photo</button>
-              <button type="button" class="cs-stage-btn" data-state="1" aria-pressed="false">Calculator</button>
-              <button type="button" class="cs-stage-btn" data-state="2" aria-pressed="false">Ask AI</button>
-              <button type="button" class="cs-pause" aria-pressed="false">Pause</button>
+              <ul class="cs-widgets" aria-label="Launcher widgets">
+                <li class="cs-tile cs-tile-recent">
+                  <h2 class="cs-tile-title">
+                    <svg class="cs-tile-ic" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" focusable="false">
+                      <circle cx="8" cy="9" r="5"></circle><path d="M8 6.4V9l1.8 1.1M6.2 2h3.6"></path>
+                    </svg>
+                    <span>Recent command</span>
+                  </h2>
+                  <div class="cs-recent">
+                    <div class="cs-recent-main">
+                      <span class="cs-recent-badge" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false">
+                          <circle cx="12" cy="13.5" r="7"></circle><path d="M12 9.8v3.7l2.6 1.6M9.4 3.6h5.2"></path>
+                        </svg>
+                      </span>
+                      <div class="cs-recent-copy">
+                        <p class="cs-recent-name">Timers</p>
+                        <p class="cs-recent-sub">Last run · 2 min ago</p>
+                      </div>
+                    </div>
+                    <div class="cs-recent-foot">
+                      <span class="cs-chip-label">Command</span>
+                      <span class="cs-key-hint"><kbd aria-hidden="true">↵</kbd> Repeat</span>
+                    </div>
+                  </div>
+                </li>
+                <li class="cs-tile cs-tile-now">
+                  <h2 class="cs-tile-title">
+                    <svg class="cs-tile-ic" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                      <path d="M6 2.6v10.8l8-5.4-8-5.4Z"></path><path d="M3 3.4v9.2"></path>
+                    </svg>
+                    <span>Now playing</span>
+                  </h2>
+                  <div class="cs-np">
+                    <div class="cs-np-main">
+                      <div class="cs-np-cover" aria-hidden="true">
+                        <svg viewBox="0 0 64 64" preserveAspectRatio="xMidYMid slice" focusable="false">
+                          <defs>
+                            <linearGradient id="cs-cover01" x1="0" y1="0" x2=".85" y2="1">
+                              <stop offset="0" stop-color="#1c1846"></stop>
+                              <stop offset=".55" stop-color="#5b357c"></stop>
+                              <stop offset="1" stop-color="#d8546a"></stop>
+                            </linearGradient>
+                          </defs>
+                          <rect width="64" height="64" fill="url(#cs-cover01)"></rect>
+                          <circle cx="44" cy="18" r="8.5" fill="#f7e6c4" opacity=".9"></circle>
+                          <rect x="0" y="49" width="64" height="15" fill="#0b0918" opacity=".84"></rect>
+                          <path d="M5 49V39h6v10zM14 49V33h7v16zM25 49V42h5v7zM33 49V36h6v13zM43 49V29h7v20zM54 49V38h6v11z" fill="#0b0918"></path>
+                          <path d="M7 39h3v-1.6H7zM16 33h3v-1.6h-3zM45 29h3v-1.6h-3zM36 36h2.4v-1.6H36z" fill="#ffd58f" opacity=".85"></path>
+                        </svg>
+                      </div>
+                      <div class="cs-np-meta">
+                        <p class="cs-np-title">Midnight City</p>
+                        <p class="cs-np-artist">M83 · Hurry Up, We're Dreaming</p>
+                        <div class="cs-np-controls">
+                          <span class="cs-np-play" aria-hidden="true">
+                            <svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor" focusable="false">
+                              <rect x="2" y="1.5" width="2.8" height="9" rx=".7"></rect><rect x="7.2" y="1.5" width="2.8" height="9" rx=".7"></rect>
+                            </svg>
+                          </span>
+                          <span class="cs-np-state">Playing</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="cs-np-progress">
+                      <div class="cs-np-bar" role="progressbar" aria-label="Progress of Midnight City" aria-valuemin="0" aria-valuemax="243" aria-valuenow="161" aria-valuetext="2 minutes 41 seconds of 4 minutes 3 seconds">
+                        <span class="cs-np-fill"></span>
+                      </div>
+                      <div class="cs-np-times" aria-hidden="true"><span>2:41</span><span>4:03</span></div>
+                    </div>
+                  </div>
+                </li>
+                <li class="cs-tile cs-tile-weather">
+                  <h2 class="cs-tile-title">
+                    <svg class="cs-tile-ic" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                      <circle cx="6" cy="6" r="2.4"></circle><path d="M6 1.8v1.1M1.8 6h1.1M3 3l.8.8M9 3l-.8.8M9.7 9.5a2.4 2.4 0 0 0-2.3-3.1 2.7 2.7 0 0 0-2.6 1.9 2 2 0 0 0 .3 4h5.1a1.9 1.9 0 0 0-.5-2.8Z"></path>
+                    </svg>
+                    <span>Weather · Madrid</span>
+                  </h2>
+                  <div class="cs-wx">
+                    <div class="cs-wx-main">
+                      <div class="cs-wx-now">
+                        <span class="cs-wx-icon" aria-hidden="true">
+                          <svg viewBox="0 0 40 40" width="38" height="38" focusable="false">
+                            <circle class="cs-wx-sun" cx="26" cy="14" r="6"></circle>
+                            <path class="cs-wx-sun-ray" d="M26 4.2v2.6M26 21.2v2.6M36 14h-2.6M18.6 14H16M33.1 6.9l-1.8 1.8M33.1 21.1l-1.8-1.8" stroke-width="1.5" stroke-linecap="round" opacity=".85"></path>
+                            <path class="cs-wx-cloud" d="M11 31a6.6 6.6 0 0 1 1.2-13 8.4 8.4 0 0 1 15.7 2.6A5.3 5.3 0 0 1 27 31H11Z" opacity=".94"></path>
+                          </svg>
+                        </span>
+                        <div>
+                          <p class="cs-wx-temp">18°</p>
+                          <p class="cs-wx-cond">Partly cloudy</p>
+                        </div>
+                      </div>
+                      <p class="cs-wx-range">High 21°<br />Low 14°</p>
+                    </div>
+                    <div class="cs-wx-hourly">
+                      <svg class="cs-wx-graph" viewBox="0 0 260 46" preserveAspectRatio="none" role="img" aria-label="Hourly forecast in Madrid: 18° at 12, 20° at 14, 21° at 16, 19° at 18 and 17° at 20." focusable="false">
+                        <defs>
+                          <linearGradient id="cs-wx-fill" x1="0" y1="0" x2="0" y2="1">
+                            <stop class="cs-wx-stop-a" offset="0"></stop>
+                            <stop class="cs-wx-stop-b" offset="1"></stop>
+                          </linearGradient>
+                        </defs>
+                        <path class="cs-wx-area" d="M26 29 L78 19 L130 13 L182 24 L234 35 L234 46 L26 46 Z"></path>
+                        <path class="cs-wx-line" d="M26 29 L78 19 L130 13 L182 24 L234 35"></path>
+                        <circle class="cs-wx-dot cs-wx-dot-now" cx="26" cy="29" r="3.2"></circle>
+                        <circle class="cs-wx-dot" cx="78" cy="19" r="2.6"></circle>
+                        <circle class="cs-wx-dot" cx="130" cy="13" r="2.6"></circle>
+                        <circle class="cs-wx-dot" cx="182" cy="24" r="2.6"></circle>
+                        <circle class="cs-wx-dot" cx="234" cy="35" r="2.6"></circle>
+                      </svg>
+                      <div class="cs-wx-hours" aria-hidden="true"><span>12</span><span>14</span><span>16</span><span>18</span><span>20</span></div>
+                    </div>
+                  </div>
+                </li>
+                <li class="cs-tile cs-tile-agenda">
+                  <h2 class="cs-tile-title">
+                    <svg class="cs-tile-ic" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                      <rect x="2.2" y="3" width="11.6" height="10.8" rx="2.2"></rect><path d="M2.2 6.4h11.6M5.2 1.8v2.4M10.8 1.8v2.4"></path>
+                    </svg>
+                    <span>My agenda</span>
+                  </h2>
+                  <div class="cs-ag">
+                    <div class="cs-ag-top">
+                      <div class="cs-ag-next">
+                        <span class="cs-ag-mark" aria-hidden="true"></span>
+                        <div>
+                          <p class="cs-ag-event">Design review</p>
+                          <p class="cs-ag-time">10:30 – 11:00 · in 24 min</p>
+                        </div>
+                      </div>
+                      <span class="cs-ag-today">Today</span>
+                    </div>
+                    <div class="cs-ag-days" aria-hidden="true">
+                      <span class="cs-ag-day"><b>M</b><i>27</i></span>
+                      <span class="cs-ag-day"><b>T</b><i>28</i></span>
+                      <span class="cs-ag-day"><b>W</b><i>29</i></span>
+                      <span class="cs-ag-day is-today"><b>T</b><i>30</i></span>
+                      <span class="cs-ag-day"><b>F</b><i>31</i></span>
+                    </div>
+                    <div class="cs-ag-track" role="img" aria-label="Day timeline from 9:00 to 14:00: Design review from 10:30 to 11:00; current time 10:06.">
+                      <span class="cs-ag-block"></span>
+                      <span class="cs-ag-now"></span>
+                    </div>
+                    <div class="cs-ag-ticks" aria-hidden="true"><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span></div>
+                    <p class="cs-ag-more">Next · 12:30 Team lunch</p>
+                  </div>
+                </li>
+              </ul>
             </div>
           </div>
         </div>
