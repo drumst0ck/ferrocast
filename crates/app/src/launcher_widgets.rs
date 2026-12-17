@@ -13,8 +13,8 @@ use ferrocast_core::nowplaying::{Media, PlayState};
 use ferrocast_core::placeholders::format_unicode;
 use ferrocast_core::weather::{Weather, WeatherCondition, WeatherError};
 use ferrocast_core::widgets::{
-    effective_widget_width, Activity, ChatSummary, CryptoQuote, MarketsConfig, MarketsError, MarketsSnapshot, NoteSummary, NotesSummary,
-    StockQuote, TemperatureUnit, WeatherConfig, Widget, WidgetRef,
+    effective_widget_width, is_valid_widget_width, Activity, ChatSummary, CryptoQuote, MarketsConfig, MarketsError, MarketsSnapshot,
+    NoteSummary, NotesSummary, StockQuote, TemperatureUnit, WeatherConfig, Widget, WidgetRef, WIDGET_WIDTHS,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -32,6 +32,8 @@ pub const TILE_RADIUS: f32 = 16.0;
 pub const HINT_GAP: f32 = 9.0;
 pub const HINT_H: f32 = 16.0;
 const DOTS_SIZE: f32 = 26.0;
+/// Width of the vertical edge strips that start a card resize (clamped to half narrow cards).
+pub const RESIZE_HANDLE_W: f32 = 8.0;
 const DRAG_THRESHOLD: f32 = 4.0;
 const MENU_W: f32 = 236.0;
 const MENU_PAD: f32 = 6.0;
@@ -77,6 +79,10 @@ pub struct TileSlot {
     pub widget: Widget,
     pub rect: Rect,
     pub dots: Rect,
+    /// Left outer edge strip that starts a horizontal resize.
+    pub left_handle: Rect,
+    /// Right outer edge strip that starts a horizontal resize.
+    pub right_handle: Rect,
 }
 
 #[derive(Clone, Debug)]
@@ -202,6 +208,55 @@ pub struct HomeState {
     pub dark: bool,
 }
 
+/// Which outer card edge is being dragged for a resize.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResizeEdge {
+    Left,
+    Right,
+}
+
+impl ResizeEdge {
+    pub const fn key(self) -> &'static str {
+        match self {
+            ResizeEdge::Left => "left",
+            ResizeEdge::Right => "right",
+        }
+    }
+}
+
+/// Live state of a pointer drag on a widget card's left or right resize handle. Persisted widths
+/// only change when the gesture is released on a different snapped width; while dragging the
+/// layout uses `preview_width` as a temporary override.
+#[derive(Clone, Debug)]
+pub struct WidgetResizeState {
+    pub widget: Widget,
+    /// `WidgetRef::key()` of `widget`, used for the `settings.launcher_widget_widths` override.
+    pub key: String,
+    pub edge: ResizeEdge,
+    /// Effective 12-unit width when the drag started.
+    pub start_width: u8,
+    pub start_pointer_x: f32,
+    /// Pixels per 12-unit grid unit for the card's row (from the layout geometry).
+    pub unit_width: f32,
+    /// Current snapped width previewed in the layout without persisting it.
+    pub preview_width: u8,
+}
+
+impl WidgetResizeState {
+    /// Snapped width preview for a pointer at `pointer_x`. Right-edge drags grow to the right and
+    /// left-edge drags grow to the left; a zero-width layout keeps the starting width.
+    pub fn preview_width_at(&self, pointer_x: f32) -> u8 {
+        if !self.unit_width.is_finite() || self.unit_width <= 0.0 {
+            return self.start_width;
+        }
+        let delta = match self.edge {
+            ResizeEdge::Right => (pointer_x - self.start_pointer_x) / self.unit_width,
+            ResizeEdge::Left => (self.start_pointer_x - pointer_x) / self.unit_width,
+        };
+        snap_widget_width(self.start_width as f32 + delta)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HomeAction {
     RunRecent(String),
@@ -227,6 +282,8 @@ pub enum HomeAction {
     /// Absolute reorder from one visible slot to another (pointer drag).
     MoveWidgetTo(usize, usize),
     RemoveWidget(Widget),
+    /// Persist a snapped width override for a native widget card.
+    ResizeWidget(Widget, u8),
 }
 
 #[derive(Clone, Debug)]
@@ -244,6 +301,9 @@ struct WidgetDragState {
 
 fn drag_state_id() -> Id {
     Id::new("widget-drag-state")
+}
+fn resize_state_id() -> Id {
+    Id::new("widget-resize-state")
 }
 fn menu_open_id() -> Id {
     Id::new("widget-menu-open")
@@ -274,11 +334,20 @@ fn take_drag_temp(ctx: &Context) -> Option<WidgetDragState> {
     value
 }
 
+fn take_resize_temp(ctx: &Context) -> Option<WidgetResizeState> {
+    let value = ctx.data(|d| d.get_temp::<WidgetResizeState>(resize_state_id()));
+    if value.is_some() {
+        ctx.data_mut(|d| d.remove::<WidgetResizeState>(resize_state_id()));
+    }
+    value
+}
+
 /// Remove transient widget-home interaction state (open menu, pending focus, active drag).
 /// Called whenever the launcher leaves the compact home, hides, changes query or changes widgets.
 pub fn clear_widget_interaction(ctx: &Context) {
     ctx.data_mut(|d| {
         d.remove::<WidgetDragState>(drag_state_id());
+        d.remove::<WidgetResizeState>(resize_state_id());
         d.remove::<Widget>(menu_open_id());
         d.remove::<bool>(menu_focus_pending_id());
         d.remove::<Widget>(menu_focus_return_id());
@@ -307,6 +376,34 @@ pub fn clear_widget_drag(ctx: &Context) {
     });
 }
 
+/// Clear any active edge-resize state without persisting a width change.
+pub fn clear_widget_resize(ctx: &Context) {
+    ctx.data_mut(|d| {
+        d.remove::<WidgetResizeState>(resize_state_id());
+    });
+}
+
+/// Cancel an active edge resize without persisting its preview. Returns whether one was active.
+pub fn cancel_widget_resize(ctx: &Context) -> bool {
+    take_resize_temp(ctx).is_some()
+}
+
+/// Update an active resize preview from the latest pointer position so geometry computed later in
+/// the frame (shell height and packed rows) reflects the live drag.
+pub fn sync_widget_resize_preview(ctx: &Context) {
+    let Some(mut state) = ctx.data(|d| d.get_temp::<WidgetResizeState>(resize_state_id())) else { return };
+    if !ctx.input(|i| i.pointer.primary_down()) {
+        return;
+    }
+    if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
+        let next = state.preview_width_at(pos.x);
+        if next != state.preview_width {
+            state.preview_width = next;
+            ctx.data_mut(|d| d.insert_temp(resize_state_id(), state));
+        }
+    }
+}
+
 /// Close an open widget menu if any and return focus to its dots button next frame.
 pub fn close_widget_menu(ctx: &Context) -> bool {
     let open = take_widget_temp(ctx, menu_open_id());
@@ -326,10 +423,14 @@ pub fn cancel_widget_drag(ctx: &Context) -> bool {
     take_drag_temp(ctx).is_some()
 }
 
-/// True while the widget menu is open or a drag gesture is in progress.
+/// True while the widget menu is open or a drag/resize gesture is in progress.
 #[cfg(test)]
 pub fn widget_interaction_active(ctx: &Context) -> bool {
-    ctx.data(|d| d.get_temp::<Widget>(menu_open_id()).is_some() || d.get_temp::<WidgetDragState>(drag_state_id()).is_some())
+    ctx.data(|d| {
+        d.get_temp::<Widget>(menu_open_id()).is_some()
+            || d.get_temp::<WidgetDragState>(drag_state_id()).is_some()
+            || d.get_temp::<WidgetResizeState>(resize_state_id()).is_some()
+    })
 }
 
 #[cfg(test)]
@@ -417,6 +518,64 @@ pub fn widget_widths(widgets: &[Widget], overrides: &HashMap<String, u8>) -> Vec
     widgets.iter().map(|widget| effective_widget_width(overrides, &WidgetRef::Native(*widget), count)).collect()
 }
 
+/// Effective widths with any active drag-resize preview merged over the persisted overrides. Used
+/// for shell-height and layout geometry while the user drags a card edge.
+pub fn widget_widths_with_preview(ctx: &Context, widgets: &[Widget], overrides: &HashMap<String, u8>) -> Vec<u8> {
+    if ctx.data(|d| d.get_temp::<Widget>(menu_open_id()).is_some()) {
+        return widget_widths(widgets, overrides);
+    }
+    let mut merged = overrides.clone();
+    if let Some(resize) = ctx.data(|d| d.get_temp::<WidgetResizeState>(resize_state_id())) {
+        if widgets.contains(&resize.widget) {
+            merged.insert(resize.key, resize.preview_width);
+        }
+    }
+    widget_widths(widgets, &merged)
+}
+
+/// Snap a continuous width (in 12-unit row units) to the nearest allowed Raycast width
+/// (`3, 4, 6, 8, 9, 12`), clamping to `3..=12`. Ties resolve to the narrower width.
+pub fn snap_widget_width(units: f32) -> u8 {
+    let min = WIDGET_WIDTHS[0] as f32;
+    let max = WIDGET_WIDTHS[WIDGET_WIDTHS.len() - 1] as f32;
+    if !units.is_finite() {
+        return WIDGET_WIDTHS[0];
+    }
+    let units = units.clamp(min, max);
+    let mut best = WIDGET_WIDTHS[0];
+    let mut best_dist = f32::INFINITY;
+    for &width in &WIDGET_WIDTHS {
+        let dist = (units - width as f32).abs();
+        if dist < best_dist - 1e-4 {
+            best_dist = dist;
+            best = width;
+        }
+    }
+    best
+}
+
+/// Pixels per 12-unit grid unit for a row whose packed card of `units` units has `rect_width`.
+/// This inverts the exact row packing math in [`pack_tile_rects`], so the card's gap-aware row
+/// width is honoured; degenerate geometry returns `0.0` (guarded by callers).
+pub fn resize_unit_width(rect_width: f32, units: u8) -> f32 {
+    if units == 0 || !rect_width.is_finite() || rect_width <= 0.0 {
+        return 0.0;
+    }
+    rect_width / units as f32
+}
+
+/// Outer left and right vertical resize handle strips for a card rect. Handles are
+/// [`RESIZE_HANDLE_W`] px wide, clamped to half the card width, inside the card's outer edges.
+/// The dots button occupies the top-right `x = max.x - 35..max.x - 9`; it does not overlap the
+/// 8 px right strip, and dots interactions are registered after the handles so they also win any
+/// future overlap; open menus disable handles for their frame.
+pub fn tile_resize_handles(rect: Rect) -> (Rect, Rect) {
+    let w = RESIZE_HANDLE_W.min((rect.width() * 0.5).max(0.0));
+    let left = Rect::from_min_max(rect.min, Pos2::new(rect.min.x + w, rect.max.y));
+    let right = Rect::from_min_max(Pos2::new(rect.max.x - w, rect.min.y), rect.max);
+    (left, right)
+}
+
 /// Height of the compact shell: the single search row header, the tile rows and bottom inset. The
 /// normal home has no footer hint row; edit mode uses `edit_shell_height` to reserve its hint.
 pub fn shell_height(widths: &[u8]) -> f32 {
@@ -447,7 +606,14 @@ pub fn layout(shell: Rect, widgets: &[Widget], overrides: &HashMap<String, u8>) 
     }
     let widths = widget_widths(widgets, overrides);
     let rects = pack_tile_rects(shell, &widths);
-    let tiles = widgets.iter().zip(rects).map(|(widget, rect)| TileSlot { widget: *widget, rect, dots: tile_dots_rect(rect) }).collect();
+    let tiles = widgets
+        .iter()
+        .zip(rects)
+        .map(|(widget, rect)| {
+            let (left_handle, right_handle) = tile_resize_handles(rect);
+            TileSlot { widget: *widget, rect, dots: tile_dots_rect(rect), left_handle, right_handle }
+        })
+        .collect();
     HomeLayout { header, tiles }
 }
 
@@ -1274,17 +1440,63 @@ fn draw_widget_menu(
 }
 
 pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> Option<HomeAction> {
-    let layout = layout(shell, &state.widgets, &state.widget_widths);
+    let ctx = ui.ctx().clone();
+    sync_widget_resize_preview(&ctx);
+
+    let mut open_menu: Option<Widget> = ctx.data(|d| d.get_temp::<Widget>(menu_open_id())).filter(|w| state.widgets.contains(w));
+    if state.detail.is_some() || state.widgets.is_empty() {
+        if open_menu.is_some() {
+            ctx.data_mut(|d| d.remove::<Widget>(menu_open_id()));
+        }
+        open_menu = None;
+    }
+    let menu_blocking = open_menu.is_some();
+
+    let mut resize: Option<WidgetResizeState> = ctx.data(|d| d.get_temp::<WidgetResizeState>(resize_state_id()));
+    if let Some(r) = resize.as_ref() {
+        if state.detail.is_some() || state.widgets.is_empty() || !state.widgets.contains(&r.widget) {
+            ctx.data_mut(|d| d.remove::<WidgetResizeState>(resize_state_id()));
+            resize = None;
+        }
+    }
+    if menu_blocking && resize.is_some() {
+        // An open menu blocks card edges and cancels any in-flight edge resize without persisting.
+        ctx.data_mut(|d| d.remove::<WidgetResizeState>(resize_state_id()));
+        resize = None;
+    }
+    let mut resize_action = None;
+    let mut active_resize_preview: Option<(String, u8)> = None;
+    if let Some(r) = resize.as_mut() {
+        if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
+            r.preview_width = r.preview_width_at(pos.x);
+        }
+        let released = ctx.input(|i| i.pointer.button_released(egui::PointerButton::Primary));
+        let down = ctx.input(|i| i.pointer.primary_down());
+        active_resize_preview = Some((r.key.clone(), r.preview_width));
+        if released || !down {
+            let finished = resize.take().unwrap();
+            ctx.data_mut(|d| d.remove::<WidgetResizeState>(resize_state_id()));
+            if released && finished.preview_width != finished.start_width && is_valid_widget_width(finished.preview_width) {
+                resize_action = Some(HomeAction::ResizeWidget(finished.widget, finished.preview_width));
+            }
+        } else {
+            ctx.data_mut(|d| d.insert_temp(resize_state_id(), r.clone()));
+        }
+    }
+    let mut layout_overrides = state.widget_widths.clone();
+    if let Some((key, width)) = &active_resize_preview {
+        layout_overrides.insert(key.clone(), *width);
+    }
+    let layout = layout(shell, &state.widgets, &layout_overrides);
     let g = glass(pal, state.dark);
     let mut action = None;
     let mut tiles = Vec::new();
     let mut dots = Vec::new();
     let mut rec = TileRecords::default();
     let mut detail_panel = None;
-    let ctx = ui.ctx().clone();
 
     let mut drag: Option<WidgetDragState> = ctx.data(|d| d.get_temp::<WidgetDragState>(drag_state_id()));
-    if !state.edit || state.detail.is_some() || state.widgets.is_empty() {
+    if !state.edit || state.detail.is_some() || state.widgets.is_empty() || resize.is_some() {
         if drag.is_some() {
             ctx.data_mut(|d| d.remove::<WidgetDragState>(drag_state_id()));
         }
@@ -1325,13 +1537,6 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
         }
     }
 
-    let mut open_menu: Option<Widget> = ctx.data(|d| d.get_temp::<Widget>(menu_open_id())).filter(|w| state.widgets.contains(w));
-    if state.detail.is_some() || state.widgets.is_empty() {
-        if open_menu.is_some() {
-            ctx.data_mut(|d| d.remove::<Widget>(menu_open_id()));
-        }
-        open_menu = None;
-    }
     if let Some(open) = open_menu {
         if let Some((index, slot)) = layout.tiles.iter().enumerate().find(|(_, s)| s.widget == open) {
             let entries = widget_menu_entries(index, slot, state);
@@ -1361,8 +1566,12 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
         action = draw_detail(ui, pal, state.dark, shell, state, detail, &mut rec, &mut detail_panel);
     } else {
         let active_drag = drag.as_ref().filter(|d| d.active).cloned();
+        let suppress_tile_actions = active_resize_preview.is_some();
+        let handles_enabled = !menu_blocking && open_menu.is_none() && !suppress_tile_actions && drag.is_none();
         if active_drag.is_some() {
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if resize.is_some() {
+            ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         }
         for (index, slot) in layout.tiles.iter().enumerate() {
             if let Some(d) = &active_drag {
@@ -1375,7 +1584,7 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
                     continue;
                 }
             }
-            if let Some(next) = draw_tile(ui, &g, index, slot, state, &mut rec) {
+            if let Some(next) = draw_tile(ui, &g, index, slot, state, &mut rec, handles_enabled, suppress_tile_actions) {
                 if action.is_none() {
                     action = Some(next);
                 }
@@ -1412,6 +1621,13 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
     }
     if action.is_none() {
         action = drag_action;
+    }
+    if action.is_none() {
+        action = resize_action;
+    }
+    if resize.is_some() {
+        // Keep the horizontal resize cursor even while the pointer is over tile chrome.
+        ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
     if let Some(want) = ctx.data(|d| d.get_temp::<Widget>(menu_focus_return_id())) {
         if !state.widgets.contains(&want) {
@@ -1458,6 +1674,8 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
             drag_ghost: None,
             drag_lifted: None,
             drop_target: None,
+            resize_handles: vec![],
+            resize_state: None,
         });
         hook.shell = shell;
         hook.header = layout.header;
@@ -1492,6 +1710,8 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
         hook.drag_ghost = rec.drag_ghost;
         hook.drag_lifted = rec.drag_lifted;
         hook.drop_target = rec.drop_target;
+        hook.resize_handles = rec.resize_handles;
+        hook.resize_state = ctx.data(|d| d.get_temp::<WidgetResizeState>(resize_state_id()));
         ui.ctx().data_mut(|d| d.insert_temp(Id::new("widget-home-hook"), hook));
     }
     #[cfg(not(test))]
@@ -1528,6 +1748,7 @@ struct TileRecords {
     drag_ghost: Option<Rect>,
     drag_lifted: Option<Rect>,
     drop_target: Option<(Widget, Rect)>,
+    resize_handles: Vec<(Widget, ResizeEdge, Rect)>,
 }
 
 fn draw_hint(ui: &Ui, g: &Glass, shell: Rect, layout: &HomeLayout, state: &HomeState) -> Option<Rect> {
@@ -1560,11 +1781,22 @@ fn tile_title(widget: Widget, state: &HomeState) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_tile(ui: &mut Ui, g: &Glass, index: usize, slot: &TileSlot, state: &HomeState, rec: &mut TileRecords) -> Option<HomeAction> {
+fn draw_tile(
+    ui: &mut Ui,
+    g: &Glass,
+    index: usize,
+    slot: &TileSlot,
+    state: &HomeState,
+    rec: &mut TileRecords,
+    handles_enabled: bool,
+    suppress_actions: bool,
+) -> Option<HomeAction> {
     let rect = slot.rect;
     let mut action = None;
     let ctx = ui.ctx().clone();
-    let controls = tile_control_rects(rect, slot.widget, state);
+    let mut controls = tile_control_rects(rect, slot.widget, state);
+    controls.push(slot.left_handle);
+    controls.push(slot.right_handle);
 
     let tile_resp = ui
         .interact(rect, Id::new(("widget-tile", index, slot.widget)), if state.edit { Sense::click_and_drag() } else { Sense::click() })
@@ -1600,24 +1832,71 @@ fn draw_tile(ui: &mut Ui, g: &Glass, index: usize, slot: &TileSlot, state: &Home
                 vec![Pos2::new(c.x - 3.0, c.y - 4.5), Pos2::new(c.x + 2.0, c.y), Pos2::new(c.x - 3.0, c.y + 4.5)]
             };
             p.add(egui::Shape::line(pts, Stroke::new(1.6, color)));
-            if resp.clicked() && enabled && action.is_none() {
+            if resp.clicked() && enabled && !suppress_actions && action.is_none() {
                 action = Some(HomeAction::MoveWidget(slot.widget, delta));
             }
         }
     }
 
-    if let Some(next) = paint_tile_content(&mut tile_ui, g, index, rect, slot.widget, state, rec, true) {
+    if let Some(next) = paint_tile_content(&mut tile_ui, g, index, rect, slot.widget, state, rec, !suppress_actions) {
         if action.is_none() {
             action = Some(next);
         }
     }
 
-    // body click (disabled in edit mode)
-    if action.is_none() && tile_resp.clicked() && !state.edit {
+    // Resize handles sit on the outer 8 px vertical strips of the card, above the card's own click
+    // area but below the dots button (registered later), so dots win any overlap. While a resize
+    // preview or menu owns the pointer they are recorded but not interactive.
+    for (edge, handle_rect) in [(ResizeEdge::Left, slot.left_handle), (ResizeEdge::Right, slot.right_handle)] {
+        rec.resize_handles.push((slot.widget, edge, handle_rect));
+    }
+    let mut resize_started = false;
+    let can_start_resize = handles_enabled
+        && !suppress_actions
+        && ctx.data(|d| d.get_temp::<WidgetResizeState>(resize_state_id()).is_none())
+        && ctx.data(|d| d.get_temp::<WidgetDragState>(drag_state_id()).is_none());
+    if can_start_resize {
+        let pressed = ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Primary));
+        for (edge, handle_rect) in [(ResizeEdge::Left, slot.left_handle), (ResizeEdge::Right, slot.right_handle)] {
+            let resp = ui
+                .interact(handle_rect, Id::new(("widget-resize", index, slot.widget, edge.key())), Sense::click_and_drag())
+                .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+            if pressed && !resize_started && resp.is_pointer_button_down_on() {
+                let start_width = effective_widget_width(&state.widget_widths, &WidgetRef::Native(slot.widget), state.widgets.len());
+                let unit_width = resize_unit_width(rect.width(), start_width);
+                let pointer_x = ctx
+                    .input(|i| i.pointer.latest_pos().or_else(|| i.pointer.press_origin()).map(|p| p.x))
+                    .unwrap_or(handle_rect.center().x);
+                ctx.data_mut(|d| {
+                    d.insert_temp(
+                        resize_state_id(),
+                        WidgetResizeState {
+                            widget: slot.widget,
+                            key: WidgetRef::Native(slot.widget).key(),
+                            edge,
+                            start_width,
+                            start_pointer_x: pointer_x,
+                            unit_width,
+                            preview_width: start_width,
+                        },
+                    );
+                });
+                resize_started = true;
+            }
+        }
+    }
+
+    // body click (disabled in edit mode and during an edge resize gesture)
+    if action.is_none() && tile_resp.clicked() && !state.edit && !suppress_actions && !resize_started {
         action = body_action(slot.widget, state);
     }
 
-    if state.edit && ctx.data(|d| d.get_temp::<WidgetDragState>(drag_state_id())).is_none() {
+    if state.edit
+        && !suppress_actions
+        && !resize_started
+        && ctx.data(|d| d.get_temp::<WidgetDragState>(drag_state_id())).is_none()
+        && ctx.data(|d| d.get_temp::<WidgetResizeState>(resize_state_id())).is_none()
+    {
         let pressed = ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Primary));
         if pressed {
             let press = ctx
@@ -1667,7 +1946,7 @@ fn draw_tile(ui: &mut Ui, g: &Glass, index: usize, slot: &TileSlot, state: &Home
             p.circle_filled(Pos2::new(c.x + dx, c.y), 1.5, g.text3);
         }
     }
-    if dots_resp.clicked() {
+    if dots_resp.clicked() && !suppress_actions && !resize_started {
         if menu_open {
             ctx.data_mut(|d| {
                 d.remove::<Widget>(menu_open_id());
@@ -4427,6 +4706,8 @@ pub fn record_chrome(ctx: &Context, chrome: ChromeRects) {
                 drag_ghost: None,
                 drag_lifted: None,
                 drop_target: None,
+                resize_handles: vec![],
+                resize_state: None,
             },
         )
     });
@@ -4484,6 +4765,10 @@ pub struct HomeHook {
     /// Lifted clone tile rect following the pointer.
     pub drag_lifted: Option<Rect>,
     pub drop_target: Option<(Widget, Rect)>,
+    /// Edge resize hit zones `(widget, edge, rect)` for every rendered card.
+    pub resize_handles: Vec<(Widget, ResizeEdge, Rect)>,
+    /// Active edge-resize state while dragging, if any.
+    pub resize_state: Option<WidgetResizeState>,
 }
 
 #[cfg(test)]

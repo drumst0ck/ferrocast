@@ -176,6 +176,41 @@ fn drag_release(app: &mut App, pos: Pos2) {
     frame(app);
 }
 
+fn render_cursor(app: &mut App, events: Vec<Event>) -> egui::CursorIcon {
+    let h = app.window_height();
+    let input =
+        egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, h))), events, ..Default::default() };
+    let ctx = app.ctx.clone();
+    let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+    output.textures_delta.clear();
+    output.platform_output.cursor_icon
+}
+
+fn edge_handle_point(rect: Rect, right: bool) -> Pos2 {
+    Pos2::new(if right { rect.max.x - 4.0 } else { rect.min.x + 4.0 }, rect.center().y)
+}
+
+fn assert_tiles_pack(app: &App, widths: &[u8], what: &str) {
+    let hook = lw::hook(&app.ctx).expect("compact hook");
+    let want_h = if app.widget_runtime.edit { lw::edit_shell_height(widths) } else { lw::shell_height(widths) };
+    assert_eq!(hook.shell.height(), want_h, "{what}: shell height");
+    let want = lw::pack_tile_rects(hook.shell, widths);
+    assert_eq!(hook.tiles.len(), widths.len(), "{what}: tile count");
+    for (i, ((widget, got), expected)) in hook.tiles.iter().zip(want.iter()).enumerate() {
+        assert_rect_near(*got, *expected, &format!("{what}[{i}] {widget:?}"));
+    }
+}
+
+fn begin_edge_resize(app: &mut App, widget: Widget, units: u8, right: bool) -> (Rect, Pos2, f32) {
+    frame(app);
+    let rect = tile_rect(app, widget);
+    let pos = edge_handle_point(rect, right);
+    let unit = rect.width() / units as f32;
+    pointer_pos(app, pos);
+    pointer_button(app, pos, true);
+    (rect, pos, unit)
+}
+
 fn open_widget_menu(app: &mut App, widget: Widget) {
     frame(app);
     let dots = dots_rect(app, widget);
@@ -3035,6 +3070,334 @@ fn drag_state_is_cleared_on_query_view_and_widget_removal() {
     app.apply_home_action(lw::HomeAction::RemoveWidget(Widget::Activity));
     assert!(!lw::widget_interaction_active(&app.ctx), "removing a widget clears the drag state");
     assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::NowPlaying]);
+}
+
+// ---- T3 S1: edge drag-resize with snapped live preview and persisted widths
+
+#[test]
+fn resize_handles_hover_cursor_and_release_affordance_without_starting_drag() {
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::RecentChats]));
+    frame(&mut app);
+    let notes = tile_rect(&app, Widget::Notes);
+    let chats = tile_rect(&app, Widget::RecentChats);
+    for (widget, rect) in [(Widget::Notes, notes), (Widget::RecentChats, chats)] {
+        for right in [false, true] {
+            for offset in [4.0f32, 7.0] {
+                let pos = Pos2::new(if right { rect.max.x - offset } else { rect.min.x + offset }, rect.center().y);
+                let cursor = render_cursor(&mut app, vec![Event::PointerMoved(pos)]);
+                assert_eq!(
+                    cursor,
+                    egui::CursorIcon::ResizeHorizontal,
+                    "{widget:?} right={right} offset={offset} should show the resize cursor"
+                );
+                assert!(!lw::widget_interaction_active(&app.ctx), "hovering a resize handle starts nothing");
+            }
+        }
+        for pos in [Pos2::new(rect.min.x + 12.0, rect.center().y), Pos2::new(rect.max.x - 12.0, rect.center().y)] {
+            let cursor = render_cursor(&mut app, vec![Event::PointerMoved(pos)]);
+            assert_ne!(cursor, egui::CursorIcon::ResizeHorizontal, "{widget:?} body centre is not a resize handle");
+        }
+        let dots = dots_rect(&app, widget);
+        let cursor = render_cursor(&mut app, vec![Event::PointerMoved(dots.center())]);
+        assert_eq!(cursor, egui::CursorIcon::PointingHand, "{widget:?} dots keep their own cursor");
+
+        // Leaving the handle clears the affordance again.
+        let cursor = render_cursor(&mut app, vec![Event::PointerMoved(Pos2::new(ui::WIDTH / 2.0, 4.0))]);
+        assert_ne!(cursor, egui::CursorIcon::ResizeHorizontal, "cursor resets after leaving the handle");
+    }
+    assert!(app.settings.launcher_widget_widths.is_empty());
+}
+
+#[test]
+fn right_edge_drag_snaps_live_and_persists_width_override_on_release() {
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::Weather, Widget::RecentChats]));
+    frame(&mut app);
+    assert!(app.settings.launcher_widget_widths.is_empty());
+    let (_, start, unit) = begin_edge_resize(&mut app, Widget::Notes, 4, true);
+    assert!(lw::widget_interaction_active(&app.ctx), "primary press on the right edge starts a resize");
+
+    // 4 -> 6 units: the row reflows to [6, 4], [4] and the shell grows live.
+    pointer_pos(&mut app, Pos2::new(start.x + 2.0 * unit, start.y));
+    assert_tiles_pack(&app, &[6, 4, 4], "right drag 4->6");
+    assert_eq!(app.window_height(), lw::shell_height(&[6, 4, 4]), "window height follows the preview");
+    assert!(app.settings.launcher_widget_widths.is_empty(), "preview does not mutate settings");
+
+    // 4 -> 8 units.
+    pointer_pos(&mut app, Pos2::new(start.x + 4.0 * unit, start.y));
+    assert_tiles_pack(&app, &[8, 4, 4], "right drag 4->8");
+    assert!(app.settings.launcher_widget_widths.is_empty());
+
+    // 4 -> 12 units: three packed rows, still prefixed by the persisted default.
+    pointer_pos(&mut app, Pos2::new(start.x + 8.0 * unit, start.y));
+    assert_tiles_pack(&app, &[12, 4, 4], "right drag 4->12");
+    assert_eq!(app.window_height(), lw::shell_height(&[12, 4, 4]));
+    let saved_before: Settings = app.store.load("settings.json");
+    assert!(saved_before.launcher_widget_widths.is_empty(), "settings.json is untouched while dragging");
+
+    pointer_button(&mut app, Pos2::new(start.x + 8.0 * unit, start.y), false);
+    frame(&mut app);
+    assert!(!lw::widget_interaction_active(&app.ctx), "release clears the resize state");
+    assert_eq!(app.settings.launcher_widget_widths.get("notes"), Some(&12));
+    assert_eq!(app.settings.launcher_widget_widths.len(), 1);
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.launcher_widget_widths, app.settings.launcher_widget_widths, "width is persisted in settings.json");
+    assert_tiles_pack(&app, &[12, 4, 4], "persisted right resize");
+    assert!(lw::hook(&app.ctx).unwrap().detail.is_none(), "resizing must not trigger the card click/detail");
+
+    let cursor = render_cursor(&mut app, vec![Event::PointerMoved(Pos2::new(ui::WIDTH / 2.0, 4.0))]);
+    assert_ne!(cursor, egui::CursorIcon::ResizeHorizontal, "cursor resets after the drag");
+}
+
+#[test]
+fn left_edge_drag_left_increases_width_and_both_edges_clamp_to_allowed_sizes() {
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::Weather, Widget::RecentChats]));
+    frame(&mut app);
+    let (_, start, unit) = begin_edge_resize(&mut app, Widget::Notes, 4, false);
+    assert!(lw::widget_interaction_active(&app.ctx));
+
+    // Left edge dragged left by 2 units grows 4 -> 6.
+    pointer_pos(&mut app, Pos2::new(start.x - 2.0 * unit, start.y));
+    assert_tiles_pack(&app, &[6, 4, 4], "left drag increases");
+
+    // Dragging far right clamps at the minimum 3 units.
+    pointer_pos(&mut app, Pos2::new(start.x + 20.0 * unit, start.y));
+    assert_tiles_pack(&app, &[3, 4, 4], "clamped minimum");
+    pointer_pos(&mut app, Pos2::new(start.x + 40.0 * unit, start.y));
+    assert_tiles_pack(&app, &[3, 4, 4], "minimum stays 3");
+
+    // Dragging far left clamps at the maximum 12 units.
+    pointer_pos(&mut app, Pos2::new(start.x - 20.0 * unit, start.y));
+    assert_tiles_pack(&app, &[12, 4, 4], "clamped maximum");
+    pointer_pos(&mut app, Pos2::new(start.x - 40.0 * unit, start.y));
+    assert_tiles_pack(&app, &[12, 4, 4], "maximum stays 12");
+    assert!(app.settings.launcher_widget_widths.is_empty(), "clamped preview stays temporary");
+
+    let end = Pos2::new(start.x - 40.0 * unit, start.y);
+    pointer_button(&mut app, end, false);
+    frame(&mut app);
+    assert_eq!(app.settings.launcher_widget_widths.get("notes"), Some(&12));
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.launcher_widget_widths.get("notes"), Some(&12));
+}
+
+#[test]
+fn live_preview_shrinks_and_grows_the_shell_when_rows_wrap() {
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::RecentChats]));
+    app.settings.launcher_widget_widths = HashMap::from([("notes".to_string(), 8), ("recent_chats".to_string(), 6)]);
+    frame(&mut app);
+    let two_rows = lw::shell_height(&[8, 6]);
+    assert_eq!(app.window_height(), two_rows);
+    let (_, start, unit) = begin_edge_resize(&mut app, Widget::Notes, 8, true);
+
+    // 8 -> 6 fits 6 + 6 in one row, shrinking the shell live.
+    pointer_pos(&mut app, Pos2::new(start.x - 2.0 * unit, start.y));
+    let one_row = lw::shell_height(&[6, 6]);
+    assert_tiles_pack(&app, &[6, 6], "narrowed to one row");
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(hook.shell.height(), one_row);
+    assert_eq!(app.window_height(), one_row);
+    assert!(one_row < two_rows, "narrowing unwraps the row and shrinks the shell");
+    assert_eq!(app.settings.launcher_widget_widths.get("notes"), Some(&8), "persisted width waits for release");
+
+    // 8 -> 12 wraps to two rows, growing the shell live again.
+    pointer_pos(&mut app, Pos2::new(start.x + 4.0 * unit, start.y));
+    assert_tiles_pack(&app, &[12, 6], "widened to two rows");
+    assert_eq!(app.window_height(), lw::shell_height(&[12, 6]));
+
+    pointer_button(&mut app, Pos2::new(start.x + 4.0 * unit, start.y), false);
+    frame(&mut app);
+    assert_eq!(app.settings.launcher_widget_widths.get("notes"), Some(&12));
+    assert_eq!(app.settings.launcher_widget_widths.get("recent_chats"), Some(&6));
+}
+
+#[test]
+fn unchanged_resize_release_writes_no_override_and_keeps_existing_map() {
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::RecentChats]));
+    frame(&mut app);
+    let (_, start, unit) = begin_edge_resize(&mut app, Widget::Notes, 6, true);
+    pointer_pos(&mut app, Pos2::new(start.x + 0.2 * unit, start.y));
+    assert_tiles_pack(&app, &[6, 6], "tiny drag stays 6");
+    pointer_button(&mut app, Pos2::new(start.x + 0.2 * unit, start.y), false);
+    frame(&mut app);
+    assert!(!lw::widget_interaction_active(&app.ctx));
+    assert!(app.settings.launcher_widget_widths.is_empty(), "an unchanged drag writes no override");
+    let saved: Settings = app.store.load("settings.json");
+    assert!(saved.launcher_widget_widths.is_empty(), "settings.json gets no override from an unchanged drag");
+
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::RecentChats]));
+    app.settings.launcher_widget_widths = HashMap::from([("notes".to_string(), 8), ("recent_chats".to_string(), 4)]);
+    frame(&mut app);
+    let (_, start, _) = begin_edge_resize(&mut app, Widget::Notes, 8, true);
+    pointer_pos(&mut app, Pos2::new(start.x + 0.5, start.y));
+    pointer_button(&mut app, Pos2::new(start.x + 0.5, start.y), false);
+    frame(&mut app);
+    assert_eq!(
+        app.settings.launcher_widget_widths,
+        HashMap::from([("notes".to_string(), 8), ("recent_chats".to_string(), 4)]),
+        "an unchanged drag leaves the existing override map intact"
+    );
+}
+
+#[test]
+fn escape_cancels_a_resize_without_persisting_and_restores_the_layout() {
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::Weather, Widget::RecentChats]));
+    frame(&mut app);
+    let (_, start, unit) = begin_edge_resize(&mut app, Widget::Notes, 4, true);
+    pointer_pos(&mut app, Pos2::new(start.x + 4.0 * unit, start.y));
+    assert_tiles_pack(&app, &[8, 4, 4], "preview before Escape");
+    assert!(lw::widget_interaction_active(&app.ctx));
+    let _ = render_compact(
+        &mut app,
+        vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }],
+    );
+    frame(&mut app);
+    assert!(!lw::widget_interaction_active(&app.ctx), "Escape clears the resize state");
+    assert_tiles_pack(&app, &[4, 4, 4], "Escape restores the persisted widths");
+    assert!(app.settings.launcher_widget_widths.is_empty(), "Escape does not persist");
+    pointer_button(&mut app, Pos2::new(start.x + 4.0 * unit, start.y), false);
+    frame(&mut app);
+    assert!(app.settings.launcher_widget_widths.is_empty(), "releasing after Escape still persists nothing");
+    let saved: Settings = app.store.load("settings.json");
+    assert!(saved.launcher_widget_widths.is_empty());
+}
+
+#[test]
+fn resize_coexists_with_body_click_dots_menu_and_edit_reorder() {
+    // Card body click still opens its detail panel, including just outside the left handle strip.
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::RecentChats]));
+    frame(&mut app);
+    let rect = tile_rect(&app, Widget::Notes);
+    click_compact(&mut app, Pos2::new(rect.min.x + 12.0, rect.center().y));
+    frame(&mut app);
+    assert_eq!(lw::hook(&app.ctx).unwrap().detail, Some(Widget::Notes), "body click outside the handle opens detail");
+
+    // Dots menu still opens and keeps priority over the nearby right edge.
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::RecentChats]));
+    frame(&mut app);
+    let dots = dots_rect(&app, Widget::Notes);
+    click_compact(&mut app, dots.center());
+    frame(&mut app);
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(hook.menu, Some(Widget::Notes), "dots open the widget menu");
+    assert_tiles_pack(&app, &[6, 6], "clicking dots does not resize");
+    assert!(app.settings.launcher_widget_widths.is_empty());
+
+    // Edit-mode body drag still reorders.
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::Weather, Widget::RecentChats]));
+    app.widget_runtime.edit = true;
+    frame(&mut app);
+    let (_, source) = begin_drag(&mut app, Widget::Notes);
+    let target = tile_rect(&app, Widget::Weather).center();
+    pointer_pos(&mut app, target);
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(hook.drag_ghost, Some(source));
+    drag_release(&mut app, target);
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Weather, Widget::Notes, Widget::RecentChats]);
+    assert!(app.settings.launcher_widget_widths.is_empty(), "reordering does not create width overrides");
+
+    // Pressing the resize edge in edit mode resizes instead of starting a reorder drag.
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::Weather, Widget::RecentChats]));
+    app.widget_runtime.edit = true;
+    frame(&mut app);
+    let (_, start, unit) = begin_edge_resize(&mut app, Widget::Notes, 4, true);
+    pointer_pos(&mut app, Pos2::new(start.x + 2.0 * unit, start.y));
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert!(
+        hook.drag_ghost.is_none() && hook.drag_lifted.is_none() && hook.drop_target.is_none(),
+        "edge resize does not start a reorder drag"
+    );
+    assert_tiles_pack(&app, &[6, 4, 4], "edit-mode edge resize preview");
+    let end = Pos2::new(start.x + 2.0 * unit, start.y);
+    pointer_button(&mut app, end, false);
+    frame(&mut app);
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Notes, Widget::Weather, Widget::RecentChats], "order stays");
+    assert_eq!(app.settings.launcher_widget_widths.get("notes"), Some(&6));
+    assert!(lw::hook(&app.ctx).unwrap().detail.is_none(), "resizing in edit mode does not open detail");
+}
+
+#[test]
+fn resize_state_clears_on_menu_query_removal_hide_and_widgets_reset() {
+    // Open menu blocks the edge: the dismissing press must not start a resize.
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::RecentChats]));
+    frame(&mut app);
+    open_widget_menu(&mut app, Widget::Notes);
+    let rect = tile_rect(&app, Widget::Notes);
+    let edge = edge_handle_point(rect, true);
+    pointer_pos(&mut app, edge);
+    pointer_button(&mut app, edge, true);
+    pointer_pos(&mut app, edge + Vec2::new(40.0, 0.0));
+    assert_tiles_pack(&app, &[6, 6], "a press that dismisses the menu does not resize");
+    assert!(app.settings.launcher_widget_widths.is_empty());
+    pointer_button(&mut app, edge + Vec2::new(40.0, 0.0), false);
+    frame(&mut app);
+
+    // Typing a query clears an active resize without persisting.
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::Weather, Widget::RecentChats]));
+    frame(&mut app);
+    let (_, start, unit) = begin_edge_resize(&mut app, Widget::Notes, 4, true);
+    pointer_pos(&mut app, Pos2::new(start.x + 4.0 * unit, start.y));
+    assert!(lw::widget_interaction_active(&app.ctx));
+    app.query = "tim".into();
+    let _ = compact_texts(&mut app, vec![]);
+    assert!(!lw::widget_interaction_active(&app.ctx), "typing clears the resize state");
+    app.query.clear();
+    let _ = compact_texts(&mut app, vec![]);
+    assert_tiles_pack(&app, &[4, 4, 4], "query cleanup restores the persisted widths");
+    assert!(app.settings.launcher_widget_widths.is_empty());
+
+    // Removing a widget clears an active resize.
+    begin_edge_resize(&mut app, Widget::Notes, 4, true);
+    pointer_pos(&mut app, Pos2::new(start.x + 4.0 * unit, start.y));
+    assert!(lw::widget_interaction_active(&app.ctx));
+    app.apply_home_action(lw::HomeAction::RemoveWidget(Widget::RecentChats));
+    assert!(!lw::widget_interaction_active(&app.ctx), "removing a widget clears the resize state");
+    assert!(app.settings.launcher_widget_widths.is_empty());
+
+    // Hiding the launcher clears an active resize.
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::Weather, Widget::RecentChats]));
+    frame(&mut app);
+    let (_, start, unit) = begin_edge_resize(&mut app, Widget::Notes, 4, true);
+    pointer_pos(&mut app, Pos2::new(start.x + 4.0 * unit, start.y));
+    assert!(lw::widget_interaction_active(&app.ctx));
+    app.hide();
+    assert!(!lw::widget_interaction_active(&app.ctx), "hiding the launcher clears the resize state");
+    assert!(app.settings.launcher_widget_widths.is_empty());
+
+    // Resetting the Widgets tab clears both the widths and any stale resize state.
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::RecentChats]));
+    app.settings.launcher_widget_widths = HashMap::from([("notes".to_string(), 8), ("recent_chats".to_string(), 6)]);
+    frame(&mut app);
+    let (_, start, unit) = begin_edge_resize(&mut app, Widget::Notes, 8, true);
+    pointer_pos(&mut app, Pos2::new(start.x - 2.0 * unit, start.y));
+    assert!(lw::widget_interaction_active(&app.ctx));
+    assert!(app.reset_settings_tab(1), "Widgets tab reset");
+    assert!(!lw::widget_interaction_active(&app.ctx), "resetting widgets clears the resize state");
+    assert!(app.settings.launcher_widget_widths.is_empty(), "resetting widgets clears the width map");
+
+    // Opening a menu while resizing cancels the preview and clears the state.
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::RecentChats]));
+    frame(&mut app);
+    let (_, start, unit) = begin_edge_resize(&mut app, Widget::Notes, 6, true);
+    pointer_pos(&mut app, Pos2::new(start.x + 2.0 * unit, start.y));
+    assert_tiles_pack(&app, &[8, 6], "preview before menu opens");
+    lw::test_open_widget_menu(&app.ctx, Widget::Notes);
+    frame(&mut app);
+    assert!(lw::hook(&app.ctx).unwrap().resize_state.is_none(), "opening the menu clears the resize state");
+    assert_tiles_pack(&app, &[6, 6], "opening the menu restores the persisted widths");
+    assert!(app.settings.launcher_widget_widths.is_empty());
+    assert!(lw::close_widget_menu(&app.ctx));
+    frame(&mut app);
+    assert!(!lw::widget_interaction_active(&app.ctx));
+
+    // Leaving for Settings (where edit mode is toggled) clears an active resize too.
+    let mut app = widget_app(Widgets::new([Widget::Notes, Widget::RecentChats]));
+    frame(&mut app);
+    let (_, start, unit) = begin_edge_resize(&mut app, Widget::Notes, 6, true);
+    pointer_pos(&mut app, Pos2::new(start.x + 2.0 * unit, start.y));
+    assert!(lw::widget_interaction_active(&app.ctx));
+    app.apply_home_action(lw::HomeAction::OpenWidgetsSettings);
+    assert!(!lw::widget_interaction_active(&app.ctx), "opening widget settings clears the resize state");
+    assert!(app.settings.launcher_widget_widths.is_empty());
 }
 
 #[test]

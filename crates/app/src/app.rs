@@ -2187,7 +2187,8 @@ impl App {
             } else {
                 let native_widgets: Vec<ferrocast_core::widgets::Widget> =
                     self.settings.launcher_widgets.iter().filter_map(|widget| widget.as_native()).collect();
-                let widths = launcher_widgets::widget_widths(&native_widgets, &self.settings.launcher_widget_widths);
+                let widths =
+                    launcher_widgets::widget_widths_with_preview(&self.ctx, &native_widgets, &self.settings.launcher_widget_widths);
                 if self.widget_runtime.edit {
                     launcher_widgets::edit_shell_height(&widths)
                 } else {
@@ -2370,6 +2371,15 @@ impl App {
                         self.widget_runtime.edit = false;
                     }
                     launcher_widgets::clear_widget_interaction(&self.ctx);
+                    self.commit_settings(s);
+                }
+            }
+            HomeAction::ResizeWidget(widget, width) => {
+                if ferrocast_core::widgets::is_valid_widget_width(width) {
+                    let key = ferrocast_core::widgets::WidgetRef::native(widget).key();
+                    let mut s = self.settings.clone();
+                    s.launcher_widget_widths.insert(key, width);
+                    launcher_widgets::clear_widget_resize(&self.ctx);
                     self.commit_settings(s);
                 }
             }

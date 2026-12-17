@@ -1289,6 +1289,9 @@ impl App {
             if launcher_widgets::close_widget_menu(ctx) {
                 return true;
             }
+            if launcher_widgets::cancel_widget_resize(ctx) {
+                return true;
+            }
             if launcher_widgets::cancel_widget_drag(ctx) {
                 return true;
             }
@@ -2149,6 +2152,7 @@ impl App {
         let appear = ctx.animate_bool_with_time(Id::new("appear"), self.visible && self.shown_at.elapsed() > Duration::ZERO, 0.14);
         ui.set_opacity(appear);
         // the compact shell is sized by its selected widgets even before the native window catches up
+        launcher_widgets::sync_widget_resize_preview(&ctx);
         let home_shell = self.compact_home();
         let compact_chrome = self.compact_chrome();
         let max_rect = ui.max_rect();
@@ -11485,6 +11489,7 @@ impl App {
         self.widget_runtime.city_draft = None;
         if tab == WIDGETS_TAB {
             self.clear_markets_config_state();
+            launcher_widgets::clear_widget_interaction(&self.ctx);
         }
         // the Languages field keeps what was typed in egui temp data: show the restored value
         self.ctx.data_mut(|d| d.remove::<(Vec<String>, String)>(Id::new(TRANSLATE_LANGS_BUF)));
@@ -11501,6 +11506,7 @@ impl App {
         self.widget_runtime.city_draft = None;
         if tab == WIDGETS_TAB {
             self.clear_markets_config_state();
+            launcher_widgets::clear_widget_interaction(&self.ctx);
         }
         self.ctx.data_mut(|d| d.remove::<(Vec<String>, String)>(Id::new(TRANSLATE_LANGS_BUF)));
         self.toast("Previous settings restored");
