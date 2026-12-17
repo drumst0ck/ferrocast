@@ -1,6 +1,6 @@
 ---
 title: "Ask AI"
-description: "Chat with a model from Ferrocast using Ollama, any OpenAI-compatible server, ChatGPT sign-in, the Anthropic API, OpenCode Go, DeepSeek or Claude Code. Keys stay in the Keychain."
+description: "Chat with Ollama, any OpenAI-compatible server, ChatGPT, Anthropic, OpenCode Go, DeepSeek or Claude Code. API keys stay in the Keychain."
 sidebar:
   order: 11
 ---
