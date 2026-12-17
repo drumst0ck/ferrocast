@@ -56,7 +56,7 @@ If the translation fails, the page is left exactly as it was and your selection 
 
 ## Engine and model
 
-Translation uses the same providers as [Ask AI](/docs/launcher/ask-ai/): an OpenAI-compatible server (Ollama keeps everything on your Mac), the Anthropic API, Sign in with ChatGPT or Claude Code (your ChatGPT or Claude subscription).
+Translation uses the same providers as [Ask AI](/docs/launcher/ask-ai/): an OpenAI-compatible server (Ollama keeps everything on your Mac), the Anthropic API, OpenCode Go, DeepSeek, Sign in with ChatGPT or Claude Code (your ChatGPT or Claude subscription).
 
 In Settings → Translate → **Engine**:
 

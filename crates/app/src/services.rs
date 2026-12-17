@@ -2026,19 +2026,26 @@ pub fn brew_upgrade(bus: Bus) {
 const KEYCHAIN_SERVICE: &str = "ferrocast-ai";
 const KEYCHAIN_SERVICE_ANTHROPIC: &str = "ferrocast-anthropic";
 const KEYCHAIN_SERVICE_CHATGPT: &str = "ferrocast-chatgpt";
+const KEYCHAIN_SERVICE_OPENCODE_GO: &str = "ferrocast-opencode-go";
+const KEYCHAIN_SERVICE_DEEPSEEK: &str = "ferrocast-deepseek";
 
 fn keychain_service(p: AiProvider) -> &'static str {
     match p {
+        AiProvider::OpenCodeGo => KEYCHAIN_SERVICE_OPENCODE_GO,
+        AiProvider::DeepSeek => KEYCHAIN_SERVICE_DEEPSEEK,
         AiProvider::Anthropic => KEYCHAIN_SERVICE_ANTHROPIC,
-        _ => KEYCHAIN_SERVICE,
+        AiProvider::OpenAiCompatible | AiProvider::ChatGpt | AiProvider::ClaudeCode => KEYCHAIN_SERVICE,
     }
 }
 
 pub fn ai_key() -> Option<String> {
-    ai_key_for(AiProvider::OpenAiCompatible)
+    crate::secrets::secret_get(KEYCHAIN_SERVICE).map(|k| k.trim().to_string()).filter(|k| !k.is_empty())
 }
 
 pub fn ai_key_for(p: AiProvider) -> Option<String> {
+    if p == AiProvider::OpenAiCompatible {
+        return ai_key();
+    }
     crate::secrets::secret_get(keychain_service(p)).map(|k| k.trim().to_string()).filter(|k| !k.is_empty())
 }
 
@@ -2413,8 +2420,104 @@ pub fn claude_code_path() -> Option<PathBuf> {
 pub fn models_key(settings: &Settings) -> String {
     match settings.ai_provider {
         AiProvider::OpenAiCompatible => format!("openai|{}", settings.ai_base_url.trim().trim_end_matches('/')),
+        AiProvider::OpenCodeGo => "opencode-go".to_string(),
+        AiProvider::DeepSeek => "deepseek".to_string(),
         p => format!("{p:?}"),
     }
+}
+
+/// Fixed server base URL of a provider whose host is built in; `None` for user-configured servers.
+pub(crate) fn provider_fixed_base_url(provider: AiProvider) -> Option<&'static str> {
+    match provider {
+        AiProvider::OpenCodeGo => Some(ferrocast_core::ai::OPENCODE_GO_BASE_URL),
+        AiProvider::DeepSeek => Some(ferrocast_core::ai::DEEPSEEK_BASE_URL),
+        _ => None,
+    }
+}
+
+fn chat_base_url(provider: AiProvider, configured: &str) -> String {
+    match provider_fixed_base_url(provider) {
+        Some(url) => url.to_string(),
+        None => configured.trim().trim_end_matches('/').to_string(),
+    }
+}
+
+/// The model a provider sends for a request, applying its own default when its field is empty.
+fn chat_model(provider: AiProvider, settings: &Settings) -> &str {
+    use ferrocast_core::ai;
+    match provider {
+        AiProvider::OpenAiCompatible => &settings.ai_model,
+        AiProvider::Anthropic => {
+            if settings.anthropic_model.trim().is_empty() {
+                ai::DEFAULT_ANTHROPIC_MODEL
+            } else {
+                settings.anthropic_model.trim()
+            }
+        }
+        AiProvider::ChatGpt => {
+            if settings.chatgpt_model.trim().is_empty() {
+                ferrocast_core::chatgpt::DEFAULT_MODEL
+            } else {
+                settings.chatgpt_model.trim()
+            }
+        }
+        AiProvider::ClaudeCode => settings.claude_code_model.trim(),
+        AiProvider::OpenCodeGo => settings.opencode_go_model.trim(),
+        AiProvider::DeepSeek => {
+            if settings.deepseek_model.trim().is_empty() {
+                ai::DEFAULT_DEEPSEEK_MODEL
+            } else {
+                settings.deepseek_model.trim()
+            }
+        }
+    }
+}
+
+/// curl config for an OpenAI-compatible chat request: fixed provider URL when built in, else the
+/// configured server, with the provider's key and model and the caller's system prompt.
+fn openai_chat_curl(
+    settings: &Settings,
+    provider: AiProvider,
+    key: Option<&str>,
+    system: &str,
+    history: &[(String, String)],
+    question: &str,
+) -> String {
+    use ferrocast_core::ai;
+    let url = ai::endpoint(&chat_base_url(provider, &settings.ai_base_url));
+    let body = ai::build_chat_request_with(system, chat_model(provider, settings), history, question);
+    ai::curl_config(&url, key, &body)
+}
+
+fn models_url(provider: AiProvider, configured_base: &str) -> String {
+    use ferrocast_core::ai;
+    match provider {
+        AiProvider::Anthropic => ai::ANTHROPIC_MODELS_URL.to_string(),
+        AiProvider::OpenCodeGo => format!("{}/models", ai::OPENCODE_GO_BASE_URL),
+        AiProvider::DeepSeek => format!("{}/models", ai::DEEPSEEK_BASE_URL),
+        AiProvider::OpenAiCompatible | AiProvider::ChatGpt | AiProvider::ClaudeCode => format!("{configured_base}/models"),
+    }
+}
+
+fn models_key_header(provider: AiProvider, key: Option<&str>) -> Option<String> {
+    match provider {
+        AiProvider::Anthropic => key.map(|k| format!("x-api-key: {k}")),
+        _ => key.map(|k| format!("Authorization: Bearer {k}")),
+    }
+}
+
+/// curl config for a provider's model list: its own endpoint and key header.
+fn models_curl_config(provider: AiProvider, configured_base: &str, key: Option<&str>) -> String {
+    use ferrocast_core::ai;
+    let url = models_url(provider, configured_base);
+    let mut cfg = format!("url = {}\n", ai::curl_config_quote(&url));
+    if provider == AiProvider::Anthropic {
+        cfg.push_str("header = \"anthropic-version: 2023-06-01\"\n");
+    }
+    if let Some(h) = models_key_header(provider, key) {
+        cfg.push_str(&format!("header = {}\n", ai::curl_config_quote(&h)));
+    }
+    cfg
 }
 
 /// Models the ChatGPT (Codex) backend serves; the same catalogue Pi ships for this provider.
@@ -2459,21 +2562,8 @@ fn chatgpt_live_models() -> Result<Vec<String>, String> {
 
 /// Ask an OpenAI-compatible server or the Anthropic API which models it offers.
 fn list_provider_models(provider: AiProvider, base: &str) -> Result<Vec<String>, String> {
-    use ferrocast_core::ai;
     use std::process::{Command, Stdio};
-    let (url, key_header) = match provider {
-        AiProvider::Anthropic => {
-            (ai::ANTHROPIC_MODELS_URL.to_string(), ai_key_for(AiProvider::Anthropic).map(|k| format!("x-api-key: {k}")))
-        }
-        _ => (format!("{base}/models"), ai_key().map(|k| format!("Authorization: Bearer {k}"))),
-    };
-    let mut cfg = format!("url = {}\n", ai::curl_config_quote(&url));
-    if provider == AiProvider::Anthropic {
-        cfg.push_str("header = \"anthropic-version: 2023-06-01\"\n");
-    }
-    if let Some(h) = key_header {
-        cfg.push_str(&format!("header = {}\n", ai::curl_config_quote(&h)));
-    }
+    let cfg = models_curl_config(provider, base, ai_key_for(provider).as_deref());
     let out = Command::new("/usr/bin/curl")
         .args(["-sS", "-m", "8", "-K", "-"])
         .stdin(Stdio::piped())
@@ -2527,7 +2617,9 @@ pub fn fetch_models(settings: &Settings, bus: Bus) {
                 }
                 Ok(m)
             }
-            _ => list_provider_models(provider, &base),
+            AiProvider::OpenAiCompatible | AiProvider::Anthropic | AiProvider::OpenCodeGo | AiProvider::DeepSeek => {
+                list_provider_models(provider, &base)
+            }
         };
         bus.send(Msg::AiModels(key, result));
     });
@@ -2535,7 +2627,6 @@ pub fn fetch_models(settings: &Settings, bus: Bus) {
 
 /// Check the configured provider: list models (OpenAI-style or Anthropic) or run `claude --version`.
 pub fn test_ai_connection(settings: &Settings, bus: Bus) {
-    use ferrocast_core::ai;
     use std::process::{Command, Stdio};
     let provider = settings.ai_provider;
     let base = settings.ai_base_url.trim().trim_end_matches('/').to_string();
@@ -2555,20 +2646,8 @@ pub fn test_ai_connection(settings: &Settings, bus: Bus) {
                     Err(e) => trf("Could not run Claude Code: {e}", &[("e", &e.to_string())]),
                 },
             },
-            _ => {
-                let (url, key_header) = match provider {
-                    AiProvider::Anthropic => {
-                        (ai::ANTHROPIC_MODELS_URL.to_string(), ai_key_for(AiProvider::Anthropic).map(|k| format!("x-api-key: {k}")))
-                    }
-                    _ => (format!("{base}/models"), ai_key().map(|k| format!("Authorization: Bearer {k}"))),
-                };
-                let mut cfg = format!("url = {}\n", ai::curl_config_quote(&url));
-                if provider == AiProvider::Anthropic {
-                    cfg.push_str("header = \"anthropic-version: 2023-06-01\"\n");
-                }
-                if let Some(h) = key_header {
-                    cfg.push_str(&format!("header = {}\n", ai::curl_config_quote(&h)));
-                }
+            AiProvider::OpenAiCompatible | AiProvider::Anthropic | AiProvider::OpenCodeGo | AiProvider::DeepSeek => {
+                let cfg = models_curl_config(provider, &base, ai_key_for(provider).as_deref());
                 let out = Command::new("/usr/bin/curl")
                     .args(["-sS", "-m", "8", "-K", "-"])
                     .stdin(Stdio::piped())
@@ -2626,6 +2705,8 @@ pub(crate) fn unreachable_message(settings: &Settings, curl_err: &str) -> Option
         AiProvider::Anthropic => trf("Cannot reach {host}. Check your internet connection.", &[("host", "api.anthropic.com")]),
         AiProvider::ChatGpt => trf("Cannot reach {host}. Check your internet connection.", &[("host", "chatgpt.com")]),
         AiProvider::ClaudeCode => trf("Cannot reach {host}. Check your internet connection.", &[("host", "claude.ai")]),
+        AiProvider::OpenCodeGo => trf("Cannot reach {host}. Check your internet connection.", &[("host", "opencode.ai")]),
+        AiProvider::DeepSeek => trf("Cannot reach {host}. Check your internet connection.", &[("host", "api.deepseek.com")]),
     })
 }
 
@@ -2766,7 +2847,7 @@ fn ai_stream_with_key_system(
         AiProvider::ChatGpt => {
             use ferrocast_core::chatgpt;
             let creds = chatgpt_fresh_credentials()?;
-            let model = if settings.chatgpt_model.trim().is_empty() { chatgpt::DEFAULT_MODEL } else { settings.chatgpt_model.trim() };
+            let model = chat_model(AiProvider::ChatGpt, settings);
             let cfg = chatgpt::curl_config(&creds, &chatgpt::build_request_with(system, model, history, question));
             let child = Command::new("/usr/bin/curl")
                 .args(["-sS", "-N", "-m", "300", "-K", "-"])
@@ -2779,8 +2860,7 @@ fn ai_stream_with_key_system(
         }
         AiProvider::Anthropic => {
             let key = key.clone().ok_or("No Anthropic API key yet. Add one in Settings → AI.")?;
-            let model =
-                if settings.anthropic_model.trim().is_empty() { ai::DEFAULT_ANTHROPIC_MODEL } else { settings.anthropic_model.trim() };
+            let model = chat_model(AiProvider::Anthropic, settings);
             let cfg = ai::anthropic_curl_config(&key, &ai::build_anthropic_request_with(system, model, history, question));
             let child = Command::new("/usr/bin/curl")
                 .args(["-sS", "-N", "-m", "300", "-K", "-"])
@@ -2791,9 +2871,8 @@ fn ai_stream_with_key_system(
                 .map_err(|e| trf("Could not start curl: {e}", &[("e", &e.to_string())]))?;
             (child, cfg, ai::parse_anthropic_sse_line)
         }
-        AiProvider::OpenAiCompatible => {
-            let url = ai::endpoint(&settings.ai_base_url);
-            let cfg = ai::curl_config(&url, key.as_deref(), &ai::build_chat_request_with(system, &settings.ai_model, history, question));
+        AiProvider::OpenAiCompatible | AiProvider::OpenCodeGo | AiProvider::DeepSeek => {
+            let cfg = openai_chat_curl(settings, provider, key.as_deref(), system, history, question);
             let child = Command::new("/usr/bin/curl")
                 .args(["-sS", "-N", "-m", "300", "-K", "-"])
                 .stdin(Stdio::piped())
@@ -2867,7 +2946,7 @@ fn drive_ai_child(
         return Ok(());
     }
     // No stream deltas: a plain JSON answer or error body, or a connection failure.
-    if provider == AiProvider::OpenAiCompatible && !raw.trim().is_empty() {
+    if matches!(provider, AiProvider::OpenAiCompatible | AiProvider::OpenCodeGo | AiProvider::DeepSeek) && !raw.trim().is_empty() {
         return ai::parse_response(&raw).map(|t| on_delta(&t));
     }
     if matches!(provider, AiProvider::Anthropic | AiProvider::ChatGpt) && !raw.trim().is_empty() {
@@ -5617,6 +5696,92 @@ mod ai_tests {
     fn unreachable_server_explains_what_to_do() {
         let err = collect("http://127.0.0.1:1/v1", None, &[], "hi").1.unwrap_err();
         assert!(err.contains("Cannot reach"), "{err}");
+    }
+
+    #[test]
+    fn new_providers_have_their_own_keychain_service_names() {
+        use ferrocast_core::models::AiProvider as P;
+        assert_eq!(keychain_service(P::OpenAiCompatible), "ferrocast-ai");
+        assert_eq!(keychain_service(P::Anthropic), "ferrocast-anthropic");
+        assert_eq!(keychain_service(P::OpenCodeGo), "ferrocast-opencode-go");
+        assert_eq!(keychain_service(P::DeepSeek), "ferrocast-deepseek");
+        let names = [
+            keychain_service(P::OpenAiCompatible),
+            keychain_service(P::Anthropic),
+            keychain_service(P::OpenCodeGo),
+            keychain_service(P::DeepSeek),
+        ];
+        let unique: std::collections::HashSet<_> = names.iter().collect();
+        assert_eq!(unique.len(), names.len(), "each provider has its own Keychain service: {names:?}");
+        assert_ne!(keychain_service(P::OpenCodeGo), KEYCHAIN_SERVICE);
+        assert_ne!(keychain_service(P::DeepSeek), KEYCHAIN_SERVICE);
+    }
+
+    #[test]
+    fn new_provider_model_cache_keys_are_distinct_and_do_not_collide_with_openai() {
+        use ferrocast_core::models::{AiProvider as P, Settings};
+        let base = Settings { ai_base_url: "http://localhost:11434/v1".into(), ..Default::default() };
+        let key = |p| models_key(&Settings { ai_provider: p, ..base.clone() });
+        assert_eq!(key(P::OpenCodeGo), "opencode-go");
+        assert_eq!(key(P::DeepSeek), "deepseek");
+        let keys = [P::OpenAiCompatible, P::Anthropic, P::ChatGpt, P::ClaudeCode, P::OpenCodeGo, P::DeepSeek].map(key);
+        let unique: std::collections::HashSet<_> = keys.iter().collect();
+        assert_eq!(unique.len(), keys.len(), "all providers keep separate model caches: {keys:?}");
+        assert!(!key(P::OpenCodeGo).starts_with("openai|"));
+        assert!(!key(P::DeepSeek).starts_with("openai|"));
+    }
+
+    #[test]
+    fn new_providers_dispatch_to_fixed_url_with_own_key_model_and_system_prompt() {
+        use ferrocast_core::models::{AiProvider as P, Settings};
+        let hist = vec![("earlier".to_string(), "answer".to_string())];
+        for (p, base, model, key) in [
+            (P::OpenCodeGo, "https://opencode.ai/zen/go/v1", "qwen-coder", "sk-opencode"),
+            (P::DeepSeek, "https://api.deepseek.com/v1", "deepseek-reasoner", "sk-deepseek"),
+        ] {
+            let s = Settings {
+                ai_provider: p,
+                ai_base_url: "http://127.0.0.1:9/v1".into(),
+                opencode_go_model: "qwen-coder".into(),
+                deepseek_model: "deepseek-reasoner".into(),
+                ..Default::default()
+            };
+            let cfg = openai_chat_curl(&s, p, Some(key), "TRANSLATE SYS", &hist, "hello");
+            assert!(cfg.contains(&format!("url = \"{base}/chat/completions\"")), "{cfg}");
+            assert!(cfg.contains(&format!("Authorization: Bearer {key}")), "{cfg}");
+            assert!(!cfg.contains("127.0.0.1"), "the fixed base URL is used, not the generic server: {cfg}");
+            assert!(cfg.contains(model), "{model} missing: {cfg}");
+            assert!(cfg.contains("TRANSLATE SYS"), "the system prompt is preserved: {cfg}");
+            assert!(cfg.contains("earlier") && cfg.contains("hello"), "history and question are sent: {cfg}");
+        }
+        let defaults = Settings { ai_provider: P::DeepSeek, deepseek_model: String::new(), ..Default::default() };
+        let cfg = openai_chat_curl(&defaults, P::DeepSeek, Some("sk-deepseek"), ferrocast_core::ai::SYSTEM_PROMPT, &[], "hi");
+        assert!(cfg.contains("deepseek-chat"), "an empty DeepSeek model uses the default: {cfg}");
+        assert!(cfg.contains(ferrocast_core::ai::SYSTEM_PROMPT), "the default chat system prompt is preserved: {cfg}");
+    }
+
+    #[test]
+    fn new_provider_model_requests_use_fixed_urls_and_their_own_key_header() {
+        use ferrocast_core::models::AiProvider as P;
+        for (p, url, key) in [
+            (P::OpenCodeGo, "https://opencode.ai/zen/go/v1/models", "sk-opencode"),
+            (P::DeepSeek, "https://api.deepseek.com/v1/models", "sk-deepseek"),
+        ] {
+            let cfg = models_curl_config(p, "http://127.0.0.1:9/v1", Some(key));
+            assert!(cfg.contains(&format!("url = \"{url}\"")), "{cfg}");
+            assert!(cfg.contains(&format!("Authorization: Bearer {key}")), "{cfg}");
+            assert!(!cfg.contains("127.0.0.1"), "{cfg}");
+            assert!(!cfg.contains("anthropic-version"), "{cfg}");
+        }
+        // existing providers keep their model endpoint and auth header
+        let openai = models_curl_config(P::OpenAiCompatible, "http://localhost:11434/v1", Some("sk-openai"));
+        assert!(
+            openai.contains("url = \"http://localhost:11434/v1/models\"") && openai.contains("Authorization: Bearer sk-openai"),
+            "{openai}"
+        );
+        let anthropic = models_curl_config(P::Anthropic, "http://ignored/v1", Some("sk-ant"));
+        assert!(anthropic.contains("url = \"https://api.anthropic.com/v1/models\""), "{anthropic}");
+        assert!(anthropic.contains("x-api-key: sk-ant") && anthropic.contains("anthropic-version: 2023-06-01"), "{anthropic}");
     }
 }
 

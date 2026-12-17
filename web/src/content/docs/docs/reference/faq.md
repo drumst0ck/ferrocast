@@ -30,7 +30,7 @@ An extension store of its own, Search Menu Bar Items, and AI context from the se
 ## AI and migration
 
 ### Does Ask AI send my text to the cloud?
-Only if you tell it to. Out of the box it talks to Ollama on your own Mac. Point it at LM Studio, OpenAI or the Anthropic API if you prefer; keys go in the Keychain.
+Only if you tell it to. Out of the box it talks to Ollama on your own Mac. Point it at LM Studio, OpenAI, the Anthropic API, OpenCode Go or DeepSeek if you prefer; each key goes in its own Keychain item.
 
 ### Can I use my ChatGPT or Claude subscription?
 Yes, with caveats spelled out in the app. Claude: if Claude Code is installed and signed in, Ferrocast uses it as a provider, since it is Anthropic's own tool. ChatGPT: Ferrocast can sign in with your account the way OpenAI's Codex CLI does; it works, but OpenAI has not blessed third-party apps doing that, so the API with a key is the by-the-book route. See [Ask AI](/docs/launcher/ask-ai/).

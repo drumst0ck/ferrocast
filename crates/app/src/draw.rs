@@ -6568,44 +6568,7 @@ impl App {
             _ => {
                 let data_dir = self.store.root.display().to_string();
                 let app_icon = self.app_icon.clone();
-                let provider_label = {
-                    use ferrocast_core::models::AiProvider as P;
-                    match self.settings.ai_provider {
-                        P::OpenAiCompatible => {
-                            let host = self
-                                .settings
-                                .ai_base_url
-                                .trim_start_matches("http://")
-                                .trim_start_matches("https://")
-                                .split('/')
-                                .next()
-                                .unwrap_or("")
-                                .to_string();
-                            format!(
-                                "{} · {}",
-                                if host.starts_with("localhost") || host.starts_with("127.") { tr("Local").into_owned() } else { host },
-                                self.settings.ai_model
-                            )
-                        }
-                        P::ChatGpt => format!(
-                            "ChatGPT · {}",
-                            if self.settings.chatgpt_model.is_empty() {
-                                ferrocast_core::chatgpt::DEFAULT_MODEL
-                            } else {
-                                &self.settings.chatgpt_model
-                            }
-                        ),
-                        P::Anthropic => format!(
-                            "Anthropic · {}",
-                            if self.settings.anthropic_model.is_empty() {
-                                ferrocast_core::ai::DEFAULT_ANTHROPIC_MODEL
-                            } else {
-                                &self.settings.anthropic_model
-                            }
-                        ),
-                        P::ClaudeCode => "Claude Code".to_string(),
-                    }
-                };
+                let provider_label = chat_provider_label(&self.settings);
                 // Providers the chat can switch to right now: configured, signed in or installed.
                 // The Keychain checks cost a few ms each, so they are refreshed every 10 s at most.
                 let active: Vec<(ferrocast_core::models::AiProvider, &'static str)> = {
@@ -6621,21 +6584,14 @@ impl App {
                                 services::chatgpt_signed_in() as u8,
                                 services::ai_key_exists_for(P::Anthropic) as u8,
                                 services::claude_code_path().is_some() as u8,
+                                services::ai_key_exists_for(P::OpenCodeGo) as u8,
+                                services::ai_key_exists_for(P::DeepSeek) as u8,
                             ];
                             ui.ctx().data_mut(|d| d.insert_temp(id, (now, f.clone())));
                             f
                         }
                     };
-                    [
-                        (P::OpenAiCompatible, "OpenAI-compatible"),
-                        (P::ChatGpt, "ChatGPT"),
-                        (P::Anthropic, "Anthropic"),
-                        (P::ClaudeCode, "Claude Code"),
-                    ]
-                    .into_iter()
-                    .zip(flags)
-                    .filter_map(|(p, on)| (on == 1).then_some(p))
-                    .collect()
+                    active_chat_providers(&flags)
                 };
                 let models_key = services::models_key(&self.settings);
                 let models_state = self.ai_models.get(&models_key).cloned();
@@ -6644,7 +6600,9 @@ impl App {
                     ferrocast_core::models::AiProvider::OpenAiCompatible => self.settings.ai_model.clone(),
                     ferrocast_core::models::AiProvider::ChatGpt => self.settings.chatgpt_model.clone(),
                     ferrocast_core::models::AiProvider::ClaudeCode => self.settings.claude_code_model.clone(),
-                    _ => self.settings.anthropic_model.clone(),
+                    ferrocast_core::models::AiProvider::Anthropic => self.settings.anthropic_model.clone(),
+                    ferrocast_core::models::AiProvider::OpenCodeGo => self.settings.opencode_go_model.clone(),
+                    ferrocast_core::models::AiProvider::DeepSeek => self.settings.deepseek_model.clone(),
                 };
                 let mut pick_provider: Option<ferrocast_core::models::AiProvider> = None;
                 let mut pick_model: Option<String> = None;
@@ -7259,7 +7217,9 @@ impl App {
                         P::OpenAiCompatible => self.settings.ai_model = m,
                         P::ChatGpt => self.settings.chatgpt_model = m,
                         P::ClaudeCode => self.settings.claude_code_model = m,
-                        _ => self.settings.anthropic_model = m,
+                        P::Anthropic => self.settings.anthropic_model = m,
+                        P::OpenCodeGo => self.settings.opencode_go_model = m,
+                        P::DeepSeek => self.settings.deepseek_model = m,
                     }
                     self.save_settings();
                     if self.settings.ai_provider == P::ClaudeCode {
@@ -8164,8 +8124,23 @@ impl App {
                                 P::Anthropic => "Claude through Anthropic's API, billed to your API key. A ChatGPT or Claude subscription does not include API access.",
                                 P::ClaudeCode => "Runs the official Claude Code command-line tool, signed in with your own Claude subscription. Slower to start (a few seconds) but no API key.",
                                 P::ChatGpt => "Signs in with your ChatGPT account the way OpenAI's Codex CLI does and uses your ChatGPT plan. No API key.",
+                                P::OpenCodeGo => "OpenCode Go's OpenAI-compatible API, billed to your API key.",
+                                P::DeepSeek => "DeepSeek's OpenAI-compatible API, billed to your API key.",
                             }, Some((ready.0, ready.1)), |ui| {
-                                segmented(ui, pal, &mut s.ai_provider, &[(P::OpenAiCompatible, "OpenAI API"), (P::ChatGpt, "ChatGPT"), (P::Anthropic, "Anthropic"), (P::ClaudeCode, "Claude Code")]);
+                                let providers = [
+                                    (P::OpenAiCompatible, "OpenAI API"),
+                                    (P::ChatGpt, "ChatGPT"),
+                                    (P::Anthropic, "Anthropic"),
+                                    (P::ClaudeCode, "Claude Code"),
+                                    (P::OpenCodeGo, "OpenCode Go"),
+                                    (P::DeepSeek, "DeepSeek"),
+                                ];
+                                let labels: Vec<&str> = providers.iter().map(|(_, l)| *l).collect();
+                                let current = providers.iter().position(|(p, _)| *p == s.ai_provider);
+                                // six cells: tighter padding than the usual 22 px so the bar fits the card
+                                if let (Some(i), _) = segmented_bar(ui, pal, current, &labels, 48.0, 10.0) {
+                                    s.ai_provider = providers[i].0;
+                                }
                             });
                         });
                         ui.add_space(14.0);
@@ -8260,6 +8235,45 @@ impl App {
                                 });
                                 ui.add_space(10.0);
                                 note(ui, pal, "Ferrocast runs `claude -p` with its tools switched off and your question on stdin, exactly as you would in Terminal. Whether that use fits your Claude plan is between you and Anthropic.");
+                            }
+                            P::OpenCodeGo => {
+                                section(ui, pal, "OpenCode Go");
+                                group(ui, pal, |ui| {
+                                    row(ui, pal, "Model", "Listed by OpenCode Go once a key is saved. Pick one, or Custom… to type an id.", |ui| {
+                                        let choose = tr("Choose a model").into_owned();
+                                        if model_picker_with(ui, pal, "opencodego", &mut s.opencode_go_model, &choose, &choose, models_state.as_ref()) {
+                                            fetch_models = true;
+                                        }
+                                    });
+                                    row(ui, pal, "API key", if has_key { "A key is stored in the Keychain. Enter a new one to replace it, or save empty to remove it." } else { "Only needed for hosted providers. Stored in the macOS Keychain, never in a file." }, |ui| {
+                                        if small_btn(ui, pal, "Save") {
+                                            save_key = true;
+                                        }
+                                        let r = field(ui, pal, &mut key_scratch, 220.0, if has_key { "••••••••" } else { "sk-…" }, true);
+                                        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                                            save_key = true;
+                                        }
+                                    });
+                                });
+                            }
+                            P::DeepSeek => {
+                                section(ui, pal, "DeepSeek");
+                                group(ui, pal, |ui| {
+                                    row(ui, pal, "Model", "Listed by DeepSeek once a key is saved. Pick one, or Custom… to type an id.", |ui| {
+                                        if model_picker(ui, pal, "deepseek", &mut s.deepseek_model, ferrocast_core::ai::DEFAULT_DEEPSEEK_MODEL, models_state.as_ref()) {
+                                            fetch_models = true;
+                                        }
+                                    });
+                                    row(ui, pal, "API key", if has_key { "A key is stored in the Keychain. Enter a new one to replace it, or save empty to remove it." } else { "Only needed for hosted providers. Stored in the macOS Keychain, never in a file." }, |ui| {
+                                        if small_btn(ui, pal, "Save") {
+                                            save_key = true;
+                                        }
+                                        let r = field(ui, pal, &mut key_scratch, 220.0, if has_key { "••••••••" } else { "sk-…" }, true);
+                                        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                                            save_key = true;
+                                        }
+                                    });
+                                });
                             }
                         }
                         ui.add_space(10.0);
@@ -8367,11 +8381,13 @@ impl App {
                                     ((false, Some(P::ChatGpt)), "ChatGPT"),
                                     ((false, Some(P::Anthropic)), "Anthropic"),
                                     ((false, Some(P::ClaudeCode)), "Claude Code"),
+                                    ((false, Some(P::OpenCodeGo)), "OpenCode Go"),
+                                    ((false, Some(P::DeepSeek)), "DeepSeek"),
                                 ]);
-                                // six cells with the Apple engine: tighter than the usual 22 px padding so the bar fits the card
+                                // seven cells, eight with Apple: tighter padding so the bar fits the card
                                 let labels: Vec<&str> = options.iter().map(|(_, l)| *l).collect();
                                 let current = options.iter().position(|(v, _)| *v == choice);
-                                if let (Some(i), _) = segmented_bar(ui, pal, current, &labels, 56.0, 10.0) {
+                                if let (Some(i), _) = segmented_bar(ui, pal, current, &labels, 46.0, 2.0) {
                                     choice = options[i].0;
                                 }
                                 if choice.0 {
@@ -8390,13 +8406,15 @@ impl App {
                                 let listed: Option<Option<Result<Vec<String>, String>>> = match p {
                                     P::ChatGpt => Some(Some(Ok(services::CHATGPT_MODELS.iter().map(|m| m.to_string()).collect()))),
                                     P::ClaudeCode => Some(Some(Ok(services::CLAUDE_CODE_MODELS.iter().map(|m| m.to_string()).collect()))),
-                                    P::OpenAiCompatible | P::Anthropic => translate_models_state.clone(),
+                                    P::OpenAiCompatible | P::Anthropic | P::OpenCodeGo | P::DeepSeek => translate_models_state.clone(),
                                 };
                                 let hint = match p {
                                     P::OpenAiCompatible => ferrocast_core::ai::DEFAULT_MODEL,
                                     P::Anthropic => ferrocast_core::ai::DEFAULT_ANTHROPIC_MODEL,
                                     P::ChatGpt => ferrocast_core::chatgpt::DEFAULT_MODEL,
                                     P::ClaudeCode => "Claude Code default",
+                                    P::OpenCodeGo => "Choose a model",
+                                    P::DeepSeek => ferrocast_core::ai::DEFAULT_DEEPSEEK_MODEL,
                                 };
                                 row(ui, pal, "Model", "Provider default uses the model set for it in the AI tab. Or pick one, or Custom… to type a name.", |ui| {
                                     if model_picker_with(ui, pal, "translate", &mut s.translate_model, hint, "Provider default", listed.as_ref()) {
@@ -9937,7 +9955,7 @@ fn notes_zoom_label(zoom: f64) -> String {
 fn fetched_translate_settings(s: &Settings) -> Option<Settings> {
     use ferrocast_core::models::AiProvider as P;
     match s.translate_provider {
-        Some(p @ (P::OpenAiCompatible | P::Anthropic)) => Some(Settings { ai_provider: p, ..s.clone() }),
+        Some(p @ (P::OpenAiCompatible | P::Anthropic | P::OpenCodeGo | P::DeepSeek)) => Some(Settings { ai_provider: p, ..s.clone() }),
         _ => None,
     }
 }
@@ -10834,19 +10852,55 @@ fn segmented_bar(ui: &mut Ui, pal: &Palette, sel: Option<usize>, labels: &[&str]
         .iter()
         .map(|l| ui.painter().layout_no_wrap(l.to_string(), FontId::proportional(12.0), pal.text).size().x + pad)
         .fold(min_w, f32::max);
-    let (r, base) = ui.allocate_exact_size(Vec2::new(seg_w * labels.len() as f32 + 4.0, 28.0), Sense::hover());
+    let n = labels.len();
+    if n == 0 {
+        let (r, _) = ui.allocate_exact_size(Vec2::new(4.0, 28.0), Sense::hover());
+        let p = ui.painter().clone();
+        p.rect_filled(r, 8.0, pal.lift(1.3));
+        return (None, vec![]);
+    }
+    let total_w = seg_w * n as f32 + 4.0;
+    let avail = ui.available_width();
+    // Too many segments for the available width: wrap into balanced rows so the bar never clips or
+    // widens its card. One row keeps the animated slider unchanged.
+    let (cols, rows) = if total_w > avail {
+        let fit = ((avail - 4.0) / seg_w).floor().max(1.0) as usize;
+        let rows = n.div_ceil(fit);
+        (n.div_ceil(rows), rows)
+    } else {
+        (n, 1)
+    };
+    let row_gap = 4.0;
+    let height = rows as f32 * 28.0 + rows.saturating_sub(1) as f32 * row_gap;
+    let width = seg_w * cols as f32 + 4.0;
+    let (r, base) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let id = base.id;
     let p = ui.painter().clone();
     p.rect_filled(r, 8.0, pal.lift(1.3));
     if let Some(idx) = sel {
-        let x = ui.ctx().animate_value_with_time(id.with("seg"), idx as f32, 0.14);
-        let sr = Rect::from_min_size(Pos2::new(r.min.x + 2.0 + x * seg_w, r.min.y + 2.0), Vec2::new(seg_w, 24.0));
-        p.rect_filled(sr, 6.0, pal.sel.gamma_multiply(1.8));
+        if rows == 1 {
+            let x = ui.ctx().animate_value_with_time(id.with("seg"), idx as f32, 0.14);
+            let sr = Rect::from_min_size(Pos2::new(r.min.x + 2.0 + x * seg_w, r.min.y + 2.0), Vec2::new(seg_w, 24.0));
+            p.rect_filled(sr, 6.0, pal.sel.gamma_multiply(1.8));
+        } else {
+            let row = idx / cols;
+            let col = idx % cols;
+            let sr = Rect::from_min_size(
+                Pos2::new(r.min.x + 2.0 + col as f32 * seg_w, r.min.y + row as f32 * (28.0 + row_gap) + 2.0),
+                Vec2::new(seg_w, 24.0),
+            );
+            p.rect_filled(sr, 6.0, pal.sel.gamma_multiply(1.8));
+        }
     }
     let mut clicked = None;
     let mut cells = Vec::with_capacity(labels.len());
     for (i, label) in labels.iter().enumerate() {
-        let cell = Rect::from_min_size(Pos2::new(r.min.x + 2.0 + i as f32 * seg_w, r.min.y), Vec2::new(seg_w, 28.0));
+        let row = i / cols;
+        let col = i % cols;
+        let cell = Rect::from_min_size(
+            Pos2::new(r.min.x + 2.0 + col as f32 * seg_w, r.min.y + row as f32 * (28.0 + row_gap)),
+            Vec2::new(seg_w, 28.0),
+        );
         let resp = ui.interact(cell, id.with(("cell", i)), Sense::click());
         record_ctl(ui.ctx(), "segment", resp.id, cell, ui.is_enabled());
         focus_ring(ui, pal, &resp, cell.shrink(2.0));
@@ -10940,6 +10994,67 @@ impl StatusKind {
     }
 }
 
+/// Label of the chat provider chip, including the active model when the provider has one.
+fn chat_provider_label(settings: &Settings) -> String {
+    use ferrocast_core::models::AiProvider as P;
+    match settings.ai_provider {
+        P::OpenAiCompatible => {
+            let host = settings
+                .ai_base_url
+                .trim_start_matches("http://")
+                .trim_start_matches("https://")
+                .split('/')
+                .next()
+                .unwrap_or("")
+                .to_string();
+            format!(
+                "{} · {}",
+                if host.starts_with("localhost") || host.starts_with("127.") { tr("Local").into_owned() } else { host },
+                settings.ai_model
+            )
+        }
+        P::ChatGpt => format!(
+            "ChatGPT · {}",
+            if settings.chatgpt_model.is_empty() { ferrocast_core::chatgpt::DEFAULT_MODEL } else { &settings.chatgpt_model }
+        ),
+        P::Anthropic => format!(
+            "Anthropic · {}",
+            if settings.anthropic_model.is_empty() { ferrocast_core::ai::DEFAULT_ANTHROPIC_MODEL } else { &settings.anthropic_model }
+        ),
+        P::ClaudeCode => "Claude Code".to_string(),
+        P::OpenCodeGo => {
+            let model = settings.opencode_go_model.trim();
+            if model.is_empty() {
+                "OpenCode Go".to_string()
+            } else {
+                format!("{} · {model}", "OpenCode Go")
+            }
+        }
+        P::DeepSeek => {
+            let model = settings.deepseek_model.trim();
+            let model = if model.is_empty() { ferrocast_core::ai::DEFAULT_DEEPSEEK_MODEL } else { model };
+            format!("{} · {model}", "DeepSeek")
+        }
+    }
+}
+
+/// The providers the chat chip menu offers, paired with the readiness flags refreshed every 10 s.
+fn active_chat_providers(flags: &[u8]) -> Vec<(ferrocast_core::models::AiProvider, &'static str)> {
+    use ferrocast_core::models::AiProvider as P;
+    [
+        (P::OpenAiCompatible, "OpenAI-compatible"),
+        (P::ChatGpt, "ChatGPT"),
+        (P::Anthropic, "Anthropic"),
+        (P::ClaudeCode, "Claude Code"),
+        (P::OpenCodeGo, "OpenCode Go"),
+        (P::DeepSeek, "DeepSeek"),
+    ]
+    .into_iter()
+    .zip(flags.iter().copied())
+    .filter_map(|(p, on)| (on == 1).then_some(p))
+    .collect()
+}
+
 /// Readiness of an AI provider as one status chip.
 fn ai_readiness(
     provider: ferrocast_core::models::AiProvider,
@@ -10958,6 +11073,10 @@ fn ai_readiness(
         P::ChatGpt => (StatusKind::Warn, "Not signed in"),
         P::ClaudeCode if claude_found => (StatusKind::Ok, "Claude Code found"),
         P::ClaudeCode => (StatusKind::Error, "Claude Code not found"),
+        P::OpenCodeGo if has_key => (StatusKind::Ok, "Key stored"),
+        P::OpenCodeGo => (StatusKind::Warn, "Not configured"),
+        P::DeepSeek if has_key => (StatusKind::Ok, "Key stored"),
+        P::DeepSeek => (StatusKind::Warn, "Not configured"),
     }
 }
 

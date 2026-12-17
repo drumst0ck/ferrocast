@@ -307,6 +307,8 @@ pub fn ai_usable(provider: ferrocast_core::models::AiProvider, has_key: bool, si
         P::Anthropic => has_key,
         P::ChatGpt => signed_in,
         P::ClaudeCode => claude_found,
+        P::OpenCodeGo => has_key,
+        P::DeepSeek => has_key,
     }
 }
 
@@ -1401,7 +1403,7 @@ impl NotesFx for MacFx {
         }
         let ok = ai_usable(
             p,
-            matches!(p, P::OpenAiCompatible | P::Anthropic) && crate::services::ai_key_exists_for(p),
+            matches!(p, P::OpenAiCompatible | P::Anthropic | P::OpenCodeGo | P::DeepSeek) && crate::services::ai_key_exists_for(p),
             p == P::ChatGpt && crate::services::chatgpt_signed_in(),
             p == P::ClaudeCode && crate::services::claude_code_path().is_some(),
         );
@@ -2542,6 +2544,10 @@ mod tests {
         assert!(!ai_usable(P::ChatGpt, true, false, true));
         assert!(ai_usable(P::ClaudeCode, false, false, true));
         assert!(!ai_usable(P::ClaudeCode, true, true, false));
+        assert!(ai_usable(P::OpenCodeGo, true, false, false));
+        assert!(!ai_usable(P::OpenCodeGo, false, true, true));
+        assert!(ai_usable(P::DeepSeek, true, false, false));
+        assert!(!ai_usable(P::DeepSeek, false, true, true));
     }
 
     #[test]

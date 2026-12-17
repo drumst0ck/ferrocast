@@ -6,6 +6,9 @@ Each entry is one bullet under a `###` category (`Added`, `Changed`, `Fixed`, `R
 
 ## [Unreleased]
 
+### Added
+- **OpenCode Go and DeepSeek providers**: Ask AI, the Translate wheel and Notes AI commands can use OpenCode Go (`https://opencode.ai/zen/go/v1`, API key with a model picked from the fetched list) and DeepSeek (`https://api.deepseek.com/v1`, API key, `deepseek-chat` by default) alongside the existing providers. Each has its own Keychain item, model setting, connection test, readiness status, Settings → AI panel, chat provider menu entry and translate provider choice. #ai
+
 ## [0.10.2] - 2026-12-14
 
 ### Fixed

@@ -261,6 +261,12 @@ pub enum AiProvider {
     ClaudeCode,
     /// Sign in with ChatGPT: the OAuth flow and backend the Codex CLI uses, with the user's ChatGPT plan.
     ChatGpt,
+    /// OpenCode Go's OpenAI-compatible API with its own API key.
+    #[serde(rename = "opencode-go")]
+    OpenCodeGo,
+    /// DeepSeek's OpenAI-compatible API with its own API key.
+    #[serde(rename = "deepseek")]
+    DeepSeek,
 }
 
 /// Where quick capture writes in Notion. The integration token is never part of the settings.
@@ -338,6 +344,12 @@ pub struct Settings {
     pub claude_code_model: String,
     /// Model for Sign in with ChatGPT; empty means the default.
     pub chatgpt_model: String,
+    /// Model for OpenCode Go; empty means the user picks one from the fetched list.
+    #[serde(default)]
+    pub opencode_go_model: String,
+    /// Model for DeepSeek; empty uses the default `deepseek-chat`.
+    #[serde(default = "default_deepseek_model")]
+    pub deepseek_model: String,
     pub launch_at_login: bool,
     pub onboarded: bool,
     /// Tap a key while dragging files to open a wheel of conversions or actions.
@@ -474,6 +486,10 @@ fn default_notes_format_bar() -> bool {
     true
 }
 
+fn default_deepseek_model() -> String {
+    crate::ai::DEFAULT_DEEPSEEK_MODEL.into()
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -520,6 +536,8 @@ impl Default for Settings {
             anthropic_model: String::new(),
             claude_code_model: String::new(),
             chatgpt_model: String::new(),
+            opencode_go_model: String::new(),
+            deepseek_model: crate::ai::DEFAULT_DEEPSEEK_MODEL.into(),
             launch_at_login: false,
             onboarded: false,
             drop_wheel: true,
@@ -640,6 +658,35 @@ mod tests {
         assert!(on.enter_on_finder);
         let round: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
         assert!(round.enter_on_finder);
+    }
+
+    #[test]
+    fn new_ai_providers_round_trip_with_their_names_and_default_models() {
+        let d = Settings::default();
+        assert_eq!(d.opencode_go_model, "");
+        assert_eq!(d.deepseek_model, "deepseek-chat");
+        for (provider, name) in [(AiProvider::OpenCodeGo, "opencode-go"), (AiProvider::DeepSeek, "deepseek")] {
+            let s = Settings {
+                ai_provider: provider,
+                opencode_go_model: "oc-model".into(),
+                deepseek_model: "ds-model".into(),
+                ..Default::default()
+            };
+            let json = serde_json::to_string(&s).unwrap();
+            assert!(json.contains(&format!("\"ai_provider\":\"{name}\"")), "{json}");
+            let back: Settings = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, s);
+        }
+        // existing providers keep the serde names they already wrote to settings.json
+        let old_value = serde_json::to_string(&Settings { ai_provider: AiProvider::Anthropic, ..Default::default() }).unwrap();
+        assert!(old_value.contains("\"ai_provider\":\"Anthropic\""), "{old_value}");
+        // an old file without the new model fields gets their defaults and keeps the rest
+        let old = r#"{"launcher_hotkey":"Alt+Space","compact_mode":true,"ai_provider":"Anthropic"}"#;
+        let s: Settings = serde_json::from_str(old).expect("a settings.json without the new model fields loads");
+        assert_eq!(s.ai_provider, AiProvider::Anthropic);
+        assert_eq!(s.opencode_go_model, "");
+        assert_eq!(s.deepseek_model, "deepseek-chat");
+        assert!(s.compact_mode, "other fields are still read");
     }
 
     #[test]

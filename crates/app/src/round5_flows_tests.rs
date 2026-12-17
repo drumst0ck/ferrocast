@@ -177,6 +177,10 @@ fn the_cannot_reach_message_names_the_server_that_was_contacted() {
     assert!(msg(&s).contains("api.anthropic.com") && !msg(&s).contains("localhost") && !msg(&s).contains("Ollama"), "{}", msg(&s));
     s.ai_provider = P::ChatGpt;
     assert!(msg(&s).contains("chatgpt.com") && !msg(&s).contains("localhost"), "{}", msg(&s));
+    s.ai_provider = P::OpenCodeGo;
+    assert!(msg(&s).contains("opencode.ai") && !msg(&s).contains("localhost") && !msg(&s).contains("Ollama"), "{}", msg(&s));
+    s.ai_provider = P::DeepSeek;
+    assert!(msg(&s).contains("api.deepseek.com") && !msg(&s).contains("localhost") && !msg(&s).contains("Ollama"), "{}", msg(&s));
     assert!(services::unreachable_message(&s, "curl: (28) timed out").is_none());
     ferrocast_core::i18n::with_language(ferrocast_core::i18n::Lang::Es, || {
         s.ai_provider = P::Anthropic;

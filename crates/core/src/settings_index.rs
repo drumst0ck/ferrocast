@@ -348,10 +348,10 @@ pub const ENTRIES: &[Entry] = &[
     // 3 Snippets
     e(3, "Expand while typing", &["expansion", "keyword", "text", "abbreviation", "accessibility", "autocomplete"]),
     // 4 AI
-    e(4, "Provider", &["openai", "anthropic", "claude", "chatgpt", "ollama", "engine", "chat"]),
+    e(4, "Provider", &["openai", "anthropic", "claude", "chatgpt", "ollama", "opencode", "opencode go", "deepseek", "engine", "chat"]),
     e(4, "Preset", &["ollama", "lm studio", "openai", "server", "local"]),
     e(4, "Server", &["url", "endpoint", "ollama", "base", "address", "host", "v1"]),
-    e(4, "Model", &["llm", "gpt", "claude", "name", "custom", "refresh"]),
+    e(4, "Model", &["llm", "gpt", "claude", "opencode", "deepseek", "name", "custom", "refresh"]),
     e(4, "API key", &["token", "secret", "keychain", "password", "credential", "sk"]),
     e(4, "Account", &["sign in", "login", "chatgpt", "session", "sign out", "oauth"]),
     e(4, "Command-line tool", &["claude code", "cli", "install", "terminal", "binary"]),

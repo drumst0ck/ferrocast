@@ -55,7 +55,7 @@ Run `brew tap` first: Homebrew refuses to load formulae from a tap you have not 
 - **[Window management](https://ferrocast.app/mac-window-management/)** with about 40 layouts, plus Kill Process, timers, notes, emoji and Quick Look.
 - **Notes**: floating Markdown notes with images (paste, drag or Insert Image…; PNG, JPEG, GIF, HEIC and WebP up to 20 MB), a `/` menu, pinning, export, `ferrocast://` links, AI commands and dictation. Obsidian vault notes are not edited in that window.
 - **Interface languages**: English, Spanish, German, French, Brazilian Portuguese, Japanese and Simplified Chinese. Follows the macOS language order, or Settings → General → Language. Kept on each Mac, not synced. Untranslated text falls back to English. Names you type and Raycast extension UI are never translated.
-- **[Ask AI](https://ferrocast.app/local-ai-launcher/)** with Ollama, any OpenAI-compatible server, the Anthropic API, Claude Code, or Sign in with ChatGPT.
+- **[Ask AI](https://ferrocast.app/local-ai-launcher/)** with Ollama, any OpenAI-compatible server, the Anthropic API, OpenCode Go, DeepSeek, Claude Code, or Sign in with ChatGPT.
 
 ## File tools
 
@@ -102,7 +102,7 @@ More: [Ferrocast vs Raycast](https://ferrocast.app/ferrocast-vs-raycast/) · [Ra
 
 ## Ask AI and privacy
 
-Out of the box Ask AI talks to Ollama on your own Mac. You can point it at LM Studio, OpenAI or the Anthropic API (keys go to the Keychain), or use Claude Code with your Claude plan. Sign in with ChatGPT uses the same flow as OpenAI's Codex CLI; OpenAI has not blessed third-party use of it, so the API with a key is the by-the-book route.
+Out of the box Ask AI talks to Ollama on your own Mac. You can point it at LM Studio, OpenAI, the Anthropic API, OpenCode Go or DeepSeek (each key goes to its own Keychain item), or use Claude Code with your Claude plan. Sign in with ChatGPT uses the same flow as OpenAI's Codex CLI; OpenAI has not blessed third-party use of it, so the API with a key is the by-the-book route.
 
 Data lives in `~/Library/Application Support/Ferrocast` as plain, unencrypted JSON (`FERROCAST_DATA_DIR` changes the path). With Sync with iCloud on (Settings → Advanced, off by default), settings, snippets, quicklinks, notes, clipboard history, Ask AI chats and custom themes are also copied to iCloud Drive. Keychain API keys stay on each Mac.
 

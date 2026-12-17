@@ -263,6 +263,8 @@ pub fn engine_settings(s: &Settings) -> Settings {
                     AiProvider::Anthropic => e.anthropic_model = m,
                     AiProvider::ChatGpt => e.chatgpt_model = m,
                     AiProvider::ClaudeCode => e.claude_code_model = m,
+                    AiProvider::OpenCodeGo => e.opencode_go_model = m,
+                    AiProvider::DeepSeek => e.deepseek_model = m,
                 }
             }
             e
@@ -332,6 +334,8 @@ pub fn provider_name(p: AiProvider) -> &'static str {
         AiProvider::Anthropic => "Anthropic",
         AiProvider::ClaudeCode => "Claude Code",
         AiProvider::ChatGpt => "ChatGPT",
+        AiProvider::OpenCodeGo => "OpenCode Go",
+        AiProvider::DeepSeek => "DeepSeek",
     }
 }
 
@@ -846,6 +850,36 @@ mod tests {
         // Same as chat ignores translate_model
         let t = Settings { translate_model: "picked".into(), ..chat.clone() };
         assert_eq!(engine_settings(&t), t);
+    }
+
+    #[test]
+    fn new_providers_pick_their_own_model_field_and_name() {
+        let chat = Settings {
+            ai_provider: AiProvider::OpenAiCompatible,
+            ai_model: "chat-m".into(),
+            opencode_go_model: "oc-m".into(),
+            deepseek_model: "ds-m".into(),
+            ..Default::default()
+        };
+        assert_eq!(provider_name(AiProvider::OpenCodeGo), "OpenCode Go");
+        assert_eq!(provider_name(AiProvider::DeepSeek), "DeepSeek");
+        for (p, field) in [(AiProvider::OpenCodeGo, 0), (AiProvider::DeepSeek, 1)] {
+            let t = Settings { translate_provider: Some(p), translate_model: "picked".into(), ..chat.clone() };
+            let e = engine_settings(&t);
+            assert_eq!(e.ai_provider, p);
+            let mut want = Settings { ai_provider: p, ..t.clone() };
+            match field {
+                0 => want.opencode_go_model = "picked".into(),
+                _ => want.deepseek_model = "picked".into(),
+            }
+            assert_eq!(e, want, "{p:?}: only provider and its model change");
+            let empty = Settings { translate_model: String::new(), ..t };
+            assert_eq!(engine_settings(&empty), Settings { ai_provider: p, ..empty.clone() }, "{p:?} empty keeps the chat model");
+        }
+        let ds = Settings { translate_provider: Some(AiProvider::DeepSeek), translate_model: "deepseek-chat".into(), ..Default::default() };
+        assert_eq!(engine_label(&ds), "DeepSeek · deepseek-chat");
+        let oc = Settings { translate_provider: Some(AiProvider::OpenCodeGo), translate_model: String::new(), ..Default::default() };
+        assert_eq!(engine_label(&oc), "OpenCode Go");
     }
 
     #[test]

@@ -94,6 +94,10 @@ fn writes(app: &App) -> Vec<String> {
     app.ctx.data(|d| d.get_temp(Id::new("test-keychain-writes"))).unwrap_or_default()
 }
 
+fn provider_writes(app: &App) -> Vec<(ferrocast_core::models::AiProvider, String)> {
+    app.ctx.data(|d| d.get_temp(Id::new("test-keychain-provider-writes"))).unwrap_or_default()
+}
+
 // ---- S44: 'Disabled commands' names the command, not its internal id
 
 #[test]
@@ -151,7 +155,7 @@ fn ai_tab(provider: ferrocast_core::models::AiProvider) -> App {
 #[test]
 fn enter_in_the_ai_key_field_saves_the_key_like_the_save_button() {
     use ferrocast_core::models::AiProvider as P;
-    for provider in [P::Anthropic, P::OpenAiCompatible] {
+    for provider in [P::Anthropic, P::OpenAiCompatible, P::OpenCodeGo, P::DeepSeek] {
         let mut app = ai_tab(provider);
         let (_, fields, _) = row_parts(&mut app, "API key");
         assert_eq!(fields.len(), 1, "{provider:?}: the key field");
@@ -159,8 +163,68 @@ fn enter_in_the_ai_key_field_saves_the_key_like_the_save_button() {
         assert!(writes(&app).is_empty(), "typing alone stores nothing");
         render(&mut app, vec![key_event(Key::Enter)]);
         assert_eq!(writes(&app), vec!["sk-test-123".to_string()], "{provider:?}: Enter stored the key once");
+        assert_eq!(provider_writes(&app).last(), Some(&(provider, "sk-test-123".to_string())), "{provider:?}: saved to its own provider");
         assert_eq!(toast_text(&app), "AI key saved to Keychain");
         assert!(app.key_scratch.is_empty(), "the typed key is not kept after a successful save");
+        let _ = std::fs::remove_dir_all(&app.store.root);
+    }
+}
+
+#[test]
+fn saving_and_clearing_an_ai_key_uses_the_providers_own_keychain_entry() {
+    use ferrocast_core::models::AiProvider as P;
+    for provider in [P::OpenAiCompatible, P::Anthropic, P::OpenCodeGo, P::DeepSeek] {
+        let mut app = ai_tab(provider);
+        app.key_scratch = "sk-provider-typed".into();
+        let (_, _, buttons) = row_parts(&mut app, "API key");
+        click_at(&mut app, buttons[0].center());
+        assert_eq!(provider_writes(&app).last(), Some(&(provider, "sk-provider-typed".to_string())), "{provider:?}: saved");
+        assert_eq!(toast_text(&app), "AI key saved to Keychain");
+        // saving an empty field clears that provider's key
+        let (_, _, buttons) = row_parts(&mut app, "API key");
+        click_at(&mut app, buttons[0].center());
+        assert_eq!(provider_writes(&app).last(), Some(&(provider, String::new())), "{provider:?}: cleared");
+        assert_eq!(toast_text(&app), "AI key removed");
+        let _ = std::fs::remove_dir_all(&app.store.root);
+    }
+}
+
+#[test]
+fn the_ai_tab_offers_opencode_go_and_deepseek_panels() {
+    use ferrocast_core::models::AiProvider as P;
+    for (provider, desc) in [
+        (P::OpenCodeGo, "OpenCode Go's OpenAI-compatible API, billed to your API key."),
+        (P::DeepSeek, "DeepSeek's OpenAI-compatible API, billed to your API key."),
+    ] {
+        let mut app = ai_tab(provider);
+        let texts = painted_settled(&mut app);
+        assert!(texts.iter().any(|t| t == desc), "{provider:?}: description shown: {texts:?}");
+        assert!(texts.iter().any(|t| t == "OpenCode Go"), "the provider selector includes OpenCode Go");
+        assert!(texts.iter().any(|t| t == "DeepSeek"), "the provider selector includes DeepSeek");
+        assert!(row_titles(&app).contains(&"Model".to_string()), "{provider:?}: model row");
+        assert!(row_titles(&app).contains(&"API key".to_string()), "{provider:?}: key row");
+        assert_eq!(app.settings.ai_provider, provider, "drawing does not change the provider");
+        let _ = std::fs::remove_dir_all(&app.store.root);
+    }
+}
+
+#[test]
+fn the_chat_provider_chip_shows_the_new_providers_model() {
+    use ferrocast_core::models::AiProvider as P;
+    for (provider, model, want) in [(P::OpenCodeGo, "qwen", "OpenCode Go · qwen"), (P::DeepSeek, "chat", "DeepSeek · chat")] {
+        let mut app = fixture();
+        app.settings.ai_provider = provider;
+        if provider == P::OpenCodeGo {
+            app.settings.opencode_go_model = model.into();
+        } else {
+            app.settings.deepseek_model = model.into();
+        }
+        app.stack = vec![
+            View::Root,
+            View::Ai { prompt: String::new(), asked: String::new(), answer: String::new(), history: vec![], busy: false, run: 0 },
+        ];
+        let texts = painted_settled(&mut app);
+        assert!(texts.iter().any(|t| t.contains(want)), "{provider:?}: chip shows {want:?}: {texts:?}");
         let _ = std::fs::remove_dir_all(&app.store.root);
     }
 }

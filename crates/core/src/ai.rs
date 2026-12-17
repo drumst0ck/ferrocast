@@ -5,6 +5,9 @@ pub const DEFAULT_MODEL: &str = "llama3.2";
 pub const DEFAULT_ANTHROPIC_MODEL: &str = "claude-sonnet-4-5";
 pub const ANTHROPIC_URL: &str = "https://api.anthropic.com/v1/messages";
 pub const ANTHROPIC_MODELS_URL: &str = "https://api.anthropic.com/v1/models";
+pub const OPENCODE_GO_BASE_URL: &str = "https://opencode.ai/zen/go/v1";
+pub const DEEPSEEK_BASE_URL: &str = "https://api.deepseek.com/v1";
+pub const DEFAULT_DEEPSEEK_MODEL: &str = "deepseek-chat";
 pub const SYSTEM_PROMPT: &str = "You are a concise assistant inside a keyboard launcher. Answer directly; prefer short answers.";
 
 pub fn endpoint(base_url: &str) -> String {
@@ -266,6 +269,27 @@ mod tests {
         }
         assert!(transcript_prompt(&[("a".into(), "b".into())], "c").contains("User: a"));
         assert_eq!(transcript_prompt(&[], "c"), "c");
+    }
+
+    #[test]
+    fn new_providers_use_fixed_openai_compatible_urls_and_builders() {
+        assert_eq!(OPENCODE_GO_BASE_URL, "https://opencode.ai/zen/go/v1");
+        assert_eq!(DEEPSEEK_BASE_URL, "https://api.deepseek.com/v1");
+        assert_eq!(DEFAULT_DEEPSEEK_MODEL, "deepseek-chat");
+        assert_eq!(endpoint(OPENCODE_GO_BASE_URL), "https://opencode.ai/zen/go/v1/chat/completions");
+        assert_eq!(endpoint(DEEPSEEK_BASE_URL), "https://api.deepseek.com/v1/chat/completions");
+        let h = vec![("q1".to_string(), "a1".to_string())];
+        for (base, model) in [(OPENCODE_GO_BASE_URL, "oc-model"), (DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL)] {
+            let body = build_chat_request_with("SYS", model, &h, "q2");
+            let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(v["model"], model);
+            assert_eq!(v["messages"][0]["content"], "SYS");
+            assert_eq!(v["messages"][0]["role"], "system");
+            assert_eq!(v["messages"][3]["content"], "q2");
+            let cfg = curl_config(&endpoint(base), Some("sk-own"), &body);
+            assert!(cfg.contains(&format!("url = \"{}/chat/completions\"", base.trim_end_matches('/'))), "{cfg}");
+            assert!(cfg.contains("Authorization: Bearer sk-own"), "{cfg}");
+        }
     }
 
     #[test]

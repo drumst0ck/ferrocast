@@ -55,7 +55,7 @@ Ejecuta antes `brew tap`: Homebrew se niega a cargar fórmulas de un tap que no 
 - **[Gestión de ventanas](https://ferrocast.app/es/gestion-de-ventanas-mac/)** con unos 40 diseños, más Kill Process, temporizadores, notas, emoji y Quick Look.
 - **Notas**: notas flotantes en Markdown con imágenes (pegar, arrastrar o Insert Image…; PNG, JPEG, GIF, HEIC y WebP de hasta 20 MB), menú `/`, notas fijadas, exportación, enlaces `ferrocast://`, comandos de IA y dictado. Las notas de una bóveda de Obsidian no se editan en esa ventana.
 - **Idiomas de la interfaz**: inglés, español, alemán, francés, portugués de Brasil, japonés y chino simplificado. Sigue el orden de idiomas de macOS, o Ajustes → General → Idioma. Se guarda en cada Mac y no se sincroniza. Lo que no está traducido vuelve al inglés. Los nombres que escribes y la interfaz de las extensiones de Raycast no se traducen.
-- **[Ask AI](https://ferrocast.app/es/ia-local-mac/)** con Ollama, cualquier servidor compatible con OpenAI, la API de Anthropic, Claude Code o Sign in with ChatGPT.
+- **[Ask AI](https://ferrocast.app/es/ia-local-mac/)** con Ollama, cualquier servidor compatible con OpenAI, la API de Anthropic, OpenCode Go, DeepSeek, Claude Code o Sign in with ChatGPT.
 
 ## Herramientas de archivo
 
@@ -102,7 +102,7 @@ Más: [Alternativa a Raycast](https://ferrocast.app/es/alternativa-a-raycast/) �
 
 ## Ask AI y privacidad
 
-De serie, Ask AI habla con Ollama en tu propio Mac. Puedes apuntarlo a LM Studio, OpenAI o la API de Anthropic (las claves van al Keychain), o usar Claude Code con tu plan de Claude. Sign in with ChatGPT usa el mismo flujo que la CLI Codex de OpenAI; OpenAI no ha autorizado el uso por terceros, así que la API con clave es la vía correcta.
+De serie, Ask AI habla con Ollama en tu propio Mac. Puedes apuntarlo a LM Studio, OpenAI, la API de Anthropic, OpenCode Go o DeepSeek (cada clave va a su propio elemento del Keychain), o usar Claude Code con tu plan de Claude. Sign in with ChatGPT usa el mismo flujo que la CLI Codex de OpenAI; OpenAI no ha autorizado el uso por terceros, así que la API con clave es la vía correcta.
 
 Los datos viven en `~/Library/Application Support/Ferrocast` como JSON sin cifrar (`FERROCAST_DATA_DIR` cambia la ruta). Con la sincronización con iCloud activada (Ajustes → Advanced, desactivada por defecto), los ajustes, snippets, quicklinks, notas, el historial del portapapeles, los chats de Ask AI y los temas propios también se copian a iCloud Drive. Las claves del Llavero se quedan en cada Mac.
 

@@ -2842,7 +2842,11 @@ impl App {
     #[cfg(test)]
     pub(crate) fn write_ai_key(&self, p: ferrocast_core::models::AiProvider, key: &str) -> bool {
         let _ = (p, services::set_ai_key_for as fn(_, &str) -> bool);
-        self.ctx.data_mut(|d| d.get_temp_mut_or_default::<Vec<String>>(Id::new("test-keychain-writes")).push(key.trim().to_string()));
+        self.ctx.data_mut(|d| {
+            d.get_temp_mut_or_default::<Vec<(ferrocast_core::models::AiProvider, String)>>(Id::new("test-keychain-provider-writes"))
+                .push((p, key.trim().to_string()));
+            d.get_temp_mut_or_default::<Vec<String>>(Id::new("test-keychain-writes")).push(key.trim().to_string());
+        });
         self.ctx.data(|d| d.get_temp::<bool>(Id::new("test-keychain-ok"))).unwrap_or(true)
     }
 

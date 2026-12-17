@@ -56,7 +56,7 @@ Si la traducción falla, la página queda exactamente como estaba y tu selecció
 
 ## Motor y modelo
 
-La traducción usa los mismos proveedores que [Ask AI](/es/docs/launcher/ask-ai/): un servidor compatible con OpenAI (con Ollama todo se queda en tu Mac), la API de Anthropic, Sign in with ChatGPT o Claude Code (tu suscripción de ChatGPT o de Claude).
+La traducción usa los mismos proveedores que [Ask AI](/es/docs/launcher/ask-ai/): un servidor compatible con OpenAI (con Ollama todo se queda en tu Mac), la API de Anthropic, OpenCode Go, DeepSeek, Sign in with ChatGPT o Claude Code (tu suscripción de ChatGPT o de Claude).
 
 En Ajustes → Translate → **Engine**:
 

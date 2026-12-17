@@ -103,6 +103,8 @@ fn same_everywhere_plain(s: &str) -> bool {
         "Ollama",
         "OpenAI",
         "OpenAI API",
+        "OpenCode Go",
+        "DeepSeek",
         "Apple",
         "Notion",
         "Obsidian",

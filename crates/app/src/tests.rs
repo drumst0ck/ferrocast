@@ -6950,7 +6950,7 @@ const TRANSLATE_TAB: usize = 5;
 /// Cache an empty model list for every provider so drawing never starts a fetch (no network).
 fn seed_model_lists(app: &mut App) {
     use ferrocast_core::models::AiProvider as P;
-    for p in [P::OpenAiCompatible, P::Anthropic, P::ChatGpt, P::ClaudeCode] {
+    for p in [P::OpenAiCompatible, P::Anthropic, P::ChatGpt, P::ClaudeCode, P::OpenCodeGo, P::DeepSeek] {
         let key = services::models_key(&Settings { ai_provider: p, ..app.settings.clone() });
         app.ai_models.insert(key, Some(Ok(vec![])));
     }
@@ -6988,7 +6988,9 @@ fn auto_js_note_shown(app: &App) -> bool {
 #[test]
 fn the_translate_tab_renders_with_every_provider_in_both_themes_and_changes_nothing() {
     use ferrocast_core::models::AiProvider as P;
-    for provider in [None, Some(P::OpenAiCompatible), Some(P::ChatGpt), Some(P::Anthropic), Some(P::ClaudeCode)] {
+    for provider in
+        [None, Some(P::OpenAiCompatible), Some(P::ChatGpt), Some(P::Anthropic), Some(P::ClaudeCode), Some(P::OpenCodeGo), Some(P::DeepSeek)]
+    {
         for theme in [egui::ThemePreference::Dark, egui::ThemePreference::Light] {
             let mut app = translate_tab_app();
             app.ctx.set_theme(theme);
@@ -7018,8 +7020,8 @@ fn general_and_ai_tabs_no_longer_draw_the_translation_rows() {
     // the 5-cell Translation engine bar; Widgets has only the weather unit bar.
     assert_eq!(tab_bars(0), vec![3, 4, 4, 4, 2, 3], "General: theme, convert, tools, actions, update install, sensitivity");
     assert_eq!(tab_bars(1), vec![2], "Widgets: only the weather unit bar");
-    assert_eq!(tab_bars(4), vec![4], "AI: only the chat provider bar");
-    assert_eq!(tab_bars(5), vec![3, 4, 5], "Translate: wheel key, after translating, provider");
+    assert_eq!(tab_bars(4), vec![6], "AI: only the chat provider bar");
+    assert_eq!(tab_bars(5), vec![3, 4, 7], "Translate: wheel key, after translating, provider");
 }
 
 #[test]
@@ -7044,11 +7046,19 @@ fn scripts_and_advanced_tabs_keep_rendering_at_their_new_numbers() {
 #[test]
 fn clicking_each_provider_cell_selects_it() {
     use ferrocast_core::models::AiProvider as P;
-    let want = [None, Some(P::OpenAiCompatible), Some(P::ChatGpt), Some(P::Anthropic), Some(P::ClaudeCode)];
+    let want = [
+        None,
+        Some(P::OpenAiCompatible),
+        Some(P::ChatGpt),
+        Some(P::Anthropic),
+        Some(P::ClaudeCode),
+        Some(P::OpenCodeGo),
+        Some(P::DeepSeek),
+    ];
     for (cell, want) in want.into_iter().enumerate() {
         let mut app = translate_tab_app();
         app.settings.translate_provider = if want == Some(P::ChatGpt) { None } else { Some(P::ChatGpt) };
-        let cells = reach_bar(&mut app, 5).expect("the provider bar is reachable");
+        let cells = reach_bar(&mut app, 7).expect("the provider bar is reachable");
         click_at(&mut app, cells[cell].center());
         assert_eq!(app.settings.translate_provider, want, "cell {cell}");
     }
@@ -7121,15 +7131,57 @@ fn switching_the_translation_provider_resets_the_model() {
     let mut app = translate_tab_app();
     app.settings.translate_provider = Some(P::ChatGpt);
     app.settings.translate_model = "gpt-6-sol".into();
-    let cells = reach_bar(&mut app, 5).unwrap();
+    let cells = reach_bar(&mut app, 7).unwrap();
     click_at(&mut app, cells[4].center()); // Claude Code
     assert_eq!(app.settings.translate_provider, Some(P::ClaudeCode));
     assert_eq!(app.settings.translate_model, "", "a stale model name is never sent to another provider");
     // clicking the already selected provider keeps a chosen model
     app.settings.translate_model = "opus".into();
-    let cells = reach_bar(&mut app, 5).unwrap();
+    let cells = reach_bar(&mut app, 7).unwrap();
     click_at(&mut app, cells[4].center());
     assert_eq!(app.settings.translate_model, "opus");
+    // OpenCode Go and DeepSeek are in the provider row too
+    let cells = reach_bar(&mut app, 7).unwrap();
+    click_at(&mut app, cells[5].center());
+    assert_eq!(app.settings.translate_provider, Some(P::OpenCodeGo));
+    let cells = reach_bar(&mut app, 7).unwrap();
+    click_at(&mut app, cells[6].center());
+    assert_eq!(app.settings.translate_provider, Some(P::DeepSeek));
+}
+
+#[test]
+fn the_ai_tab_model_fetches_and_saves_the_new_providers_own_fields() {
+    use ferrocast_core::models::AiProvider as P;
+    for (p, id, initial_other_word) in [(P::OpenCodeGo, "opencodego", "chat-m"), (P::DeepSeek, "deepseek", "chat-m")] {
+        let mut app = settings_app(4, egui::ThemePreference::Dark);
+        app.settings.ai_provider = p;
+        app.settings.ai_model = initial_other_word.into();
+        let k = services::models_key(&Settings { ai_provider: p, ..app.settings.clone() });
+        app.ai_models.insert(k, Some(Ok(vec!["listed-one".into(), "listed-two".into()])));
+        let items = open_model_combo(&mut app, id);
+        assert!(items.iter().any(|(l, _)| l == "listed-two"), "{p:?}: listed model appears: {items:?}");
+        let (_, r) = items.iter().find(|(l, _)| l == "listed-two").unwrap();
+        click_at(&mut app, r.center());
+        match p {
+            P::OpenCodeGo => assert_eq!(app.settings.opencode_go_model, "listed-two"),
+            P::DeepSeek => assert_eq!(app.settings.deepseek_model, "listed-two"),
+            _ => unreachable!(),
+        }
+        assert_eq!(app.settings.ai_model, initial_other_word, "{p:?}: the OpenAI-compatible model is untouched");
+        let _ = std::fs::remove_dir_all(&app.store.root);
+    }
+}
+
+#[test]
+fn the_chat_provider_menu_lists_the_new_providers_when_their_keys_are_saved() {
+    use ferrocast_core::models::AiProvider as P;
+    let active = active_chat_providers(&[1, 0, 0, 0, 1, 1]);
+    assert_eq!(active.iter().map(|(p, _)| *p).collect::<Vec<_>>(), vec![P::OpenAiCompatible, P::OpenCodeGo, P::DeepSeek]);
+    assert_eq!(active.iter().map(|(_, n)| *n).collect::<Vec<_>>(), vec!["OpenAI-compatible", "OpenCode Go", "DeepSeek"]);
+    let opencode = Settings { ai_provider: P::OpenCodeGo, opencode_go_model: "qwen-coder".into(), ..Default::default() };
+    assert_eq!(chat_provider_label(&opencode), "OpenCode Go · qwen-coder");
+    let deepseek = Settings { ai_provider: P::DeepSeek, deepseek_model: String::new(), ..Default::default() };
+    assert_eq!(chat_provider_label(&deepseek), "DeepSeek · deepseek-chat");
 }
 
 // ---- SD1: Settings row and control system
@@ -7201,7 +7253,7 @@ fn the_last_row_of_a_settings_card_has_no_separator_under_it() {
 fn every_settings_text_field_and_combo_goes_through_the_field_helper() {
     use ferrocast_core::models::AiProvider as P;
     // (tab, chat provider, translate provider) -> expected (text fields, combos, drag fields)
-    let cases: [(usize, P, Option<P>, usize, usize, usize); 14] = [
+    let cases: [(usize, P, Option<P>, usize, usize, usize); 16] = [
         (0, P::OpenAiCompatible, None, 1, 2, 0),
         (1, P::OpenAiCompatible, None, 3, 0, 0),
         (2, P::OpenAiCompatible, None, 0, 1, 0),
@@ -7210,6 +7262,8 @@ fn every_settings_text_field_and_combo_goes_through_the_field_helper() {
         (4, P::Anthropic, None, 1, 1, 0),
         (4, P::ChatGpt, None, 0, 1, 0),
         (4, P::ClaudeCode, None, 0, 1, 0),
+        (4, P::OpenCodeGo, None, 1, 1, 0),
+        (4, P::DeepSeek, None, 1, 1, 0),
         (5, P::OpenAiCompatible, Some(P::ChatGpt), 1, 1, 0),
         (6, P::OpenAiCompatible, None, 1, 2, 0),
         (7, P::OpenAiCompatible, None, 0, 1, 0),
@@ -7612,7 +7666,7 @@ fn sd3_an_unknown_query_shows_the_empty_state() {
 fn sd3_every_drawn_row_is_indexed_and_every_entry_is_drawn() {
     use ferrocast_core::models::AiProvider as P;
     use ferrocast_core::settings_index::ENTRIES;
-    let all = [P::OpenAiCompatible, P::ChatGpt, P::Anthropic, P::ClaudeCode];
+    let all = [P::OpenAiCompatible, P::ChatGpt, P::Anthropic, P::ClaudeCode, P::OpenCodeGo, P::DeepSeek];
     let mut drawn: Vec<(usize, String)> = vec![];
     let mut collect = |app: &mut App| {
         seed_model_lists(app);
@@ -7628,7 +7682,9 @@ fn sd3_every_drawn_row_is_indexed_and_every_entry_is_drawn() {
         app.settings.ai_provider = p;
         collect(&mut app);
     }
-    for tp in [None, Some(P::OpenAiCompatible), Some(P::ChatGpt), Some(P::Anthropic), Some(P::ClaudeCode)] {
+    for tp in
+        [None, Some(P::OpenAiCompatible), Some(P::ChatGpt), Some(P::Anthropic), Some(P::ClaudeCode), Some(P::OpenCodeGo), Some(P::DeepSeek)]
+    {
         let mut app = settings_app(5, egui::ThemePreference::Dark);
         app.settings.translate_provider = tp;
         collect(&mut app);
@@ -7857,9 +7913,9 @@ fn apple_tab(available: bool) -> App {
 fn the_apple_segment_exists_only_where_apple_translation_can_run() {
     let provider_bar = |bars: &[usize]| bars.iter().copied().filter(|n| *n >= 5).collect::<Vec<_>>();
     APPLE_AVAILABLE.with(|a| a.set(false));
-    assert_eq!(provider_bar(&tab_bars(TRANSLATE_TAB)), vec![5], "Same as chat plus four providers");
+    assert_eq!(provider_bar(&tab_bars(TRANSLATE_TAB)), vec![7], "Same as chat plus six providers");
     APPLE_AVAILABLE.with(|a| a.set(true));
-    assert_eq!(provider_bar(&tab_bars(TRANSLATE_TAB)), vec![6], "Apple joins them");
+    assert_eq!(provider_bar(&tab_bars(TRANSLATE_TAB)), vec![8], "Apple joins them");
 }
 
 #[test]
@@ -7972,6 +8028,10 @@ fn sd4_ai_readiness_texts() {
     assert_eq!(ai_readiness(P::ChatGpt, true, false, true), (K::Warn, "Not signed in"));
     assert_eq!(ai_readiness(P::ClaudeCode, false, false, true), (K::Ok, "Claude Code found"));
     assert_eq!(ai_readiness(P::ClaudeCode, true, true, false), (K::Error, "Claude Code not found"));
+    for p in [P::OpenCodeGo, P::DeepSeek] {
+        assert_eq!(ai_readiness(p, true, false, false), (K::Ok, "Key stored"), "{p:?}");
+        assert_eq!(ai_readiness(p, false, true, true), (K::Warn, "Not configured"), "{p:?}");
+    }
     assert_eq!(StatusKind::Ok.name(), "ok");
 }
 
@@ -7993,6 +8053,10 @@ fn sd4_the_ai_tab_shows_one_readiness_chip_per_provider() {
     assert_eq!(sd4_ai_chips(P::OpenAiCompatible, false, false), vec![sd4_chip("neutral", "No key set")]);
     assert_eq!(sd4_ai_chips(P::Anthropic, true, false), vec![sd4_chip("ok", "Key stored")]);
     assert_eq!(sd4_ai_chips(P::Anthropic, false, false), vec![sd4_chip("warn", "Not configured")]);
+    for p in [P::OpenCodeGo, P::DeepSeek] {
+        assert_eq!(sd4_ai_chips(p, true, false), vec![sd4_chip("ok", "Key stored")], "{p:?}");
+        assert_eq!(sd4_ai_chips(p, false, false), vec![sd4_chip("warn", "Not configured")], "{p:?}");
+    }
     assert_eq!(sd4_ai_chips(P::ChatGpt, false, true), vec![sd4_chip("ok", "Signed in")]);
     assert_eq!(sd4_ai_chips(P::ChatGpt, false, false), vec![sd4_chip("warn", "Not signed in")]);
     let claude = if services::claude_code_path().is_some() {
@@ -17410,7 +17474,7 @@ mod i18n_ui {
     /// Text that reads the same in every language: brand and product names, example values, URLs,
     /// paths and units. It is shown as is, so it has no row in the table.
     fn same_everywhere(s: &str) -> bool {
-        const NAMES: [&str; 14] = [
+        const NAMES: [&str; 16] = [
             "Anthropic",
             "ChatGPT",
             "Claude Code",
@@ -17418,6 +17482,8 @@ mod i18n_ui {
             "Ollama",
             "OpenAI",
             "OpenAI API",
+            "OpenCode Go",
+            "DeepSeek",
             "Apple",
             "Notion",
             "Obsidian",
