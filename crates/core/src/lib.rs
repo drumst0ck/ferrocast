@@ -23,6 +23,7 @@ pub mod extensions;
 pub mod finder_enter;
 pub mod frame;
 pub mod fuzzy;
+pub mod github;
 pub mod i18n;
 pub mod import;
 pub mod launch;
