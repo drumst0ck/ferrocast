@@ -66,7 +66,7 @@ impl WeatherCondition {
             61 | 63 | 65 => WeatherCondition::Rain,
             66 | 67 => WeatherCondition::FreezingRain,
             71 | 73 | 75 | 77 => WeatherCondition::Snow,
-            80 | 81 | 82 => WeatherCondition::RainShowers,
+            80..=82 => WeatherCondition::RainShowers,
             85 | 86 => WeatherCondition::SnowShowers,
             95 | 96 | 99 => WeatherCondition::Thunderstorm,
             _ => WeatherCondition::Unknown,
@@ -373,9 +373,11 @@ mod tests {
 
     const NOW: i64 = 1_700_000_000;
 
+    type Reply = Box<dyn Fn(&str) -> Result<HttpResponse, TransportError>>;
+
     struct MockTransport {
         calls: RefCell<Vec<String>>,
-        reply: Box<dyn Fn(&str) -> Result<HttpResponse, TransportError>>,
+        reply: Reply,
     }
 
     impl MockTransport {

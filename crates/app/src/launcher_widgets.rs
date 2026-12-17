@@ -413,6 +413,7 @@ pub fn layout(shell: Rect, widgets: &[Widget]) -> HomeLayout {
 }
 
 /// Chrome rectangles recorded for the headless test hook (header lives in draw.rs).
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug)]
 pub struct ChromeRects {
     pub shell: Rect,
@@ -1052,6 +1053,7 @@ fn paint_tile_header_base(p: &egui::Painter, g: &Glass, rect: Rect, widget: Widg
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint_tile_content(
     ui: &mut Ui,
     g: &Glass,
@@ -1116,6 +1118,7 @@ fn paint_lifted_tile(ui: &mut Ui, g: &Glass, rect: Rect, widget: Widget, index: 
     let _ = paint_tile_content(ui, g, index, rect, widget, state, &mut dummy, false);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_widget_menu(
     ui: &mut Ui,
     g: &Glass,
@@ -1376,7 +1379,7 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
     }
     #[cfg(test)]
     {
-        let mut hook = hook(&ui.ctx()).unwrap_or_else(|| HomeHook {
+        let mut hook = hook(ui.ctx()).unwrap_or_else(|| HomeHook {
             shell,
             header: layout.header,
             logo: Rect::NOTHING,
@@ -1834,7 +1837,7 @@ fn group_thousands(digits: &str) -> String {
     let mut out = String::new();
     let len = digits.len();
     for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (len - i) % 3 == 0 {
+        if i > 0 && (len - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);
@@ -3929,6 +3932,7 @@ enum MediaGlyph {
     Next,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn detail_media_control(
     ui: &mut Ui,
     g: &Glass,

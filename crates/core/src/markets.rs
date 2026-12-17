@@ -419,9 +419,12 @@ mod tests {
 
     const NOW: i64 = 1_700_000_000;
 
+    type Reply = Box<dyn Fn(&str) -> Result<HttpResponse, TransportError>>;
+    type CryptoCoin<'a> = (&'a str, &'a str, &'a str, f64, f64, Vec<f64>);
+
     struct MockTransport {
         calls: RefCell<Vec<String>>,
-        reply: Box<dyn Fn(&str) -> Result<HttpResponse, TransportError>>,
+        reply: Reply,
     }
 
     impl MockTransport {
@@ -471,7 +474,7 @@ mod tests {
         .to_string()
     }
 
-    fn crypto_body(ids: &[(&str, &str, &str, f64, f64, Vec<f64>)]) -> String {
+    fn crypto_body(ids: &[CryptoCoin<'_>]) -> String {
         let coins: Vec<_> = ids
             .iter()
             .map(|(id, symbol, name, price, change, spark)| {
@@ -606,7 +609,7 @@ mod tests {
             "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin,ethereum,solana&order=market_cap_desc&sparkline=true&price_change_percentage=24h"
         );
         assert_eq!(coingecko_markets_url(&[]), Err(MarketsError::InvalidConfig));
-        assert_eq!(coingecko_markets_url(&["BTC".into()]).unwrap().contains("ids=bitcoin"), true);
+        assert!(coingecko_markets_url(&["BTC".into()]).unwrap().contains("ids=bitcoin"));
     }
 
     #[test]

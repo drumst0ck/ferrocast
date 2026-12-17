@@ -1087,7 +1087,7 @@ mod tests {
     fn notes_summary_bounds_zero_short_and_oversized_limits_per_section() {
         let mut notes = Vec::new();
         for i in 0..8 {
-            notes.push(note(&format!("p{i}"), &format!("Pinned {i}"), i, Some(100 + i as i64), None));
+            notes.push(note(&format!("p{i}"), &format!("Pinned {i}"), i, Some(100 + i), None));
         }
         for i in 0..8 {
             notes.push(note(&format!("r{i}"), &format!("Recent {i}"), 1000 + i as i64, None, None));

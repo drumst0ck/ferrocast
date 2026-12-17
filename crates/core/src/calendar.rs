@@ -261,7 +261,7 @@ pub fn group_by_local_day(events: &[CalendarEvent]) -> Vec<ScheduleDay> {
 }
 
 /// Earliest event that has not ended at `now` (an in-progress event wins over later ones).
-pub fn next_event<'a>(events: &'a [CalendarEvent], now: i64) -> Option<&'a CalendarEvent> {
+pub fn next_event(events: &[CalendarEvent], now: i64) -> Option<&CalendarEvent> {
     events.iter().filter(|event| event.end > now).min_by(|a, b| {
         a.start.cmp(&b.start).then_with(|| a.end.cmp(&b.end)).then_with(|| a.id.cmp(&b.id)).then_with(|| a.title.cmp(&b.title))
     })
