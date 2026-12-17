@@ -94,7 +94,6 @@ impl GitHubRuntime {
         }
     }
 
-    #[allow(dead_code)]
     pub fn retry(&mut self, kind: GitHubSourceKind, now: Instant) -> Option<u64> {
         self.refresh(kind, now)
     }
@@ -104,17 +103,14 @@ impl GitHubRuntime {
         self.ensure(GitHubSourceKind::Viewer, now)
     }
 
-    #[allow(dead_code)]
     pub fn ensure_pull_requests(&mut self, now: Instant) -> Option<u64> {
         self.ensure(GitHubSourceKind::PullRequests, now)
     }
 
-    #[allow(dead_code)]
     pub fn ensure_notifications(&mut self, now: Instant) -> Option<u64> {
         self.ensure(GitHubSourceKind::Notifications, now)
     }
 
-    #[allow(dead_code)]
     pub fn ensure_repositories(&mut self, now: Instant) -> Option<u64> {
         self.ensure(GitHubSourceKind::Repositories, now)
     }

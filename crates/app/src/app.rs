@@ -148,6 +148,11 @@ pub fn zip_target() -> ferrocast_core::convert::Target {
     ferrocast_core::convert::Target { ext: "zip", label: "ZIP", engine: ferrocast_core::convert::Engine::Archive, needs: None }
 }
 
+fn github_safe_url(url: &str) -> Option<&str> {
+    let trimmed = url.trim();
+    (trimmed.starts_with("https://") && !trimmed.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(trimmed)
+}
+
 pub fn clock(secs: f64) -> String {
     let s = if secs.is_finite() && secs > 0.0 { secs as u64 } else { 0 };
     format!("{}:{:02}", s / 60, s % 60)
@@ -2239,6 +2244,25 @@ impl App {
             snapshot: self.widget_runtime.markets.snapshot.clone(),
             error: self.widget_runtime.markets.error,
         };
+        let gh = self.github_runtime();
+        let github_pull_requests = launcher_widgets::GitHubCard {
+            data: gh.pull_requests.data.clone(),
+            error: gh.pull_requests.error.clone(),
+            loading: gh.pull_requests.loading,
+            token_source: gh.pull_requests.token_source,
+        };
+        let github_notifications = launcher_widgets::GitHubCard {
+            data: gh.notifications.data.clone(),
+            error: gh.notifications.error.clone(),
+            loading: gh.notifications.loading,
+            token_source: gh.notifications.token_source,
+        };
+        let github_repositories = launcher_widgets::GitHubCard {
+            data: gh.repositories.data.clone(),
+            error: gh.repositories.error.clone(),
+            loading: gh.repositories.loading,
+            token_source: gh.repositories.token_source,
+        };
         launcher_widgets::HomeState {
             widgets: self.settings.launcher_widgets.iter().filter_map(|widget| widget.as_native()).collect(),
             widget_widths: self.settings.launcher_widget_widths.clone(),
@@ -2253,6 +2277,9 @@ impl App {
             weather,
             calendar,
             markets,
+            github_pull_requests,
+            github_notifications,
+            github_repositories,
             detail: self.widget_runtime.detail,
             edit: self.widget_runtime.edit,
             now,
@@ -2389,6 +2416,45 @@ impl App {
                     self.commit_settings(s);
                 }
             }
+            HomeAction::RetryGitHub(kind) => {
+                let _ = self.retry_github(kind, Instant::now());
+            }
+            HomeAction::OpenGitHubSettings => {
+                launcher_widgets::clear_widget_interaction(&self.ctx);
+                self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), draw::INTEGRATIONS_TAB));
+                self.widget_runtime.detail = None;
+                self.push(View::Settings);
+            }
+            HomeAction::OpenGitHubUrl(url) => {
+                if let Some(safe) = github_safe_url(&url) {
+                    notion_io::open_url(safe);
+                    self.hide();
+                    self.reset_to_root();
+                }
+            }
+            HomeAction::CopyGitHubUrl(url) => {
+                if let Some(safe) = github_safe_url(&url) {
+                    notion_io::write_clipboard(safe);
+                    self.shared.mark_clipboard_write();
+                    self.toast("Copied to Clipboard");
+                }
+            }
+        }
+    }
+
+    fn ensure_github_widget(&mut self, widget: ferrocast_core::widgets::Widget, now: Instant) {
+        use ferrocast_core::widgets::Widget;
+        match widget {
+            Widget::GitHubPullRequests => {
+                let _ = self.ensure_github_pull_requests(now);
+            }
+            Widget::GitHubNotifications => {
+                let _ = self.ensure_github_notifications(now);
+            }
+            Widget::GitHubRepositories => {
+                let _ = self.ensure_github_repositories(now);
+            }
+            _ => {}
         }
     }
 
@@ -2411,6 +2477,11 @@ impl App {
                 || matches!(detail, Some(Widget::MySchedule | Widget::NextEvent));
         if needs_calendar {
             self.calendar_tick(now);
+        }
+        for widget in [Widget::GitHubPullRequests, Widget::GitHubNotifications, Widget::GitHubRepositories] {
+            if self.settings.launcher_widgets.contains(widget) || detail == Some(widget) {
+                self.ensure_github_widget(widget, now);
+            }
         }
         self.github_tick(now);
     }
@@ -2840,7 +2911,6 @@ impl App {
     // ------------------------------------------------------------ GitHub (Settings → Integrations)
 
     /// Read-only access to the GitHub runtime for native GitHub widgets.
-    #[allow(dead_code)]
     pub(crate) fn github_runtime(&self) -> &crate::github_ctl::GitHubRuntime {
         &self.github
     }
@@ -2860,7 +2930,6 @@ impl App {
     }
 
     /// Retry a source after an error, ignoring the error backoff.
-    #[allow(dead_code)]
     pub(crate) fn retry_github(&mut self, kind: crate::github_ctl::GitHubSourceKind, now: Instant) -> Option<u64> {
         let request = self.github.retry(kind, now)?;
         self.spawn_github_request(kind, request);
@@ -2872,19 +2941,22 @@ impl App {
         self.ensure_github(crate::github_ctl::GitHubSourceKind::Viewer, now)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn ensure_github_pull_requests(&mut self, now: Instant) -> Option<u64> {
-        self.ensure_github(crate::github_ctl::GitHubSourceKind::PullRequests, now)
+        let request = self.github.ensure_pull_requests(now)?;
+        self.spawn_github_request(crate::github_ctl::GitHubSourceKind::PullRequests, request);
+        Some(request)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn ensure_github_notifications(&mut self, now: Instant) -> Option<u64> {
-        self.ensure_github(crate::github_ctl::GitHubSourceKind::Notifications, now)
+        let request = self.github.ensure_notifications(now)?;
+        self.spawn_github_request(crate::github_ctl::GitHubSourceKind::Notifications, request);
+        Some(request)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn ensure_github_repositories(&mut self, now: Instant) -> Option<u64> {
-        self.ensure_github(crate::github_ctl::GitHubSourceKind::Repositories, now)
+        let request = self.github.ensure_repositories(now)?;
+        self.spawn_github_request(crate::github_ctl::GitHubSourceKind::Repositories, request);
+        Some(request)
     }
 
     fn spawn_github_request(&mut self, kind: crate::github_ctl::GitHubSourceKind, request: u64) {
@@ -2905,7 +2977,6 @@ impl App {
     }
 
     /// Invalidate cached GitHub data and in-flight requests after a token change or clear.
-    #[allow(dead_code)]
     pub(crate) fn github_invalidate(&mut self) {
         self.github.reset_on_token_change();
     }
@@ -2924,7 +2995,7 @@ impl App {
             return;
         }
         self.ctx.data_mut(|d| d.insert_temp(Id::new("github_has_token"), true));
-        self.github.reset_on_token_change();
+        self.github_invalidate();
         self.start_github_viewer();
         self.toast("GitHub token saved to Keychain");
     }
@@ -2938,7 +3009,7 @@ impl App {
             return false;
         }
         self.ctx.data_mut(|d| d.insert_temp(Id::new("github_has_token"), false));
-        self.github.reset_on_token_change();
+        self.github_invalidate();
         self.toast("GitHub token removed");
         true
     }

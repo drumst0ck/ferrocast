@@ -35,11 +35,20 @@ pub enum Widget {
     NextEvent,
     /// Combined stocks and crypto card; persisted id `"markets"`.
     Markets,
+    /// Open pull requests authored by, reviewing for, or assigned to the user.
+    #[serde(rename = "github_pull_requests")]
+    GitHubPullRequests,
+    /// Unread GitHub notifications.
+    #[serde(rename = "github_notifications")]
+    GitHubNotifications,
+    /// Recently updated GitHub repositories.
+    #[serde(rename = "github_repositories")]
+    GitHubRepositories,
 }
 
 impl Widget {
     /// Every supported widget kind, in catalog order.
-    pub const ALL: [Widget; 9] = [
+    pub const ALL: [Widget; 12] = [
         Widget::RecentCommand,
         Widget::Activity,
         Widget::NowPlaying,
@@ -49,6 +58,9 @@ impl Widget {
         Widget::MySchedule,
         Widget::NextEvent,
         Widget::Markets,
+        Widget::GitHubPullRequests,
+        Widget::GitHubNotifications,
+        Widget::GitHubRepositories,
     ];
 
     /// The original three cards, selected by default and in the default display order.
@@ -66,6 +78,9 @@ impl Widget {
             Widget::MySchedule => "my_schedule",
             Widget::NextEvent => "next_event",
             Widget::Markets => "markets",
+            Widget::GitHubPullRequests => "github_pull_requests",
+            Widget::GitHubNotifications => "github_notifications",
+            Widget::GitHubRepositories => "github_repositories",
         }
     }
 
@@ -81,6 +96,9 @@ impl Widget {
             "my_schedule" => Some(Widget::MySchedule),
             "next_event" => Some(Widget::NextEvent),
             "markets" => Some(Widget::Markets),
+            "github_pull_requests" => Some(Widget::GitHubPullRequests),
+            "github_notifications" => Some(Widget::GitHubNotifications),
+            "github_repositories" => Some(Widget::GitHubRepositories),
             _ => None,
         }
     }
@@ -770,9 +788,22 @@ mod tests {
         let ids: Vec<_> = Widget::ALL.iter().map(|w| w.id()).collect();
         assert_eq!(
             ids,
-            ["recent_command", "activity", "now_playing", "notes", "recent_chats", "weather", "my_schedule", "next_event", "markets"]
+            [
+                "recent_command",
+                "activity",
+                "now_playing",
+                "notes",
+                "recent_chats",
+                "weather",
+                "my_schedule",
+                "next_event",
+                "markets",
+                "github_pull_requests",
+                "github_notifications",
+                "github_repositories",
+            ]
         );
-        assert_eq!(Widget::ALL.len(), 9, "the markets widget is the ninth catalog entry");
+        assert_eq!(Widget::ALL.len(), 12, "the three GitHub widgets follow Markets in the catalog");
         for kind in Widget::ALL {
             assert_eq!(Widget::from_id(kind.id()), Some(kind));
             assert_eq!(serde_json::to_string(&kind).unwrap(), format!(r#""{}""#, kind.id()));
@@ -783,6 +814,40 @@ mod tests {
         assert_eq!(Widgets::all(), Widgets::default(), "all() keeps the original default selection for existing callers");
         assert_eq!(Widgets::MAX, 4);
         assert_eq!(MAX_WIDGETS, 4);
+    }
+
+    #[test]
+    fn github_widgets_round_trip_ids_without_changing_defaults_cap_or_legacy_arrays() {
+        assert_eq!(Widget::GitHubPullRequests.id(), "github_pull_requests");
+        assert_eq!(Widget::GitHubNotifications.id(), "github_notifications");
+        assert_eq!(Widget::GitHubRepositories.id(), "github_repositories");
+        for kind in [Widget::GitHubPullRequests, Widget::GitHubNotifications, Widget::GitHubRepositories] {
+            assert_eq!(Widget::from_id(kind.id()), Some(kind));
+            assert_eq!(Widget::from_id(&format!("music_{}", kind.id())), None);
+            assert_eq!(serde_json::to_string(&kind).unwrap(), format!(r#""{}""#, kind.id()));
+            assert_eq!(WidgetRef::from_key(kind.id()), Some(WidgetRef::native(kind)));
+            assert_eq!(WidgetRef::native(kind).key(), kind.id());
+        }
+        assert_eq!(Widget::ALL[9..], [Widget::GitHubPullRequests, Widget::GitHubNotifications, Widget::GitHubRepositories]);
+        assert_eq!(Widget::DEFAULT, [Widget::RecentCommand, Widget::Activity, Widget::NowPlaying]);
+        assert_eq!(Widgets::default().as_slice(), &Widget::DEFAULT);
+        assert_eq!(Widgets::MAX, 4);
+
+        let legacy: Widgets = serde_json::from_str(r#"["music","activity"]"#).unwrap();
+        assert_eq!(serde_json::to_string(&legacy).unwrap(), r#"["now_playing","activity"]"#);
+
+        let github: Widgets =
+            serde_json::from_str(r#"["markets","github_pull_requests","github_notifications","github_repositories","weather"]"#).unwrap();
+        assert_eq!(
+            github.as_slice(),
+            &[Widget::Markets, Widget::GitHubPullRequests, Widget::GitHubNotifications, Widget::GitHubRepositories,],
+            "the four-card cap still keeps unique cards in declared order"
+        );
+        assert_eq!(
+            serde_json::to_string(&github).unwrap(),
+            r#"["markets","github_pull_requests","github_notifications","github_repositories"]"#
+        );
+        assert_eq!(serde_json::to_string(&Widgets::default()).unwrap(), r#"["recent_command","activity","now_playing"]"#);
     }
 
     #[test]

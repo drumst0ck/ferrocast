@@ -4,10 +4,13 @@
 //! `ferrocast_core::widgets`; media playback goes through the existing notch player command
 //! effect. Nothing here polls, spawns threads or runs a command on its own.
 
+use crate::github_ctl::GitHubSourceKind;
+use crate::secrets::GitHubTokenSource;
 use crate::ui::Palette;
 use egui::epaint::{RectShape, Vertex};
 use egui::{Align2, Color32, Context, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2};
 use ferrocast_core::calendar::{AccessStatus, CalendarError, CalendarEvent};
+use ferrocast_core::github::{GitHubError, NotificationThread, Repository, SearchPage};
 use ferrocast_core::i18n::{tr, trf};
 use ferrocast_core::nowplaying::{Media, PlayState};
 use ferrocast_core::placeholders::format_unicode;
@@ -177,6 +180,39 @@ pub struct MarketsCard {
     pub error: Option<MarketsError>,
 }
 
+/// One GitHub widget card fed by the async GitHub runtime. Signed out means no token source and no
+/// data nor error yet, or an Unauthorized response: both show the actionable Settings setup state.
+#[derive(Clone, Debug)]
+pub struct GitHubCard<T> {
+    pub data: Option<T>,
+    pub error: Option<GitHubError>,
+    pub loading: bool,
+    pub token_source: GitHubTokenSource,
+}
+
+impl<T> Default for GitHubCard<T> {
+    fn default() -> Self {
+        Self { data: None, error: None, loading: false, token_source: GitHubTokenSource::None }
+    }
+}
+
+impl<T> GitHubCard<T> {
+    pub fn signed_out(&self) -> bool {
+        matches!(self.error, Some(GitHubError::Unauthorized))
+            || (self.token_source == GitHubTokenSource::None && self.data.is_none() && self.error.is_none() && !self.loading)
+    }
+}
+
+/// Async state of the GitHub source backing a native GitHub widget, if `widget` is one.
+pub fn github_source_kind(widget: Widget) -> Option<GitHubSourceKind> {
+    match widget {
+        Widget::GitHubPullRequests => Some(GitHubSourceKind::PullRequests),
+        Widget::GitHubNotifications => Some(GitHubSourceKind::Notifications),
+        Widget::GitHubRepositories => Some(GitHubSourceKind::Repositories),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct CalendarCard {
     pub status: Option<AccessStatus>,
@@ -202,6 +238,9 @@ pub struct HomeState {
     pub weather: WeatherCard,
     pub calendar: CalendarCard,
     pub markets: MarketsCard,
+    pub github_pull_requests: GitHubCard<SearchPage>,
+    pub github_notifications: GitHubCard<Vec<NotificationThread>>,
+    pub github_repositories: GitHubCard<Vec<Repository>>,
     pub detail: Option<Widget>,
     pub edit: bool,
     pub now: i64,
@@ -284,6 +323,14 @@ pub enum HomeAction {
     RemoveWidget(Widget),
     /// Persist a snapped width override for a native widget card.
     ResizeWidget(Widget, u8),
+    /// Retry or refresh one GitHub data source.
+    RetryGitHub(GitHubSourceKind),
+    /// Open Settings → Integrations on the GitHub token section.
+    OpenGitHubSettings,
+    /// Open a GitHub item URL in the default browser.
+    OpenGitHubUrl(String),
+    /// Copy a GitHub item URL to the clipboard.
+    CopyGitHubUrl(String),
 }
 
 #[derive(Clone, Debug)]
@@ -1024,6 +1071,7 @@ fn widget_settings_action(widget: Widget, state: &HomeState) -> Option<HomeActio
     match widget {
         Widget::Weather => Some(HomeAction::OpenWeatherSettings),
         Widget::Markets => Some(HomeAction::OpenMarketsSettings),
+        Widget::GitHubPullRequests | Widget::GitHubNotifications | Widget::GitHubRepositories => Some(HomeAction::OpenGitHubSettings),
         Widget::NowPlaying => Some(HomeAction::OpenMediaSettings),
         Widget::MySchedule | Widget::NextEvent if state.calendar.status != Some(AccessStatus::Authorized) => {
             Some(HomeAction::OpenCalendarSettings)
@@ -1299,6 +1347,9 @@ fn paint_tile_content(
         Widget::RecentChats => {
             draw_recent_chats_tile(ui, g, rect, state);
             None
+        }
+        Widget::GitHubPullRequests | Widget::GitHubNotifications | Widget::GitHubRepositories => {
+            draw_github_tile(ui, g, index, rect, widget, state, rec, interactive)
         }
     }
 }
@@ -1978,7 +2029,23 @@ fn body_action(widget: Widget, state: &HomeState) -> Option<HomeAction> {
             })
         }
         Widget::Markets => Some(HomeAction::OpenDetail(Widget::Markets)),
+        Widget::GitHubPullRequests | Widget::GitHubNotifications | Widget::GitHubRepositories => {
+            if github_card_signed_out(widget, state) {
+                Some(HomeAction::OpenGitHubSettings)
+            } else {
+                Some(HomeAction::OpenDetail(widget))
+            }
+        }
         other => Some(HomeAction::OpenDetail(other)),
+    }
+}
+
+fn github_card_signed_out(widget: Widget, state: &HomeState) -> bool {
+    match widget {
+        Widget::GitHubPullRequests => state.github_pull_requests.signed_out(),
+        Widget::GitHubNotifications => state.github_notifications.signed_out(),
+        Widget::GitHubRepositories => state.github_repositories.signed_out(),
+        _ => false,
     }
 }
 
@@ -2092,6 +2159,7 @@ fn paint_tile_icon(p: &egui::Painter, widget: Widget, c: Pos2, color: Color32) {
             ));
         }
         Widget::Markets => paint_markets_glyph(p, c, 10.5, color),
+        Widget::GitHubPullRequests | Widget::GitHubNotifications | Widget::GitHubRepositories => paint_github_glyph(p, c, 10.5, color),
     }
 }
 
@@ -2102,6 +2170,17 @@ fn paint_markets_glyph(p: &egui::Painter, c: Pos2, size: f32, color: Color32) {
     p.add(egui::Shape::line(vec![at(-5.0, -4.5), at(-5.0, 4.5), at(5.0, 4.5)], s));
     p.add(egui::Shape::line(vec![at(-3.4, 2.2), at(-0.8, -0.5), at(1.2, -1.2), at(4.4, -4.0)], s));
     p.add(egui::Shape::line(vec![at(2.2, -4.0), at(4.4, -4.0), at(4.4, -1.8)], s));
+}
+
+fn paint_github_glyph(p: &egui::Painter, c: Pos2, size: f32, color: Color32) {
+    let s = Stroke::new((size * 0.12).clamp(1.1, 1.7), color);
+    let k = size / 10.0;
+    let at = |x: f32, y: f32| Pos2::new(c.x + x * k, c.y + y * k);
+    p.circle_stroke(at(-2.4, -2.2), 2.0 * k, s);
+    p.circle_stroke(at(-2.4, 2.8), 2.0 * k, s);
+    p.circle_stroke(at(2.8, -0.6), 2.0 * k, s);
+    p.add(egui::Shape::line(vec![at(-2.4, 0.2), at(-2.4, 0.8)], s));
+    p.add(egui::Shape::line(vec![at(-0.4, -2.2), at(0.9, -1.7), at(1.4, -0.9)], s));
 }
 
 #[derive(Clone)]
@@ -2487,6 +2566,453 @@ fn draw_markets_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut Tile
             "markets-settings" => *action = Some(HomeAction::OpenMarketsSettings),
             _ => {}
         }
+    }
+}
+
+// ---------------------------------------------------------------- GitHub widgets
+
+const GITHUB_CARD_ROWS: usize = 3;
+const GITHUB_DETAIL_LIMIT: usize = 20;
+
+fn github_widget_loading_key(widget: Widget) -> &'static str {
+    match widget {
+        Widget::GitHubPullRequests => "Loading GitHub pull requests…",
+        Widget::GitHubNotifications => "Loading GitHub notifications…",
+        Widget::GitHubRepositories => "Loading GitHub repositories…",
+        _ => "Loading…",
+    }
+}
+
+fn github_widget_empty_key(widget: Widget) -> &'static str {
+    match widget {
+        Widget::GitHubPullRequests => "No open pull requests",
+        Widget::GitHubNotifications => "No unread notifications",
+        Widget::GitHubRepositories => "No recently updated repositories",
+        _ => "",
+    }
+}
+
+fn github_pr_card_rows(page: &SearchPage) -> Vec<(String, String)> {
+    page.items
+        .iter()
+        .take(GITHUB_CARD_ROWS)
+        .map(|item| {
+            let sub = format!("{} #{}", item.repo.trim(), item.number);
+            let title = if item.title.trim().is_empty() { sub.clone() } else { item.title.trim().to_string() };
+            (title, sub)
+        })
+        .collect()
+}
+
+fn github_notification_card_rows(items: &[NotificationThread]) -> Vec<(String, String)> {
+    items
+        .iter()
+        .take(GITHUB_CARD_ROWS)
+        .map(|item| {
+            let repo = item.repo.trim();
+            let title = if item.title.trim().is_empty() { repo.to_string() } else { item.title.trim().to_string() };
+            let sub = if item.reason.trim().is_empty() { repo.to_string() } else { format!("{repo} · {}", item.reason.trim()) };
+            (title, sub)
+        })
+        .collect()
+}
+
+fn github_repo_card_subtitle(item: &Repository) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(language) = item.language.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+        parts.push(language.to_string());
+    }
+    parts.push(format!("★ {}", item.stargazers_count));
+    if item.private {
+        parts.push(tr("Private").into_owned());
+    }
+    parts.join(" · ")
+}
+
+fn github_repo_card_rows(items: &[Repository]) -> Vec<(String, String)> {
+    items.iter().take(GITHUB_CARD_ROWS).map(|item| (item.full_name.trim().to_string(), github_repo_card_subtitle(item))).collect()
+}
+
+fn github_time_label(now: i64, raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return String::new();
+    }
+    match chrono::DateTime::parse_from_rfc3339(raw) {
+        Ok(dt) => relative_time(now, dt.timestamp()),
+        Err(_) => raw.to_string(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_github_tile_state(
+    ui: &mut Ui,
+    g: &Glass,
+    index: usize,
+    rect: Rect,
+    widget: Widget,
+    icon: StateIcon,
+    message: &str,
+    retry: Option<GitHubSourceKind>,
+    interactive: bool,
+) -> Option<HomeAction> {
+    let c = content_rect(rect);
+    let error = matches!(icon, StateIcon::Error);
+    {
+        let p = ui.painter();
+        paint_state_glyph(p, Pos2::new(c.min.x + 10.0, c.min.y + 10.0), 10.0, icon, g);
+        let msg_font = FontId::proportional(11.5);
+        let shown = elide_text(p, message, msg_font.clone(), c.width());
+        p.text(Pos2::new(c.min.x, c.min.y + 30.0), Align2::LEFT_CENTER, shown, msg_font, if error { g.accent_text } else { g.text2 });
+    }
+    let kind = retry?;
+    let label = tr("Retry").into_owned();
+    let font = FontId::proportional(10.5);
+    let w = ui.painter().layout_no_wrap(label.clone(), font.clone(), g.text).size().x + 26.0;
+    let r = Rect::from_min_size(Pos2::new(c.min.x, c.min.y + 50.0), Vec2::new(w, 24.0));
+    let clicked = if interactive {
+        ui.interact(r, Id::new(("widget-github-retry", index, widget)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+    } else {
+        false
+    };
+    let p = ui.painter();
+    p.rect_filled(r, 8.0, g.chrome);
+    p.rect_stroke(r, 8.0, Stroke::new(1.0, g.tile_border), StrokeKind::Inside);
+    p.text(r.center(), Align2::CENTER_CENTER, label, font, g.text2);
+    clicked.then_some(HomeAction::RetryGitHub(kind))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_github_card<T>(
+    ui: &mut Ui,
+    g: &Glass,
+    index: usize,
+    rect: Rect,
+    widget: Widget,
+    card: &GitHubCard<T>,
+    rows: Vec<(String, String)>,
+    interactive: bool,
+) -> Option<HomeAction> {
+    let c = content_rect(rect);
+    if card.signed_out() {
+        return draw_github_tile_state(
+            ui,
+            g,
+            index,
+            rect,
+            widget,
+            StateIcon::Lock,
+            &tr("Sign in to GitHub in Settings → Integrations"),
+            None,
+            interactive,
+        );
+    }
+    if let Some(err) = &card.error {
+        let msg = crate::github_ctl::error_message(err);
+        return draw_github_tile_state(ui, g, index, rect, widget, StateIcon::Error, &msg, github_source_kind(widget), interactive);
+    }
+    if card.data.is_some() {
+        if rows.is_empty() {
+            return draw_github_tile_state(
+                ui,
+                g,
+                index,
+                rect,
+                widget,
+                StateIcon::GitHub,
+                &tr(github_widget_empty_key(widget)),
+                None,
+                interactive,
+            );
+        }
+        let row_h = (c.height() / rows.len() as f32).clamp(22.0, 38.0);
+        for (i, (title, sub)) in rows.iter().enumerate() {
+            let y = c.min.y + i as f32 * row_h;
+            let p = ui.painter();
+            if i > 0 {
+                p.hline(c.min.x..=c.max.x, y, Stroke::new(1.0, g.track));
+            }
+            let tf = FontId::proportional(10.8);
+            let shown_title = elide_text(p, title, tf.clone(), c.width());
+            p.text(Pos2::new(c.min.x, y + 11.0), Align2::LEFT_CENTER, shown_title, tf, g.text);
+            let sf = FontId::proportional(8.5);
+            let shown_sub = elide_text(p, sub, sf.clone(), c.width());
+            p.text(Pos2::new(c.min.x, y + 25.0), Align2::LEFT_CENTER, shown_sub, sf, g.text3);
+        }
+        return None;
+    }
+    if card.loading {
+        return draw_github_tile_state(
+            ui,
+            g,
+            index,
+            rect,
+            widget,
+            StateIcon::Loading,
+            &tr(github_widget_loading_key(widget)),
+            None,
+            interactive,
+        );
+    }
+    draw_github_tile_state(
+        ui,
+        g,
+        index,
+        rect,
+        widget,
+        StateIcon::Lock,
+        &tr("Sign in to GitHub in Settings → Integrations"),
+        None,
+        interactive,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_github_tile(
+    ui: &mut Ui,
+    g: &Glass,
+    index: usize,
+    rect: Rect,
+    widget: Widget,
+    state: &HomeState,
+    _rec: &mut TileRecords,
+    interactive: bool,
+) -> Option<HomeAction> {
+    match widget {
+        Widget::GitHubPullRequests => {
+            let card = &state.github_pull_requests;
+            let rows = card.data.as_ref().map(github_pr_card_rows).unwrap_or_default();
+            draw_github_card(ui, g, index, rect, widget, card, rows, interactive)
+        }
+        Widget::GitHubNotifications => {
+            let card = &state.github_notifications;
+            let rows = card.data.as_ref().map(|items| github_notification_card_rows(items)).unwrap_or_default();
+            draw_github_card(ui, g, index, rect, widget, card, rows, interactive)
+        }
+        Widget::GitHubRepositories => {
+            let card = &state.github_repositories;
+            let rows = card.data.as_ref().map(|items| github_repo_card_rows(items)).unwrap_or_default();
+            draw_github_card(ui, g, index, rect, widget, card, rows, interactive)
+        }
+        _ => None,
+    }
+}
+
+struct GitHubDetailItem {
+    key: String,
+    title: String,
+    subtitle: String,
+    url: String,
+}
+
+fn github_pr_detail_items(page: &SearchPage, now: i64) -> Vec<GitHubDetailItem> {
+    page.items
+        .iter()
+        .take(GITHUB_DETAIL_LIMIT)
+        .map(|item| {
+            let when = github_time_label(now, &item.updated_at);
+            let mut parts = vec![format!("{} #{}", item.repo.trim(), item.number)];
+            if !item.author.trim().is_empty() {
+                parts.push(item.author.trim().to_string());
+            }
+            if !when.is_empty() {
+                parts.push(when);
+            }
+            let title =
+                if item.title.trim().is_empty() { format!("{} #{}", item.repo.trim(), item.number) } else { item.title.trim().to_string() };
+            GitHubDetailItem {
+                key: format!("pr:{}:{}", item.repo.trim(), item.number),
+                title,
+                subtitle: parts.join(" · "),
+                url: item.html_url.clone(),
+            }
+        })
+        .collect()
+}
+
+fn github_notification_detail_items(items: &[NotificationThread], now: i64) -> Vec<GitHubDetailItem> {
+    items
+        .iter()
+        .enumerate()
+        .take(GITHUB_DETAIL_LIMIT)
+        .map(|(i, item)| {
+            let mut parts = Vec::new();
+            if !item.repo.trim().is_empty() {
+                parts.push(item.repo.trim().to_string());
+            }
+            if !item.kind.trim().is_empty() {
+                parts.push(item.kind.trim().to_string());
+            }
+            if !item.reason.trim().is_empty() {
+                parts.push(item.reason.trim().to_string());
+            }
+            let when = github_time_label(now, &item.updated_at);
+            if !when.is_empty() {
+                parts.push(when);
+            }
+            let title = if item.title.trim().is_empty() { item.repo.trim().to_string() } else { item.title.trim().to_string() };
+            let key = if item.id.trim().is_empty() { format!("index-{i}") } else { item.id.trim().to_string() };
+            GitHubDetailItem { key, title, subtitle: parts.join(" · "), url: item.html_url.clone() }
+        })
+        .collect()
+}
+
+fn github_repo_detail_items(items: &[Repository], now: i64) -> Vec<GitHubDetailItem> {
+    items
+        .iter()
+        .take(GITHUB_DETAIL_LIMIT)
+        .map(|item| {
+            let mut parts = Vec::new();
+            if let Some(desc) = item.description.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+                parts.push(desc.to_string());
+            }
+            if let Some(language) = item.language.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+                parts.push(language.to_string());
+            }
+            parts.push(format!("★ {}", item.stargazers_count));
+            if item.private {
+                parts.push(tr("Private").into_owned());
+            }
+            let _ = now;
+            GitHubDetailItem {
+                key: format!("repo:{}", item.full_name.trim()),
+                title: item.full_name.trim().to_string(),
+                subtitle: parts.join(" · "),
+                url: item.html_url.clone(),
+            }
+        })
+        .collect()
+}
+
+fn detail_github_item(ui: &mut Ui, g: &Glass, rec: &mut TileRecords, item: &GitHubDetailItem) -> (bool, bool) {
+    let width = ui.available_width().max(120.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 64.0), Sense::hover());
+    let hot = resp.hovered();
+    let open_label = tr("Open on GitHub").into_owned();
+    let copy_label = tr("Copy URL").into_owned();
+    let btn_font = FontId::proportional(11.0);
+    let (open_w, copy_w) = {
+        let p = ui.painter();
+        (
+            p.layout_no_wrap(open_label.clone(), btn_font.clone(), g.text).size().x + 24.0,
+            p.layout_no_wrap(copy_label.clone(), btn_font.clone(), g.text).size().x + 24.0,
+        )
+    };
+    let copy_rect = Rect::from_min_size(Pos2::new(rect.max.x - 12.0 - copy_w, rect.center().y - 14.0), Vec2::new(copy_w, 28.0));
+    let open_rect = Rect::from_min_size(Pos2::new(copy_rect.min.x - 8.0 - open_w, rect.center().y - 14.0), Vec2::new(open_w, 28.0));
+    {
+        let p = ui.painter();
+        paint_glass_card(p, rect, 13.0, g, hot, false);
+        let tx = rect.min.x + 14.0;
+        let max_w = (open_rect.min.x - 12.0 - tx).max(40.0);
+        let tf = FontId::proportional(13.5);
+        p.text(Pos2::new(tx, rect.center().y - 8.0), Align2::LEFT_CENTER, elide_text(p, &item.title, tf.clone(), max_w), tf, g.text);
+        let sf = FontId::proportional(10.5);
+        p.text(Pos2::new(tx, rect.center().y + 10.0), Align2::LEFT_CENTER, elide_text(p, &item.subtitle, sf.clone(), max_w), sf, g.text3);
+    }
+    let open_key = format!("github-open:{}", item.key);
+    let copy_key = format!("github-copy:{}", item.key);
+    let open_clicked = detail_button_at(ui, g, open_rect, &open_label, &open_key, true, &mut rec.detail_rows);
+    let copy_clicked = detail_button_at(ui, g, copy_rect, &copy_label, &copy_key, false, &mut rec.detail_rows);
+    (open_clicked, copy_clicked)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_github_detail_card<T>(
+    ui: &mut Ui,
+    g: &Glass,
+    widget: Widget,
+    kind: GitHubSourceKind,
+    card: &GitHubCard<T>,
+    items: Vec<GitHubDetailItem>,
+    rec: &mut TileRecords,
+    action: &mut Option<HomeAction>,
+) {
+    let signed_out_card = |ui: &mut Ui, rec: &mut TileRecords, action: &mut Option<HomeAction>| {
+        let message = tr("Sign in to GitHub in Settings → Integrations").into_owned();
+        let actions = [StateAction::new(tr("GitHub settings").into_owned(), "github-settings", true)];
+        let clicked = detail_state_card(ui, g, StateIcon::Lock, &message, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0);
+        if clicked.as_deref() == Some("github-settings") {
+            *action = Some(HomeAction::OpenGitHubSettings);
+        }
+    };
+    if card.signed_out() {
+        signed_out_card(ui, rec, action);
+        return;
+    }
+    if let Some(err) = &card.error {
+        let message = crate::github_ctl::error_message(err);
+        let actions = [
+            StateAction::new(tr("Retry").into_owned(), "github-retry", true),
+            StateAction::new(tr("GitHub settings").into_owned(), "github-settings", false),
+        ];
+        let clicked = detail_state_card(ui, g, StateIcon::Error, &message, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0);
+        match clicked.as_deref() {
+            Some("github-retry") => *action = Some(HomeAction::RetryGitHub(kind)),
+            Some("github-settings") => *action = Some(HomeAction::OpenGitHubSettings),
+            _ => {}
+        }
+        return;
+    }
+    if card.data.is_some() {
+        if items.is_empty() {
+            let message = tr(github_widget_empty_key(widget)).into_owned();
+            let actions = [StateAction::new(tr("Refresh").into_owned(), "github-refresh", true)];
+            let clicked =
+                detail_state_card(ui, g, StateIcon::GitHub, &message, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0);
+            if clicked.as_deref() == Some("github-refresh") {
+                *action = Some(HomeAction::RetryGitHub(kind));
+            }
+            return;
+        }
+        let width = ui.available_width().max(160.0);
+        let (bar, _) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::hover());
+        let refresh_label = tr("Refresh").into_owned();
+        let btn_font = FontId::proportional(11.5);
+        let btn_w = ui.painter().layout_no_wrap(refresh_label.clone(), btn_font.clone(), g.text).size().x + 28.0;
+        let refresh_rect = Rect::from_min_size(Pos2::new(bar.max.x - btn_w, bar.min.y + 2.0), Vec2::new(btn_w, 28.0));
+        if detail_button_at(ui, g, refresh_rect, &refresh_label, "github-refresh", false, &mut rec.detail_rows) {
+            *action = Some(HomeAction::RetryGitHub(kind));
+        }
+        for item in &items {
+            let (open, copy) = detail_github_item(ui, g, rec, item);
+            if open {
+                *action = Some(HomeAction::OpenGitHubUrl(item.url.clone()));
+            } else if copy {
+                *action = Some(HomeAction::CopyGitHubUrl(item.url.clone()));
+            }
+        }
+        return;
+    }
+    if card.loading {
+        let message = tr(github_widget_loading_key(widget)).into_owned();
+        detail_state_card(ui, g, StateIcon::Loading, &message, &[], &mut rec.detail_rows, &mut rec.detail_state, 226.0);
+        return;
+    }
+    signed_out_card(ui, rec, action);
+}
+
+fn draw_github_detail(ui: &mut Ui, g: &Glass, state: &HomeState, widget: Widget, rec: &mut TileRecords, action: &mut Option<HomeAction>) {
+    let Some(kind) = github_source_kind(widget) else { return };
+    match widget {
+        Widget::GitHubPullRequests => {
+            let card = &state.github_pull_requests;
+            let items = card.data.as_ref().map(|page| github_pr_detail_items(page, state.now)).unwrap_or_default();
+            draw_github_detail_card(ui, g, widget, kind, card, items, rec, action);
+        }
+        Widget::GitHubNotifications => {
+            let card = &state.github_notifications;
+            let items = card.data.as_ref().map(|threads| github_notification_detail_items(threads, state.now)).unwrap_or_default();
+            draw_github_detail_card(ui, g, widget, kind, card, items, rec, action);
+        }
+        Widget::GitHubRepositories => {
+            let card = &state.github_repositories;
+            let items = card.data.as_ref().map(|repos| github_repo_detail_items(repos, state.now)).unwrap_or_default();
+            draw_github_detail_card(ui, g, widget, kind, card, items, rec, action);
+        }
+        _ => {}
     }
 }
 
@@ -3350,6 +3876,7 @@ fn draw_recent_chats_tile(ui: &Ui, g: &Glass, rect: Rect, state: &HomeState) {
 enum StateIcon {
     Weather,
     Markets,
+    GitHub,
     Calendar,
     Media,
     Notes,
@@ -3366,6 +3893,7 @@ fn paint_state_glyph(p: &egui::Painter, c: Pos2, r: f32, icon: StateIcon, g: &Gl
     match icon {
         StateIcon::Weather => paint_weather_glyph(p, c, r * 2.3, WeatherCondition::PartlyCloudy, g),
         StateIcon::Markets => paint_markets_glyph(p, c, r * 1.5, color),
+        StateIcon::GitHub => paint_github_glyph(p, c, r * 1.5, color),
         StateIcon::Calendar => {
             let rect = Rect::from_center_size(c, Vec2::new(r * 2.0, r * 1.75));
             p.rect_stroke(rect, 2.5, s, StrokeKind::Inside);
@@ -3578,7 +4106,22 @@ fn detail_subtitle(widget: Widget, state: &HomeState) -> String {
                 String::new()
             }
         }
+        Widget::GitHubPullRequests => github_card_subtitle(&state.github_pull_requests),
+        Widget::GitHubNotifications => github_card_subtitle(&state.github_notifications),
+        Widget::GitHubRepositories => github_card_subtitle(&state.github_repositories),
         Widget::RecentCommand => String::new(),
+    }
+}
+
+fn github_card_subtitle<T>(card: &GitHubCard<T>) -> String {
+    if card.signed_out() {
+        tr("Not signed in").into_owned()
+    } else if card.data.is_none() && card.loading {
+        tr("Loading…").into_owned()
+    } else if card.data.is_none() {
+        card.error.as_ref().map(crate::github_ctl::error_message).unwrap_or_default()
+    } else {
+        String::new()
     }
 }
 
@@ -3679,6 +4222,9 @@ fn draw_detail(
                 Widget::RecentChats => draw_chats_detail(ui, &g, state, rec, &mut action),
                 Widget::Weather => draw_weather_detail(ui, &g, state, rec, &mut action),
                 Widget::Markets => draw_markets_detail(ui, &g, state, rec, &mut action),
+                Widget::GitHubPullRequests | Widget::GitHubNotifications | Widget::GitHubRepositories => {
+                    draw_github_detail(ui, &g, state, detail, rec, &mut action)
+                }
                 Widget::MySchedule => draw_schedule_detail(ui, &g, state, rec, &mut action),
                 Widget::NextEvent => draw_next_event_detail(ui, &g, state, rec, &mut action),
                 Widget::NowPlaying => draw_now_playing_detail(ui, &g, state, rec, &mut action),
@@ -4563,6 +5109,9 @@ pub fn widget_label(widget: Widget) -> &'static str {
         W::MySchedule => "My Schedule",
         W::NextEvent => "Next Event",
         W::Markets => "Markets",
+        W::GitHubPullRequests => "GitHub Pull Requests",
+        W::GitHubNotifications => "GitHub Notifications",
+        W::GitHubRepositories => "GitHub Repositories",
     }
 }
 

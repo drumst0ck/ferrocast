@@ -2841,6 +2841,7 @@ fn assert_card_content(texts: &[(String, Rect)], widget: Widget, dark: bool) {
         Widget::MySchedule => vec!["Design review", "Next · 10:00 Planning"],
         Widget::NextEvent => vec!["Design review", "Today"],
         Widget::Markets => vec!["AAPL", "BTC", "MSFT", "$190.25"],
+        Widget::GitHubPullRequests | Widget::GitHubNotifications | Widget::GitHubRepositories => vec![],
     };
     for w in want {
         assert!(
@@ -4837,4 +4838,572 @@ fn compact_search_bar_expands_for_large_system_text_without_resizing_shell() {
     assert_eq!(app.window_height(), lw::shell_height(&legacy_widths(app.settings.launcher_widgets.len())));
     assert!(home.search.height() > lw::SEARCH_H);
     assert!(home.search.height() <= lw::HEADER_H - lw::TOP_PAD);
+}
+
+// ---- T6: native GitHub widgets
+
+use crate::secrets::GitHubTokenSource;
+use ferrocast_core::github::{GitHubError, NotificationThread, PullRequestItem, Repository, SearchPage};
+
+fn github_pr(number: u64, title: &str) -> PullRequestItem {
+    PullRequestItem {
+        number,
+        title: title.to_string(),
+        repo: "octo/repo".to_string(),
+        html_url: format!("https://github.com/octo/repo/pull/{number}"),
+        author: "me".to_string(),
+        updated_at: "2026-01-01T00:00:00Z".to_string(),
+        draft: false,
+        state: "open".to_string(),
+    }
+}
+
+fn github_page(items: Vec<PullRequestItem>) -> SearchPage {
+    SearchPage { total_count: items.len() as u64, incomplete_results: false, items }
+}
+
+fn github_thread(id: &str, title: &str) -> NotificationThread {
+    NotificationThread {
+        id: id.to_string(),
+        repo: "octo/repo".to_string(),
+        title: title.to_string(),
+        kind: "Issue".to_string(),
+        reason: "mention".to_string(),
+        unread: true,
+        updated_at: "2026-01-01T00:00:00Z".to_string(),
+        html_url: format!("https://github.com/octo/repo/issues/{id}"),
+    }
+}
+
+fn github_repo(name: &str) -> Repository {
+    Repository {
+        full_name: name.to_string(),
+        html_url: format!("https://github.com/{name}"),
+        description: Some("Widget engine".to_string()),
+        private: true,
+        stargazers_count: 42,
+        language: Some("Rust".to_string()),
+        updated_at: "2026-01-01T00:00:00Z".to_string(),
+        open_issues_count: 3,
+    }
+}
+
+/// mode: 0 = no data, 1 = empty successful data, 2 = populated fixture.
+fn set_github_state(app: &mut App, widget: Widget, mode: u8, error: Option<GitHubError>, loading: bool, token_source: GitHubTokenSource) {
+    match widget {
+        Widget::GitHubPullRequests => {
+            let state = &mut app.github.pull_requests;
+            state.data = match mode {
+                0 => None,
+                1 => Some(github_page(vec![])),
+                _ => Some(github_page(vec![github_pr(7, "Fix login bug")])),
+            };
+            state.error = error;
+            state.loading = loading;
+            state.token_source = token_source;
+        }
+        Widget::GitHubNotifications => {
+            let state = &mut app.github.notifications;
+            state.data = match mode {
+                0 => None,
+                1 => Some(vec![]),
+                _ => Some(vec![github_thread("n1", "Mention in issue")]),
+            };
+            state.error = error;
+            state.loading = loading;
+            state.token_source = token_source;
+        }
+        Widget::GitHubRepositories => {
+            let state = &mut app.github.repositories;
+            state.data = match mode {
+                0 => None,
+                1 => Some(vec![]),
+                _ => Some(vec![github_repo("octo/repo")]),
+            };
+            state.error = error;
+            state.loading = loading;
+            state.token_source = token_source;
+        }
+        _ => panic!("not a GitHub widget: {widget:?}"),
+    }
+}
+
+const GITHUB_LABEL_PULL_REQUESTS: &str = "GitHub Pull Requests";
+const GITHUB_LABEL_NOTIFICATIONS: &str = "GitHub Notifications";
+const GITHUB_LABEL_REPOSITORIES: &str = "GitHub Repositories";
+const GITHUB_SIGNED_OUT: &str = "Sign in to GitHub in Settings → Integrations";
+
+#[test]
+fn github_widgets_fetch_only_when_selected_or_detail_open_and_reload_after_token_clear() {
+    crate::secrets::reset_test_github();
+    let now = Instant::now();
+
+    let mut inactive = widget_app(Widgets::new([Widget::Notes]));
+    FX_LOG.with(|l| l.borrow_mut().clear());
+    inactive.widget_tick(now);
+    let log = fx_taken();
+    assert!(log.iter().all(|l| !l.starts_with("github ")), "inactive GitHub widgets must not fetch: {log:?}");
+    assert_eq!(inactive.github.pull_requests.request, 0);
+    assert_eq!(inactive.github.notifications.request, 0);
+    assert_eq!(inactive.github.repositories.request, 0);
+    assert!(!inactive.github.pull_requests.active);
+
+    let mut selected = widget_app(Widgets::new([Widget::GitHubPullRequests]));
+    FX_LOG.with(|l| l.borrow_mut().clear());
+    selected.widget_tick(now);
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l == "github pull_requests 1"), "selected pull request widget fetches: {log:?}");
+    assert!(selected.github.pull_requests.loading && selected.github.pull_requests.active);
+    assert_eq!(selected.github.notifications.request, 0, "unselected sources are not fetched");
+    assert_eq!(selected.github.repositories.request, 0);
+    selected.widget_tick(now);
+    let log = fx_taken();
+    assert!(log.iter().all(|l| !l.starts_with("github pull_requests")), "loading dedupe on the next tick: {log:?}");
+    let req = selected.github.pull_requests.request;
+    selected.bus.send(Msg::GitHubPullRequestsLoaded {
+        request: req,
+        token_source: GitHubTokenSource::Keychain,
+        result: Ok(github_page(vec![])),
+    });
+    selected.drain();
+    let attempt = selected.github.pull_requests.last_attempt.expect("attempt tracked");
+    selected.widget_tick(attempt + Duration::from_secs(5 * 60));
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l == "github pull_requests 2"), "TTL refresh on tick: {log:?}");
+
+    for (widget, spawn, source) in [
+        (Widget::GitHubNotifications, "github notifications 1", "notifications"),
+        (Widget::GitHubRepositories, "github repositories 1", "repositories"),
+    ] {
+        let mut app = widget_app(Widgets::new([widget]));
+        FX_LOG.with(|l| l.borrow_mut().clear());
+        app.widget_tick(now);
+        let log = fx_taken();
+        assert!(log.iter().any(|l| l == spawn), "{source} selected widget fetches: {log:?}");
+        assert!(app.github.is_active(match widget {
+            Widget::GitHubNotifications => crate::github_ctl::GitHubSourceKind::Notifications,
+            _ => crate::github_ctl::GitHubSourceKind::Repositories,
+        }));
+    }
+
+    let mut detail = widget_app(Widgets::new([Widget::Notes]));
+    detail.widget_runtime.detail = Some(Widget::GitHubRepositories);
+    FX_LOG.with(|l| l.borrow_mut().clear());
+    detail.widget_tick(now);
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l == "github repositories 1"), "detail open fetches even when not selected: {log:?}");
+
+    // Clearing the stored token invalidates cached data and the next tick reloads selected widgets.
+    let mut token = widget_app(Widgets::new([Widget::GitHubPullRequests]));
+    FX_LOG.with(|l| l.borrow_mut().clear());
+    token.widget_tick(now);
+    let req = token.github.pull_requests.request;
+    token.bus.send(Msg::GitHubPullRequestsLoaded {
+        request: req,
+        token_source: GitHubTokenSource::Keychain,
+        result: Ok(github_page(vec![github_pr(1, "Cached PR")])),
+    });
+    token.drain();
+    assert!(token.github.pull_requests.data.is_some());
+    assert!(token.github_clear_token());
+    assert!(token.github.pull_requests.data.is_none(), "token clear invalidates cached widget data");
+    FX_LOG.with(|l| l.borrow_mut().clear());
+    token.widget_tick(Instant::now());
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l.starts_with("github pull_requests ")), "next tick reloads after clear: {log:?}");
+    assert!(token.github.pull_requests.request > req);
+    crate::secrets::reset_test_github();
+}
+
+#[test]
+fn github_cards_render_loading_signed_out_unauthorized_error_empty_and_populated_states() {
+    let now = 1_700_000_000;
+    let widgets = [Widget::GitHubPullRequests, Widget::GitHubNotifications, Widget::GitHubRepositories];
+    for widget in widgets {
+        let (label, loading_key, empty_key, populated) = match widget {
+            Widget::GitHubPullRequests => (
+                GITHUB_LABEL_PULL_REQUESTS,
+                "Loading GitHub pull requests…",
+                "No open pull requests",
+                vec!["Fix login bug", "octo/repo #7"],
+            ),
+            Widget::GitHubNotifications => (
+                GITHUB_LABEL_NOTIFICATIONS,
+                "Loading GitHub notifications…",
+                "No unread notifications",
+                vec!["Mention in issue", "octo/repo · mention"],
+            ),
+            Widget::GitHubRepositories => (
+                GITHUB_LABEL_REPOSITORIES,
+                "Loading GitHub repositories…",
+                "No recently updated repositories",
+                vec!["octo/repo", "Rust · ★ 42 · Private"],
+            ),
+            _ => unreachable!(),
+        };
+
+        // Loading (no cached data).
+        let mut app = widget_app(Widgets::new([widget]));
+        freeze_home_now(&mut app, now);
+        set_github_state(&mut app, widget, 0, None, true, GitHubTokenSource::None);
+        let texts = compact_texts(&mut app, vec![]);
+        assert!(has_text(&texts, label), "{widget:?} header: {texts:?}");
+        assert!(has_text(&texts, loading_key), "{widget:?} loading state: {texts:?}");
+
+        // Signed out: no token source, no data/error/loading.
+        let mut app = widget_app(Widgets::new([widget]));
+        freeze_home_now(&mut app, now);
+        let texts = compact_texts(&mut app, vec![]);
+        assert!(has_text(&texts, label), "{widget:?}");
+        assert!(has_text(&texts, GITHUB_SIGNED_OUT), "{widget:?} signed-out state: {texts:?}");
+
+        // Unauthorized error is treated as signed out, not as the raw error sentence.
+        let mut app = widget_app(Widgets::new([widget]));
+        freeze_home_now(&mut app, now);
+        set_github_state(&mut app, widget, 0, Some(GitHubError::Unauthorized), false, GitHubTokenSource::None);
+        let texts = compact_texts(&mut app, vec![]);
+        assert!(has_text(&texts, GITHUB_SIGNED_OUT), "{widget:?} unauthorized state: {texts:?}");
+        assert!(
+            !texts.iter().any(|(t, _)| t.starts_with("Not signed in to GitHub or the token is invalid")),
+            "{widget:?} must not show the raw unauthorized error: {texts:?}"
+        );
+
+        // Other errors show the localized message and a Retry affordance.
+        let mut app = widget_app(Widgets::new([widget]));
+        freeze_home_now(&mut app, now);
+        let err = GitHubError::Transport("offline".into());
+        let message = crate::github_ctl::error_message(&err);
+        set_github_state(&mut app, widget, 0, Some(err), false, GitHubTokenSource::None);
+        let texts = compact_texts(&mut app, vec![]);
+        assert!(has_text(&texts, &message), "{widget:?} error message `{message}`: {texts:?}");
+        assert!(has_text(&texts, "Retry"), "{widget:?} error retry affordance: {texts:?}");
+        let retry = text_rect(&texts, "Retry");
+        click_compact(&mut app, retry.center());
+        assert!(app.github.pull_requests.error.is_none() || !matches!(widget, Widget::GitHubPullRequests));
+        assert!(lw::hook(&app.ctx).unwrap().tiles.iter().any(|(w, _)| *w == widget));
+
+        // Empty successful data.
+        let mut app = widget_app(Widgets::new([widget]));
+        freeze_home_now(&mut app, now);
+        set_github_state(&mut app, widget, 1, None, false, GitHubTokenSource::Keychain);
+        let texts = compact_texts(&mut app, vec![]);
+        assert!(has_text(&texts, empty_key), "{widget:?} empty state: {texts:?}");
+
+        // Populated data.
+        let mut app = widget_app(Widgets::new([widget]));
+        freeze_home_now(&mut app, now);
+        set_github_state(&mut app, widget, 2, None, false, GitHubTokenSource::Keychain);
+        let texts = compact_texts(&mut app, vec![]);
+        for want in &populated {
+            assert!(has_text(&texts, want), "{widget:?} card missing `{want}`: {texts:?}");
+        }
+
+        // Cached data stays visible while a background refresh is loading.
+        set_github_state(&mut app, widget, 2, None, true, GitHubTokenSource::Keychain);
+        let texts = compact_texts(&mut app, vec![]);
+        assert!(has_text(&texts, populated[0]), "{widget:?} keeps cached data while refreshing: {texts:?}");
+    }
+}
+
+#[test]
+fn github_cards_clip_at_three_units_and_resize_with_existing_keys() {
+    let now = 1_700_000_000;
+    let mut app = widget_app(Widgets::new([Widget::GitHubPullRequests, Widget::GitHubNotifications, Widget::GitHubRepositories]));
+    freeze_home_now(&mut app, now);
+    let mut long_page = github_page(vec![github_pr(7, "A very long pull request title that must be clipped safely")]);
+    long_page.items[0].repo = "very-long-owner/very-long-repository".into();
+    app.github.pull_requests.data = Some(long_page);
+    app.github.pull_requests.token_source = GitHubTokenSource::Keychain;
+    app.github.notifications.data = Some(vec![github_thread("n1", "A long notification title that should not overflow the card")]);
+    app.github.notifications.token_source = GitHubTokenSource::Keychain;
+    app.github.repositories.data = Some(vec![github_repo("octo/repo")]);
+    app.github.repositories.token_source = GitHubTokenSource::Keychain;
+    app.settings.launcher_widget_widths = HashMap::from([
+        ("github_pull_requests".to_string(), 3),
+        ("github_notifications".to_string(), 3),
+        ("github_repositories".to_string(), 3),
+    ]);
+    frame(&mut app);
+    assert_eq!(app.window_height(), lw::shell_height(&[3, 3, 3]));
+    assert_tiles_pack(&app, &[3, 3, 3], "three-unit GitHub cards");
+    let texts = compact_texts(&mut app, vec![]);
+    let hook = lw::hook(&app.ctx).unwrap();
+    for (widget, tile) in &hook.tiles {
+        for (text, rect) in &texts {
+            if tile.contains(rect.center()) {
+                assert!(tile.expand(0.5).contains_rect(*rect), "{widget:?} text `{text}` spills out of {tile:?}: {rect:?}");
+                assert!(!rect.intersects(dots_rect(&app, *widget)), "{widget:?} text `{text}` overlaps dots");
+            }
+        }
+    }
+    assert!(texts.iter().any(|(t, _)| t.ends_with('…')), "narrow GitHub cards elide long rows: {texts:?}");
+
+    // Existing edge-resize gesture persists under the GitHub widget key.
+    let mut single = widget_app(Widgets::new([Widget::GitHubPullRequests]));
+    frame(&mut single);
+    let (_, start, unit) = begin_edge_resize(&mut single, Widget::GitHubPullRequests, 12, true);
+    let end = Pos2::new(start.x - 6.0 * unit, start.y);
+    pointer_pos(&mut single, end);
+    assert_tiles_pack(&single, &[6], "live GitHub resize preview");
+    pointer_button(&mut single, end, false);
+    frame(&mut single);
+    assert_eq!(single.settings.launcher_widget_widths.get("github_pull_requests"), Some(&6));
+    let saved: Settings = single.store.load("settings.json");
+    assert_eq!(saved.launcher_widget_widths.get("github_pull_requests"), Some(&6));
+}
+
+#[test]
+fn github_detail_lists_items_and_actions_open_copy_refresh_and_settings() {
+    crate::secrets::reset_test_github();
+    let now = 1_700_000_000;
+
+    // Pull requests: list is bounded to 20, refresh keeps detail open, copy/open act on the row URL.
+    let mut app = widget_app(Widgets::new([Widget::GitHubPullRequests]));
+    freeze_home_now(&mut app, now);
+    let items: Vec<_> = (1..=25).map(|i| github_pr(i, &format!("PR title {i}"))).collect();
+    app.github.pull_requests.data = Some(github_page(items));
+    app.github.pull_requests.token_source = GitHubTokenSource::Keychain;
+    app.github.pull_requests.last_attempt = Some(Instant::now());
+    open_detail(&mut app, Widget::GitHubPullRequests);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "PR title 1"), "{texts:?}");
+    assert!(has_text(&texts, "octo/repo #1 · me · just now"), "PR row subtitle: {texts:?}");
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert_eq!(
+        hook.detail_rows.iter().filter(|(k, _)| k.starts_with("github-open:")).count(),
+        20,
+        "detail lists up to 20 items: {:?}",
+        hook.detail_rows.iter().map(|(k, _)| k).collect::<Vec<_>>()
+    );
+    assert!(has_detail_row(&app, "github-open:pr:octo/repo:1"));
+    assert!(has_detail_row(&app, "github-copy:pr:octo/repo:1"));
+    assert!(has_detail_row(&app, "github-refresh"));
+
+    FX_LOG.with(|l| l.borrow_mut().clear());
+    let before = app.github.pull_requests.request;
+    click_detail(&mut app, "github-refresh");
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l.starts_with("github pull_requests ")), "refresh retries GitHub: {log:?}");
+    assert!(app.github.pull_requests.request > before);
+    assert_eq!(lw::hook(&app.ctx).unwrap().detail, Some(Widget::GitHubPullRequests), "refresh keeps detail open");
+
+    let _ = crate::notion_io::take_copied();
+    click_detail(&mut app, "github-copy:pr:octo/repo:1");
+    assert_eq!(crate::notion_io::take_copied(), vec!["https://github.com/octo/repo/pull/1".to_string()], "Copy URL copies the item URL");
+    assert_eq!(lw::hook(&app.ctx).unwrap().detail, Some(Widget::GitHubPullRequests), "copy keeps detail open");
+
+    let _ = crate::notion_io::take_opened();
+    click_detail(&mut app, "github-open:pr:octo/repo:1");
+    assert_eq!(
+        crate::notion_io::take_opened(),
+        vec!["https://github.com/octo/repo/pull/1".to_string()],
+        "Open on GitHub opens the item URL"
+    );
+    assert!(!app.visible, "opening on GitHub hides the launcher");
+    assert!(app.widget_runtime.detail.is_none(), "opening resets to root");
+
+    // Notifications: readable row and open action.
+    let mut notif = widget_app(Widgets::new([Widget::GitHubNotifications]));
+    freeze_home_now(&mut notif, now);
+    notif.github.notifications.data = Some(vec![github_thread("n1", "Mention in issue")]);
+    notif.github.notifications.token_source = GitHubTokenSource::Keychain;
+    open_detail(&mut notif, Widget::GitHubNotifications);
+    let texts = compact_texts(&mut notif, vec![]);
+    assert!(has_text(&texts, "Mention in issue"), "{texts:?}");
+    assert!(has_text(&texts, "octo/repo · Issue · mention · just now"), "notification row subtitle: {texts:?}");
+    assert!(has_detail_row(&notif, "github-open:n1") && has_detail_row(&notif, "github-copy:n1"));
+    let _ = crate::notion_io::take_opened();
+    click_detail(&mut notif, "github-open:n1");
+    assert_eq!(crate::notion_io::take_opened(), vec!["https://github.com/octo/repo/issues/n1".to_string()]);
+
+    // Repositories: description, language, stars and private marker plus copy action.
+    let mut repos = widget_app(Widgets::new([Widget::GitHubRepositories]));
+    freeze_home_now(&mut repos, now);
+    repos.github.repositories.data = Some(vec![github_repo("octo/repo")]);
+    repos.github.repositories.token_source = GitHubTokenSource::Keychain;
+    open_detail(&mut repos, Widget::GitHubRepositories);
+    let texts = compact_texts(&mut repos, vec![]);
+    assert!(has_text(&texts, "octo/repo"), "{texts:?}");
+    assert!(has_text(&texts, "Widget engine · Rust · ★ 42 · Private"), "repository row subtitle: {texts:?}");
+    assert!(has_detail_row(&repos, "github-open:repo:octo/repo") && has_detail_row(&repos, "github-copy:repo:octo/repo"));
+    let _ = crate::notion_io::take_copied();
+    click_detail(&mut repos, "github-copy:repo:octo/repo");
+    assert_eq!(crate::notion_io::take_copied(), vec!["https://github.com/octo/repo".to_string()]);
+
+    // Generic error detail: localized error + Retry action retries the right source.
+    let mut err = widget_app(Widgets::new([Widget::GitHubPullRequests]));
+    let error = GitHubError::Forbidden { message: "missing scope".into() };
+    err.github.pull_requests.error = Some(error.clone());
+    err.github.pull_requests.token_source = GitHubTokenSource::Keychain;
+    open_detail(&mut err, Widget::GitHubPullRequests);
+    let texts = compact_texts(&mut err, vec![]);
+    assert!(has_text(&texts, &crate::github_ctl::error_message(&error)), "{texts:?}");
+    assert!(has_detail_row(&err, "github-retry") && has_detail_row(&err, "github-settings"));
+    FX_LOG.with(|l| l.borrow_mut().clear());
+    click_detail(&mut err, "github-retry");
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l.starts_with("github pull_requests ")), "{log:?}");
+    assert!(err.github.pull_requests.error.is_none());
+    assert_eq!(lw::hook(&err.ctx).unwrap().detail, Some(Widget::GitHubPullRequests), "retry keeps detail open");
+
+    // Signed-out detail shows the actionable setup state and opens Settings → Integrations.
+    let mut signed_out = widget_app(Widgets::new([Widget::GitHubRepositories]));
+    signed_out.widget_runtime.detail = Some(Widget::GitHubRepositories);
+    frame(&mut signed_out);
+    assert!(has_text(&compact_texts(&mut signed_out, vec![]), GITHUB_SIGNED_OUT));
+    assert!(has_detail_row(&signed_out, "github-settings"));
+    click_detail(&mut signed_out, "github-settings");
+    assert!(matches!(signed_out.view(), View::Settings));
+    assert_eq!(tab_of(&signed_out), Some(draw::INTEGRATIONS_TAB));
+    assert!(signed_out.widget_runtime.detail.is_none());
+
+    // Clicking a signed-out GitHub tile is actionable too.
+    let mut tile = widget_app(Widgets::new([Widget::GitHubPullRequests]));
+    frame(&mut tile);
+    let rect = tile_rect(&tile, Widget::GitHubPullRequests);
+    click_compact(&mut tile, rect.center());
+    assert!(matches!(tile.view(), View::Settings));
+    assert_eq!(tab_of(&tile), Some(draw::INTEGRATIONS_TAB));
+}
+
+#[test]
+fn settings_catalog_lists_adds_caps_and_removes_github_widgets_in_every_language() {
+    use ferrocast_core::i18n::{tr_in, with_language, Lang};
+    let labels = [GITHUB_LABEL_PULL_REQUESTS, GITHUB_LABEL_NOTIFICATIONS, GITHUB_LABEL_REPOSITORIES];
+    let descs = [
+        "Shows your open GitHub pull requests and review requests.",
+        "Shows your unread GitHub notifications.",
+        "Shows your recently updated GitHub repositories.",
+    ];
+    for lang in Lang::ALL {
+        for key in labels.iter().chain(descs.iter()) {
+            let got = tr_in(key, lang);
+            if lang == Lang::En {
+                assert_eq!(got.as_ref(), *key);
+            } else {
+                assert_ne!(got.as_ref(), *key, "{lang:?} missing translation for {key:?}");
+            }
+        }
+        with_language(lang, || {
+            let mut app = widget_settings_app(Widgets::empty());
+            settle(&mut app);
+            let rows = drawn_rows(&app);
+            for label in labels {
+                assert!(rows.contains(&(1, label.to_string())), "{lang:?} Widgets missing `{label}`: {rows:?}");
+            }
+            for (label, desc) in labels.iter().zip(descs.iter()) {
+                reach_settings_row(&mut app, label);
+                let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
+                for key in [label, desc] {
+                    let want = tr(key).into_owned();
+                    assert!(texts.contains(&want), "{lang:?} Settings missing translated `{want}`: {texts:?}");
+                }
+            }
+            for label in labels {
+                click_row_button(&mut app, label, "Add");
+            }
+            assert_eq!(
+                app.settings.launcher_widgets.as_slice(),
+                &[Widget::GitHubPullRequests, Widget::GitHubNotifications, Widget::GitHubRepositories]
+            );
+            click_row_button(&mut app, "Weather", "Add");
+            assert!(app.settings.launcher_widgets.is_full(), "cap of four applies to GitHub widgets too");
+            let selection = app.settings.launcher_widgets.clone();
+            let mut capped = widget_settings_app(selection.clone());
+            settle(&mut capped);
+            click_row_button(&mut capped, "Notes", "Add");
+            assert_eq!(
+                capped.settings.launcher_widgets.as_slice(),
+                selection.as_slice(),
+                "a fifth widget is rejected at the cap in {lang:?}"
+            );
+            let mut cleanup = widget_settings_app(selection);
+            settle(&mut cleanup);
+            for label in labels {
+                click_row_button(&mut cleanup, label, "Remove");
+            }
+            assert_eq!(cleanup.settings.launcher_widgets.as_slice(), &[Widget::Weather], "GitHub widgets are removable in {lang:?}");
+        });
+    }
+    let titles = result_titles(&searching(1, "github"));
+    for want in labels {
+        assert!(titles.contains(&want.to_string()), "`github` search finds {want}: {titles:?}");
+    }
+}
+
+#[test]
+fn github_widget_copy_is_translated_and_rendered_in_every_language() {
+    use ferrocast_core::i18n::{take_misses, tr_in, with_language, Lang};
+    const KEYS: &[&str] = &[
+        GITHUB_LABEL_PULL_REQUESTS,
+        GITHUB_LABEL_NOTIFICATIONS,
+        GITHUB_LABEL_REPOSITORIES,
+        "Shows your open GitHub pull requests and review requests.",
+        "Shows your unread GitHub notifications.",
+        "Shows your recently updated GitHub repositories.",
+        GITHUB_SIGNED_OUT,
+        "GitHub settings",
+        "Open on GitHub",
+        "Copy URL",
+        "Loading GitHub pull requests…",
+        "Loading GitHub notifications…",
+        "Loading GitHub repositories…",
+        "No open pull requests",
+        "No unread notifications",
+        "No recently updated repositories",
+        "Private",
+    ];
+    let now = 1_700_000_000;
+    for lang in Lang::ALL {
+        for key in KEYS {
+            let got = tr_in(key, lang);
+            if lang == Lang::En {
+                assert_eq!(got.as_ref(), *key, "English source key");
+            } else {
+                assert_ne!(got.as_ref(), *key, "{lang:?} missing translation for {key:?}");
+            }
+        }
+        if lang == Lang::En {
+            continue;
+        }
+        with_language(lang, || {
+            let _ = take_misses();
+            for widget in [Widget::GitHubPullRequests, Widget::GitHubNotifications, Widget::GitHubRepositories] {
+                // Card states: signed out, unauthorized, loading, error, empty, populated.
+                let mut app = widget_app(Widgets::new([widget]));
+                freeze_home_now(&mut app, now);
+                let _ = compact_texts(&mut app, vec![]);
+                set_github_state(&mut app, widget, 0, Some(GitHubError::Unauthorized), false, GitHubTokenSource::None);
+                let _ = compact_texts(&mut app, vec![]);
+                set_github_state(&mut app, widget, 0, None, true, GitHubTokenSource::None);
+                let _ = compact_texts(&mut app, vec![]);
+                let error = GitHubError::Transport("offline".into());
+                set_github_state(&mut app, widget, 0, Some(error.clone()), false, GitHubTokenSource::None);
+                let _ = compact_texts(&mut app, vec![]);
+                assert_ne!(crate::github_ctl::error_message(&error), "");
+                set_github_state(&mut app, widget, 1, None, false, GitHubTokenSource::Keychain);
+                let _ = compact_texts(&mut app, vec![]);
+                set_github_state(&mut app, widget, 2, None, false, GitHubTokenSource::Keychain);
+                let _ = compact_texts(&mut app, vec![]);
+
+                // Detail states: populated, empty, error, loading and signed out.
+                app.widget_runtime.detail = Some(widget);
+                let _ = compact_texts(&mut app, vec![]);
+                set_github_state(&mut app, widget, 1, None, false, GitHubTokenSource::Keychain);
+                let _ = compact_texts(&mut app, vec![]);
+                let error = GitHubError::Forbidden { message: "scope".into() };
+                set_github_state(&mut app, widget, 0, Some(error), false, GitHubTokenSource::Keychain);
+                let _ = compact_texts(&mut app, vec![]);
+                set_github_state(&mut app, widget, 0, None, true, GitHubTokenSource::None);
+                let _ = compact_texts(&mut app, vec![]);
+                set_github_state(&mut app, widget, 0, None, false, GitHubTokenSource::None);
+                let _ = compact_texts(&mut app, vec![]);
+            }
+            let misses: Vec<String> = take_misses()
+                .into_iter()
+                .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian") && !m.starts_with("http"))
+                .collect();
+            assert!(misses.is_empty(), "{lang:?} GitHub widget strings without translation: {misses:?}");
+        });
+    }
 }

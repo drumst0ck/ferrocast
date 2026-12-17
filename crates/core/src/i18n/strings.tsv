@@ -2313,3 +2313,20 @@ GitHub request failed (HTTP {status}).	La solicitud a GitHub falló (HTTP {statu
 GitHub returned a malformed response.	GitHub devolvió una respuesta mal formada.	GitHub hat eine fehlerhafte Antwort zurückgegeben.	GitHub a renvoyé une réponse mal formée.	O GitHub retornou uma resposta malformada.	GitHubが不正な形式の応答を返しました。	GitHub 返回了格式错误的响应。
 GitHub response was too large.	La respuesta de GitHub era demasiado grande.	Die GitHub-Antwort war zu groß.	La réponse de GitHub était trop volumineuse.	A resposta do GitHub era muito grande.	GitHubの応答が大きすぎました。	GitHub 响应过大。
 GitHub API base URL must use HTTPS.	La URL base de la API de GitHub debe usar HTTPS.	Die GitHub-API-Basis-URL muss HTTPS verwenden.	L’URL de base de l’API GitHub doit utiliser HTTPS.	A URL base da API do GitHub deve usar HTTPS.	GitHub APIのベースURLはHTTPSである必要があります。	GitHub API 基础 URL 必须使用 HTTPS。
+GitHub Pull Requests	Pull requests de GitHub	GitHub-Pull-Requests	Pull requests GitHub	Pull requests do GitHub	GitHubのプルリクエスト	GitHub 拉取请求
+GitHub Notifications	Notificaciones de GitHub	GitHub-Benachrichtigungen	Notifications GitHub	Notificações do GitHub	GitHubの通知	GitHub 通知
+GitHub Repositories	Repositorios de GitHub	GitHub-Repositories	Dépôts GitHub	Repositórios do GitHub	GitHubのリポジトリ	GitHub 仓库
+Shows your open GitHub pull requests and review requests.	Muestra tus pull requests abiertas y las solicitudes de revisión en GitHub.	Zeigt deine offenen GitHub-Pull-Requests und Review-Anfragen.	Affiche vos pull requests ouvertes et demandes de relecture GitHub.	Mostra suas pull requests abertas e solicitações de revisão no GitHub.	GitHubのオープンなプルリクエストとレビュー依頼を表示します。	显示你在 GitHub 上打开的拉取请求和审查请求。
+Shows your unread GitHub notifications.	Muestra tus notificaciones sin leer de GitHub.	Zeigt deine ungelesenen GitHub-Benachrichtigungen.	Affiche vos notifications GitHub non lues.	Mostra suas notificações não lidas do GitHub.	GitHubの未読通知を表示します。	显示你未读的 GitHub 通知。
+Shows your recently updated GitHub repositories.	Muestra tus repositorios de GitHub actualizados recientemente.	Zeigt deine zuletzt aktualisierten GitHub-Repositories.	Affiche vos dépôts GitHub récemment mis à jour.	Mostra seus repositórios do GitHub atualizados recentemente.	GitHubの最近更新されたリポジトリを表示します。	显示你最近更新的 GitHub 仓库。
+Sign in to GitHub in Settings → Integrations	Inicia sesión en GitHub en Ajustes → Integraciones	Melde dich unter Einstellungen → Integrationen bei GitHub an	Connectez-vous à GitHub dans Réglages → Intégrations	Entre no GitHub em Ajustes → Integrações	設定 → 連携 でGitHubにサインインしてください	请在 设置 → 集成 中登录 GitHub
+GitHub settings	Ajustes de GitHub	GitHub-Einstellungen	Réglages GitHub	Ajustes do GitHub	GitHubの設定	GitHub 设置
+Open on GitHub	Abrir en GitHub	Auf GitHub öffnen	Ouvrir sur GitHub	Abrir no GitHub	GitHubで開く	在 GitHub 中打开
+Copy URL	Copiar URL	URL kopieren	Copier l’URL	Copiar URL	URLをコピー	复制 URL
+Loading GitHub pull requests…	Cargando pull requests de GitHub…	GitHub-Pull-Requests werden geladen …	Chargement des pull requests GitHub…	Carregando pull requests do GitHub…	GitHubのプルリクエストを読み込み中…	正在加载 GitHub 拉取请求…
+Loading GitHub notifications…	Cargando notificaciones de GitHub…	GitHub-Benachrichtigungen werden geladen …	Chargement des notifications GitHub…	Carregando notificações do GitHub…	GitHubの通知を読み込み中…	正在加载 GitHub 通知…
+Loading GitHub repositories…	Cargando repositorios de GitHub…	GitHub-Repositories werden geladen …	Chargement des dépôts GitHub…	Carregando repositórios do GitHub…	GitHubのリポジトリを読み込み中…	正在加载 GitHub 仓库…
+No open pull requests	No hay pull requests abiertas	Keine offenen Pull-Requests	Aucune pull request ouverte	Nenhuma pull request aberta	オープンなプルリクエストはありません	没有打开的拉取请求
+No unread notifications	No hay notificaciones sin leer	Keine ungelesenen Benachrichtigungen	Aucune notification non lue	Nenhuma notificação não lida	未読の通知はありません	没有未读通知
+No recently updated repositories	No hay repositorios actualizados recientemente	Keine zuletzt aktualisierten Repositories	Aucun dépôt récemment mis à jour	Nenhum repositório atualizado recentemente	最近更新されたリポジトリはありません	没有最近更新的仓库
+Private	Privado	Privat	Privé	Privado	非公開	私有

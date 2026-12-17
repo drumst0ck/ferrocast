@@ -9479,6 +9479,9 @@ fn launcher_widget_description(widget: ferrocast_core::widgets::Widget) -> &'sta
         Widget::MySchedule => "Upcoming calendar events, grouped by day.",
         Widget::NextEvent => "Your next or ongoing calendar event with its time and meeting link.",
         Widget::Markets => "Shows a few stock and crypto quotes with daily change and sparklines.",
+        Widget::GitHubPullRequests => "Shows your open GitHub pull requests and review requests.",
+        Widget::GitHubNotifications => "Shows your unread GitHub notifications.",
+        Widget::GitHubRepositories => "Shows your recently updated GitHub repositories.",
     }
 }
 
@@ -11522,6 +11525,7 @@ impl App {
             self.sync.error = None;
         }
         let language_changed = s.language != self.settings.language;
+        let previous_widgets = self.settings.launcher_widgets.clone();
         self.settings = s;
         if later {
             self.save_settings_later();
@@ -11560,6 +11564,18 @@ impl App {
         }
         if dirs_changed {
             self.reload_scripts_in_background(false);
+        }
+        use ferrocast_core::widgets::Widget;
+        let github_added = [Widget::GitHubPullRequests, Widget::GitHubNotifications, Widget::GitHubRepositories]
+            .into_iter()
+            .any(|w| self.settings.launcher_widgets.contains(w) && !previous_widgets.contains(w));
+        if github_added {
+            let now = Instant::now();
+            for widget in [Widget::GitHubPullRequests, Widget::GitHubNotifications, Widget::GitHubRepositories] {
+                if self.settings.launcher_widgets.contains(widget) {
+                    self.ensure_github_widget(widget, now);
+                }
+            }
         }
     }
 
