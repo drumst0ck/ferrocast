@@ -7205,7 +7205,7 @@ fn every_settings_text_field_and_combo_goes_through_the_field_helper() {
     use ferrocast_core::models::AiProvider as P;
     // (tab, chat provider, translate provider) -> expected (text fields, combos, drag fields)
     let cases: [(usize, P, Option<P>, usize, usize, usize); 13] = [
-        (0, P::OpenAiCompatible, None, 2, 2, 0),
+        (0, P::OpenAiCompatible, None, 4, 2, 0),
         (1, P::OpenAiCompatible, None, 0, 1, 0),
         (2, P::OpenAiCompatible, None, 0, 0, 0),
         (3, P::OpenAiCompatible, None, 2, 1, 0),
@@ -8116,6 +8116,7 @@ fn sd4_scrambled() -> Settings {
         }),
         unit: ferrocast_core::widgets::TemperatureUnit::Fahrenheit,
     };
+    s.markets = ferrocast_core::widgets::MarketsConfig { stocks: vec!["TSLA".into()], crypto: vec!["ethereum".into()] };
     s.launch_at_login = true;
     s.drop_wheel = false;
     s.wheel_convert_key = "Option".into();
