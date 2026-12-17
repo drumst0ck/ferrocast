@@ -2207,18 +2207,22 @@ impl App {
             let edit_on = self.widget_runtime.edit && !no_widgets;
             let edit_label = if no_widgets {
                 tr("Manage widgets…").into_owned()
-            } else if self.widget_runtime.edit {
+            } else if edit_on {
                 tr("Done").into_owned()
             } else {
                 tr("Edit widgets").into_owned()
             };
             let edit_font = FontId::proportional(12.0);
-            let edit_label_w = ui.painter().layout_no_wrap(edit_label.clone(), edit_font.clone(), text).size().x;
-            let edit_w = 10.0 + 13.0 + 6.0 + edit_label_w + 10.0;
-            let edit_rect = Rect::from_min_max(
-                Pos2::new(h.utility.max.x - edit_w, h.utility.center().y - 14.0),
-                Pos2::new(h.utility.max.x, h.utility.center().y + 14.0),
-            );
+            let edit_rect = if no_widgets {
+                let edit_label_w = ui.painter().layout_no_wrap(edit_label.clone(), edit_font.clone(), text).size().x;
+                let edit_w = 10.0 + 13.0 + 6.0 + edit_label_w + 10.0;
+                Rect::from_min_max(
+                    Pos2::new(h.utility.max.x - edit_w, h.utility.center().y - 14.0),
+                    Pos2::new(h.utility.max.x, h.utility.center().y + 14.0),
+                )
+            } else {
+                Rect::from_min_size(Pos2::new(h.utility.max.x - 28.0, h.utility.center().y - 14.0), Vec2::splat(28.0))
+            };
             let usage_text = trf(
                 "{count} of {max}",
                 &[
@@ -2233,6 +2237,8 @@ impl App {
                 Rect::from_min_size(Pos2::new(edit_rect.min.x - 10.0 - usage_w, h.utility.center().y - 11.0), Vec2::new(usage_w, 22.0));
             let edit_resp =
                 ui.interact(edit_rect, Id::new("widget-edit-toggle"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            edit_resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, edit_label.as_str()));
+            let edit_resp = edit_resp.on_hover_text(edit_label.as_str());
             record_ctl(&ctx, "widget-edit-toggle", edit_resp.id, edit_rect, true);
             {
                 let p = ui.painter();
@@ -2268,16 +2274,18 @@ impl App {
                             );
                         }
                     }
+                    p.text(
+                        Pos2::new(edit_rect.min.x + 10.0 + 13.0 + 6.0, edit_rect.center().y),
+                        Align2::LEFT_CENTER,
+                        edit_label.as_str(),
+                        edit_font,
+                        ink,
+                    );
+                } else if edit_on {
+                    paint_check_mark(p, edit_rect.center(), 13.0, ink);
                 } else {
-                    paint_pencil(p, Pos2::new(edit_rect.min.x + 10.0 + 6.5, edit_rect.center().y), 13.0, ink);
+                    paint_pencil(p, edit_rect.center(), 13.0, ink);
                 }
-                p.text(
-                    Pos2::new(edit_rect.min.x + 10.0 + 13.0 + 6.0, edit_rect.center().y),
-                    Align2::LEFT_CENTER,
-                    edit_label.as_str(),
-                    edit_font,
-                    ink,
-                );
             }
             if edit_resp.clicked() {
                 if no_widgets {
@@ -10211,6 +10219,16 @@ fn paint_pencil(p: &egui::Painter, center: Pos2, size: f32, color: Color32) {
         [Pos2::new(center.x + 0.8 * s, center.y - 3.2 * s), Pos2::new(center.x + 2.9 * s, center.y - 1.1 * s)],
         Stroke::new(1.4, color),
     );
+}
+
+fn paint_check_mark(p: &egui::Painter, center: Pos2, size: f32, color: Color32) {
+    let s = size / 16.0;
+    let pts = vec![
+        Pos2::new(center.x - 5.0 * s, center.y + 0.4 * s),
+        Pos2::new(center.x - 1.4 * s, center.y + 4.0 * s),
+        Pos2::new(center.x + 5.2 * s, center.y - 3.6 * s),
+    ];
+    p.add(egui::Shape::line(pts, Stroke::new(1.8, color)));
 }
 
 /// Opacity of a dimmed (disabled) Settings row.

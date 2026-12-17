@@ -32,6 +32,7 @@ struct Details {
     texts: Vec<(String, Rect, Color32)>,
     circles: Vec<(Pos2, f32)>,
     rects: Vec<egui::epaint::RectShape>,
+    paths: Vec<egui::epaint::PathShape>,
 }
 
 fn collect_details(shape: &egui::Shape, out: &mut Details) {
@@ -43,6 +44,7 @@ fn collect_details(shape: &egui::Shape, out: &mut Details) {
         )),
         egui::Shape::Circle(c) => out.circles.push((c.center, c.radius)),
         egui::Shape::Rect(r) => out.rects.push(r.clone()),
+        egui::Shape::Path(p) => out.paths.push(p.clone()),
         egui::Shape::Vec(v) => v.iter().for_each(|s| collect_details(s, out)),
         _ => {}
     }
@@ -56,9 +58,24 @@ fn compact_details(app: &mut App, events: Vec<Event>) -> Details {
     let mut output = ctx.run_ui(input, |ui| app.draw(ui));
     output.textures_delta.clear();
     let _ = h;
-    let mut out = Details { texts: vec![], circles: vec![], rects: vec![] };
+    let mut out = Details { texts: vec![], circles: vec![], rects: vec![], paths: vec![] };
     output.shapes.iter().for_each(|c| collect_details(&c.shape, &mut out));
     out
+}
+
+fn accessibility_labels(app: &mut App) -> Vec<String> {
+    app.ctx.enable_accesskit();
+    let h = app.window_height();
+    let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, h))), ..Default::default() };
+    let ctx = app.ctx.clone();
+    let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+    output.textures_delta.clear();
+    output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .map(|u| u.nodes.iter().filter_map(|(_, n)| n.label().map(str::to_string)).collect())
+        .unwrap_or_default()
 }
 
 fn detail_text_rect(d: &Details, want: &str) -> Rect {
@@ -280,7 +297,7 @@ fn compact_home_renders_branded_header_focus_and_tiles() {
     assert!(hook.logo.min.y >= 0.0 && hook.logo.max.y <= lw::TOP_PAD + lw::UTILITY_H);
     assert!(has_text(&texts, "Ferrocast"), "the vector mark carries the wordmark: {texts:?}");
     assert!(has_text(&texts, "3 of 4"), "usage pill shows count of max: {texts:?}");
-    assert!(has_text(&texts, "Edit widgets"), "edit widgets toggle: {texts:?}");
+    assert!(!has_text(&texts, "Edit widgets"), "icon-only edit widgets toggle has no visible label: {texts:?}");
     assert!(hook.search.min.y >= hook.logo.max.y, "search row sits below the utility row: {:?} vs {:?}", hook.search, hook.logo);
     assert!(
         hook.quick_ai.max.x <= hook.search.max.x && hook.quick_ai.max.y <= lw::HEADER_H,
@@ -1692,12 +1709,11 @@ fn header_shows_vector_mark_wordmark_usage_and_edit_toggle_with_two_rows() {
     assert!(header.search.min.y > header.utility.max.y, "search row sits below the utility row");
     assert!(has_text(&texts, "Ferrocast"), "vector mark wordmark: {texts:?}");
     assert!(has_text(&texts, "2 of 4"), "usage pill: {texts:?}");
-    assert!(has_text(&texts, "Edit widgets"), "edit toggle: {texts:?}");
+    assert!(!has_text(&texts, "Edit widgets"), "icon-only edit toggle has no visible label: {texts:?}");
     let d = compact_details(&mut app, vec![]);
     let usage = detail_text_rect(&d, "2 of 4");
-    let edit = detail_text_rect(&d, "Edit widgets");
     assert!(hook.usage.contains_rect(usage), "usage pill rect contains its text: {usage:?} in {:?}", hook.usage);
-    assert!(hook.edit_toggle.contains_rect(edit), "edit toggle rect contains its text: {edit:?} in {:?}", hook.edit_toggle);
+    assert!(!d.texts.iter().any(|(_, r, _)| hook.edit_toggle.contains_rect(*r)), "compact edit toggle draws no text label: {:?}", d.texts);
     assert!(hook.usage.max.x < hook.edit_toggle.min.x);
     assert!(hook.edit_toggle.max.x <= ui::WIDTH - lw::INSET + 0.01);
     let hint = hook.hint.expect("production footer hint");
@@ -1710,7 +1726,7 @@ fn header_shows_vector_mark_wordmark_usage_and_edit_toggle_with_two_rows() {
         es.settings.launcher_widgets = Widgets::new([Widget::RecentCommand, Widget::Activity]);
         let texts = compact_texts(&mut es, vec![]);
         assert!(has_text(&texts, "2 de 4"), "Spanish usage pill: {texts:?}");
-        assert!(has_text(&texts, "Editar widgets"), "{texts:?}");
+        assert!(!has_text(&texts, "Editar widgets"), "icon-only edit toggle has no visible Spanish label: {texts:?}");
     });
 }
 
@@ -1724,7 +1740,7 @@ fn edit_toggle_shows_move_buttons_and_reorders_with_existing_move_action() {
     click_compact(&mut app, toggle.center());
     assert!(app.widget_runtime.edit, "toggle enters edit mode at runtime");
     let texts = compact_texts(&mut app, vec![]);
-    assert!(has_text(&texts, "Done"), "active toggle says Done: {texts:?}");
+    assert!(!has_text(&texts, "Done"), "edit toggle stays icon-only: {texts:?}");
     assert!(has_text(&texts, "Edit mode · drag a tile or use its move buttons to reorder"), "edit hint: {texts:?}");
     let hook = lw::hook(&app.ctx).unwrap();
     assert!(hook.move_buttons.len() >= 4, "move buttons for each tile edge: {:?}", hook.move_buttons);
@@ -1750,7 +1766,111 @@ fn edit_toggle_shows_move_buttons_and_reorders_with_existing_move_action() {
     assert!(!app.widget_runtime.edit);
     frame(&mut app);
     assert!(lw::hook(&app.ctx).unwrap().move_buttons.is_empty());
-    assert!(has_text(&compact_texts(&mut app, vec![]), "Edit widgets"));
+    assert!(!has_text(&compact_texts(&mut app, vec![]), "Edit widgets"), "back to the pencil-only icon toggle");
+}
+
+// ---- T6: compact accessible icon-only Edit widgets toggle
+
+#[test]
+fn edit_toggle_is_compact_icon_only_and_localized_for_tooltip_and_accessibility() {
+    use ferrocast_core::i18n::{with_language, Lang};
+    for lang in Lang::ALL {
+        with_language(lang, || {
+            let normal = tr("Edit widgets").into_owned();
+            let done = tr("Done").into_owned();
+            let mut app = compact_app();
+            let texts = compact_texts(&mut app, vec![]);
+            let hook = lw::hook(&app.ctx).unwrap();
+            let edit = hook.edit_toggle;
+            assert!(!has_text(&texts, normal.as_str()), "{lang:?}: icon-only button hides its visible `{normal}` label: {texts:?}");
+            assert!(
+                (edit.width() - 28.0).abs() < 0.01 && (edit.height() - 28.0).abs() < 0.01,
+                "{lang:?}: compact square 28 pt glass button: {edit:?}"
+            );
+            assert!(edit.max.x <= ui::WIDTH - lw::INSET + 0.01, "{lang:?}: right inset clearance: {edit:?}");
+            assert!(hook.usage.max.x < edit.min.x, "{lang:?}: usage pill stays clear: {:?} vs {edit:?}", hook.usage);
+            assert!(!edit.intersects(hook.search), "{lang:?}: edit button stays in the utility row");
+            assert!(edit.min.y >= lw::TOP_PAD && edit.max.y <= lw::TOP_PAD + lw::UTILITY_H, "{lang:?}: utility row bounds");
+
+            let labels = accessibility_labels(&mut app);
+            assert!(labels.iter().any(|l| l == &normal), "{lang:?}: accessible label `{normal}` missing: {labels:?}");
+
+            app.ctx.memory_mut(|m| m.set_everything_is_visible(true));
+            let _ = compact_texts(&mut app, vec![]);
+            let texts = compact_texts(&mut app, vec![]);
+            let tips: Vec<Rect> = texts.iter().filter(|(t, _)| t == &normal).map(|(_, r)| *r).collect();
+            assert!(
+                tips.iter().any(|r| !edit.contains_rect(*r)),
+                "{lang:?}: tooltip `{normal}` appears outside the icon-only button: {tips:?} in {edit:?}"
+            );
+
+            app.ctx.memory_mut(|m| m.set_everything_is_visible(false));
+            app.widget_runtime.edit = true;
+            frame(&mut app);
+            let hook = lw::hook(&app.ctx).unwrap();
+            let edit = hook.edit_toggle;
+            let texts = compact_texts(&mut app, vec![]);
+            assert!(!has_text(&texts, done.as_str()), "{lang:?}: edit mode stays icon-only: {texts:?}");
+            let labels = accessibility_labels(&mut app);
+            assert!(labels.iter().any(|l| l == &done), "{lang:?}: edit accessible label `{done}` missing: {labels:?}");
+            app.ctx.memory_mut(|m| m.set_everything_is_visible(true));
+            let _ = compact_texts(&mut app, vec![]);
+            let texts = compact_texts(&mut app, vec![]);
+            let tips: Vec<Rect> = texts.iter().filter(|(t, _)| t == &done).map(|(_, r)| *r).collect();
+            assert!(
+                tips.iter().any(|r| !edit.contains_rect(*r)),
+                "{lang:?}: edit tooltip `{done}` appears outside the icon-only button: {tips:?} in {edit:?}"
+            );
+        });
+    }
+}
+
+#[test]
+fn edit_mode_switches_pencil_to_accent_check_and_toggles_back_off() {
+    let mut app = compact_app();
+    app.ctx.set_theme(egui::ThemePreference::Dark);
+    let d = compact_details(&mut app, vec![]);
+    let hook = lw::hook(&app.ctx).unwrap();
+    let edit = hook.edit_toggle;
+    let accent = ui::palette(true).accent;
+    let normal_fill = d.rects.iter().find(|r| r.rect == edit && r.fill.a() > 0).map(|r| r.fill).expect("pencil button fill");
+    let normal_stroke = d.rects.iter().find(|r| r.rect == edit && r.stroke.width > 0.0).map(|r| r.stroke).expect("pencil button rim");
+    let normal_path =
+        d.paths.iter().find(|p| p.points.iter().all(|pt| edit.contains(*pt))).expect("pencil glyph is drawn inside the edit button");
+    assert!(normal_path.closed && normal_path.points.len() == 5, "normal icon is the pencil: {normal_path:?}");
+    assert!(
+        !d.texts.iter().any(|(t, r, _)| edit.contains_rect(*r) && (t == "Edit widgets" || t == "Done")),
+        "no visible text label inside the compact button: {:?}",
+        d.texts
+    );
+
+    click_compact(&mut app, edit.center());
+    assert!(app.widget_runtime.edit, "clicking the pencil enters edit mode");
+    let d = compact_details(&mut app, vec![]);
+    let hook = lw::hook(&app.ctx).unwrap();
+    let edit = hook.edit_toggle;
+    let edit_fill = d.rects.iter().find(|r| r.rect == edit && r.fill.a() > 0).map(|r| r.fill).expect("check button fill");
+    let edit_stroke = d.rects.iter().find(|r| r.rect == edit && r.stroke.width > 0.0).map(|r| r.stroke).expect("check button rim");
+    assert_ne!(normal_fill, edit_fill, "normal and edit fills differ");
+    assert_ne!(normal_stroke, edit_stroke, "normal and edit rims differ");
+    assert_eq!(edit_fill, accent, "edit mode uses the accent fill");
+    let check_path =
+        d.paths.iter().find(|p| p.points.iter().all(|pt| edit.contains(*pt))).expect("check glyph is drawn inside the edit button");
+    assert!(!check_path.closed && check_path.points.len() == 3, "edit icon is the check mark: {check_path:?}");
+    assert!(
+        !d.texts.iter().any(|(t, r, _)| edit.contains_rect(*r) && (t == "Edit widgets" || t == "Done")),
+        "edit mode draws no visible text label inside the compact button: {:?}",
+        d.texts
+    );
+
+    click_compact(&mut app, edit.center());
+    assert!(!app.widget_runtime.edit, "clicking the check exits edit mode");
+    let labels = accessibility_labels(&mut app);
+    assert!(labels.iter().any(|l| l == "Edit widgets"), "exiting edit mode restores the Edit widgets label: {labels:?}");
+    assert!(
+        !compact_texts(&mut app, vec![]).iter().any(|(t, _)| t == "Edit widgets" || t == "Done"),
+        "neither state shows a visible text label"
+    );
 }
 
 #[test]
@@ -2464,9 +2584,11 @@ fn launcher_widget_shots() {
         let mut app = rich_widget_app(widgets.clone(), dark);
         save_widget_shot(&dir, "launcher", &mut app, dark, shell_h);
     }
-    let mut edit = rich_widget_app(widgets.clone(), true);
-    edit.widget_runtime.edit = true;
-    save_widget_shot(&dir, "launcher-edit", &mut edit, true, shell_h);
+    for dark in [true, false] {
+        let mut edit = rich_widget_app(widgets.clone(), dark);
+        edit.widget_runtime.edit = true;
+        save_widget_shot(&dir, "launcher-edit", &mut edit, dark, shell_h);
+    }
     for dark in [true, false] {
         let mut menu = rich_widget_app(widgets.clone(), dark);
         frame(&mut menu);
