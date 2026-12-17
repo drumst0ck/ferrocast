@@ -1,8 +1,8 @@
 class Ferrocast < Formula
   desc "Fast, open-source launcher for macOS with local file conversion"
   homepage "https://github.com/drumst0ck/ferrocast"
-  url "https://github.com/drumst0ck/ferrocast/archive/refs/tags/v0.11.0.tar.gz"
-  sha256 "50e9235ada24d06b051e0c60e60c54cbefbf127e40bc454b6c0eefe6039b3fd3"
+  url "https://github.com/drumst0ck/ferrocast/archive/refs/tags/v0.11.1.tar.gz"
+  sha256 "9a87065dae4a0fd677acdc865a4603acb9983ed98c3a7e4ff0874e64a4d6e5e1"
   license "MIT"
   head "https://github.com/drumst0ck/ferrocast.git", branch: "master"
 
