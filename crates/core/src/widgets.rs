@@ -3,7 +3,8 @@
 //! The persisted preference is [`Widgets`]: at most [`Widgets::MAX`] unique kinds in display order,
 //! defaulting to [`Widget::DEFAULT`] (recent command, activity, now playing) and allowing an explicit
 //! empty list. Legacy persisted `"music"` entries migrate transparently to [`Widget::NowPlaying`].
-//! [`WeatherConfig`] holds the persisted weather setup used by the weather widget. The data APIs
+//! [`WeatherConfig`] holds the persisted weather setup used by the weather widget and
+//! [`MarketsConfig`] the persisted stocks/crypto setup used by the markets widget. The data APIs
 //! only read the existing stores: [`Frecency`] for the latest usable command and recorded activity
 //! days, [`crate::models::Note`] for pinned/recent notes, [`crate::models::Chat`] for recent chats,
 //! and [`crate::nowplaying::Ctl::media`] for local media. None of them writes storage or polls.
@@ -27,11 +28,13 @@ pub enum Widget {
     Weather,
     MySchedule,
     NextEvent,
+    /// Combined stocks and crypto card; persisted id `"markets"`.
+    Markets,
 }
 
 impl Widget {
     /// Every supported widget kind, in catalog order.
-    pub const ALL: [Widget; 8] = [
+    pub const ALL: [Widget; 9] = [
         Widget::RecentCommand,
         Widget::Activity,
         Widget::NowPlaying,
@@ -40,6 +43,7 @@ impl Widget {
         Widget::Weather,
         Widget::MySchedule,
         Widget::NextEvent,
+        Widget::Markets,
     ];
 
     /// The original three cards, selected by default and in the default display order.
@@ -56,6 +60,7 @@ impl Widget {
             Widget::Weather => "weather",
             Widget::MySchedule => "my_schedule",
             Widget::NextEvent => "next_event",
+            Widget::Markets => "markets",
         }
     }
 
@@ -70,6 +75,7 @@ impl Widget {
             "weather" => Some(Widget::Weather),
             "my_schedule" => Some(Widget::MySchedule),
             "next_event" => Some(Widget::NextEvent),
+            "markets" => Some(Widget::Markets),
             _ => None,
         }
     }
@@ -272,6 +278,92 @@ pub struct WeatherConfig {
     pub location: Option<WeatherLocation>,
     /// Temperature unit shown by the weather widget.
     pub unit: TemperatureUnit,
+}
+
+/// One stock quote shown by the Markets widget.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StockQuote {
+    /// Normalized uppercase ticker symbol (for example `"AAPL"` or `"^GSPC"`).
+    pub symbol: String,
+    /// Display name (`shortName` or `longName` fallback from the provider).
+    pub name: String,
+    /// Current regular market price.
+    pub price: f64,
+    /// Daily change percent (`regularMarketChangePercent`).
+    pub change_percent: f64,
+    /// Quote currency code (for example `"USD"`).
+    pub currency: String,
+    /// Trailing non-null close prices for the 5-day sparkline.
+    pub sparkline: Vec<f64>,
+}
+
+/// One crypto quote shown by the Markets widget.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CryptoQuote {
+    /// Canonical CoinGecko id (for example `"bitcoin"`).
+    pub id: String,
+    /// Provider ticker symbol (for example `"btc"`).
+    pub symbol: String,
+    /// Display name (for example `"Bitcoin"`).
+    pub name: String,
+    /// Current price in USD.
+    pub price: f64,
+    /// 24-hour price change percent.
+    pub change_percent_24h: f64,
+    /// Optional trailing finite points from the 7-day sparkline.
+    pub sparkline: Vec<f64>,
+}
+
+/// One combined markets snapshot for the launcher card and detail sheet.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MarketsSnapshot {
+    pub stocks: Vec<StockQuote>,
+    pub crypto: Vec<CryptoQuote>,
+    /// Unix seconds when the snapshot was fetched.
+    pub fetched_at: i64,
+}
+
+/// Typed markets provider errors; no rendered/localized UI strings live here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarketsError {
+    /// Configuration has no symbols, an invalid symbol, or too many symbols in a category.
+    InvalidConfig,
+    /// Transport could not reach the service or timed out.
+    Offline,
+    /// Service answered HTTP 429.
+    RateLimited,
+    /// Service answered a non-200, non-429 HTTP status.
+    Http(u16),
+    /// Response was missing, malformed, oversized, or had invalid values.
+    Parse,
+    /// Service returned no result for a requested symbol.
+    NoData,
+}
+
+/// Persisted markets widget configuration.
+///
+/// Defaults are stocks `AAPL`, `MSFT`, `NVDA` and crypto `bitcoin`, `ethereum`, `solana`.
+/// At most six entries per category and at least one symbol total are allowed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MarketsConfig {
+    /// Configured stock symbols, normalized uppercase and deduplicated.
+    pub stocks: Vec<String>,
+    /// Configured canonical CoinGecko ids, deduplicated.
+    pub crypto: Vec<String>,
+}
+
+impl Default for MarketsConfig {
+    fn default() -> Self {
+        MarketsConfig {
+            stocks: vec!["AAPL".into(), "MSFT".into(), "NVDA".into()],
+            crypto: vec!["bitcoin".into(), "ethereum".into(), "solana".into()],
+        }
+    }
 }
 
 /// The most recent usable command, resolved from [`Frecency`].
@@ -486,7 +578,11 @@ mod tests {
     #[test]
     fn catalog_has_stable_ids_and_default_keeps_the_original_three() {
         let ids: Vec<_> = Widget::ALL.iter().map(|w| w.id()).collect();
-        assert_eq!(ids, ["recent_command", "activity", "now_playing", "notes", "recent_chats", "weather", "my_schedule", "next_event"]);
+        assert_eq!(
+            ids,
+            ["recent_command", "activity", "now_playing", "notes", "recent_chats", "weather", "my_schedule", "next_event", "markets"]
+        );
+        assert_eq!(Widget::ALL.len(), 9, "the markets widget is the ninth catalog entry");
         for kind in Widget::ALL {
             assert_eq!(Widget::from_id(kind.id()), Some(kind));
             assert_eq!(serde_json::to_string(&kind).unwrap(), format!(r#""{}""#, kind.id()));
@@ -631,6 +727,56 @@ mod tests {
     }
 
     #[test]
+    fn markets_config_defaults_serialize_and_allow_partial_override() {
+        let default = MarketsConfig::default();
+        assert_eq!(default.stocks, vec!["AAPL", "MSFT", "NVDA"]);
+        assert_eq!(default.crypto, vec!["bitcoin", "ethereum", "solana"]);
+        assert_eq!(
+            serde_json::to_string(&default).unwrap(),
+            r#"{"stocks":["AAPL","MSFT","NVDA"],"crypto":["bitcoin","ethereum","solana"]}"#
+        );
+
+        let partial: MarketsConfig = serde_json::from_str(r#"{"stocks":["TSLA"]}"#).unwrap();
+        assert_eq!(partial.stocks, vec!["TSLA"]);
+        assert_eq!(partial.crypto, default.crypto);
+
+        let crypto_only: MarketsConfig = serde_json::from_str(r#"{"crypto":["bitcoin"]}"#).unwrap();
+        assert_eq!(crypto_only.stocks, default.stocks);
+        assert_eq!(crypto_only.crypto, vec!["bitcoin"]);
+
+        let round: MarketsConfig = serde_json::from_str(&serde_json::to_string(&partial).unwrap()).unwrap();
+        assert_eq!(round, partial);
+    }
+
+    #[test]
+    fn markets_quote_types_serialize_with_stable_field_names() {
+        let stock = StockQuote {
+            symbol: "AAPL".into(),
+            name: "Apple Inc.".into(),
+            price: 193.0,
+            change_percent: 1.25,
+            currency: "USD".into(),
+            sparkline: vec![190.0, 193.0],
+        };
+        let crypto = CryptoQuote {
+            id: "bitcoin".into(),
+            symbol: "btc".into(),
+            name: "Bitcoin".into(),
+            price: 50000.0,
+            change_percent_24h: 2.5,
+            sparkline: vec![49000.0, 50000.0],
+        };
+        let snapshot = MarketsSnapshot { stocks: vec![stock.clone()], crypto: vec![crypto.clone()], fetched_at: 123 };
+        let value = serde_json::to_value(&snapshot).unwrap();
+        assert_eq!(value["fetched_at"], 123);
+        assert_eq!(value["stocks"][0]["symbol"], "AAPL");
+        assert_eq!(value["stocks"][0]["change_percent"], 1.25);
+        assert_eq!(value["crypto"][0]["change_percent_24h"], 2.5);
+        let back: MarketsSnapshot = serde_json::from_value(value).unwrap();
+        assert_eq!(back, snapshot);
+    }
+
+    #[test]
     fn serde_keeps_declared_order_deduplicates_and_ignores_unknown_cards() {
         let w: Widgets = serde_json::from_str(r#"["music","music","future_card","activity"]"#).unwrap();
         assert_eq!(w.as_slice(), &[Widget::NowPlaying, Widget::Activity]);
@@ -648,7 +794,8 @@ mod tests {
         let legacy: Widgets = serde_json::from_str(r#"["music"]"#).unwrap();
         assert_eq!(serde_json::to_string(&legacy).unwrap(), r#"["now_playing"]"#);
 
-        let all_ids = r#"["recent_command","activity","now_playing","notes","recent_chats","weather","my_schedule","next_event"]"#;
+        let all_ids =
+            r#"["recent_command","activity","now_playing","notes","recent_chats","weather","my_schedule","next_event","markets"]"#;
         let all: Widgets = serde_json::from_str(all_ids).unwrap();
         assert_eq!(
             serde_json::to_string(&all).unwrap(),

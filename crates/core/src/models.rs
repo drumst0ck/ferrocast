@@ -319,6 +319,8 @@ pub struct Settings {
     pub launcher_widgets: crate::widgets::Widgets,
     /// Launcher weather widget configuration: manual city, resolved location and temperature unit.
     pub weather: crate::widgets::WeatherConfig,
+    /// Launcher markets widget configuration: stock symbols and crypto ids with defaults.
+    pub markets: crate::widgets::MarketsConfig,
     #[serde(deserialize_with = "lenient_map")]
     pub commands: HashMap<String, CommandConfig>,
     pub show_menu_bar_icon: bool,
@@ -507,6 +509,7 @@ impl Default for Settings {
             favorites: vec![],
             launcher_widgets: crate::widgets::Widgets::all(),
             weather: crate::widgets::WeatherConfig::default(),
+            markets: crate::widgets::MarketsConfig::default(),
             commands: HashMap::new(),
             show_menu_bar_icon: true,
             now_playing: false,
@@ -692,6 +695,46 @@ mod tests {
         let wrong: Settings = serde_json::from_str(r#"{"launcher_widgets":"music","compact_mode":true}"#).unwrap();
         assert_eq!(wrong.launcher_widgets, crate::widgets::Widgets::all(), "a wrong type resets only this field");
         assert!(wrong.compact_mode);
+    }
+
+    #[test]
+    fn markets_defaults_serialize_and_old_or_corrupt_files_keep_it_safe() {
+        let default = serde_json::to_value(Settings::default()).unwrap();
+        assert_eq!(
+            default["markets"],
+            serde_json::json!({
+                "stocks": ["AAPL", "MSFT", "NVDA"],
+                "crypto": ["bitcoin", "ethereum", "solana"]
+            }),
+            "the default markets configuration is persisted explicitly"
+        );
+
+        let old: Settings = serde_json::from_str(r#"{"launcher_hotkey":"Alt+Space","compact_mode":true}"#).unwrap();
+        assert!(old.compact_mode);
+        let old_json = serde_json::to_value(&old).unwrap();
+        assert_eq!(old_json["markets"], default["markets"], "old settings files get the default markets config");
+
+        let configured: Settings =
+            serde_json::from_str(r#"{"markets":{"stocks":["aapl","^GSPC"],"crypto":["btc","ethereum"]},"compact_mode":true}"#).unwrap();
+        assert!(configured.compact_mode);
+        assert_eq!(
+            serde_json::to_value(&configured).unwrap()["markets"],
+            serde_json::json!({"stocks": ["aapl", "^GSPC"], "crypto": ["btc", "ethereum"]})
+        );
+        let round: Settings = serde_json::from_str(&serde_json::to_string(&configured).unwrap()).unwrap();
+        assert_eq!(round.markets, configured.markets);
+
+        let partial: Settings = serde_json::from_str(r#"{"markets":{"stocks":["TSLA"]}}"#).unwrap();
+        assert_eq!(serde_json::to_value(&partial).unwrap()["markets"]["stocks"], serde_json::json!(["TSLA"]));
+        assert_eq!(
+            serde_json::to_value(&partial).unwrap()["markets"]["crypto"],
+            serde_json::json!(["bitcoin", "ethereum", "solana"]),
+            "a missing markets subfield keeps its default"
+        );
+
+        let corrupt: Settings = serde_json::from_str(r#"{"markets":{"stocks":"AAPL"},"compact_mode":true}"#).unwrap();
+        assert!(corrupt.compact_mode, "an unreadable markets field resets only markets");
+        assert_eq!(serde_json::to_value(&corrupt).unwrap()["markets"], default["markets"]);
     }
 
     #[test]
