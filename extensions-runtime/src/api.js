@@ -72,6 +72,18 @@ Grid.Inset = { Small: 'small', Medium: 'medium', Large: 'large' };
 Grid.Fit = { Contain: 'contain', Fill: 'fill' };
 Grid.ItemSize = { Small: 'small', Medium: 'medium', Large: 'large' };
 const MenuBarExtra = group('MenuBarExtra', ['Item', 'Section', 'Submenu', 'Separator']);
+const Widget = {
+  Charts: group('Widget.Charts', ['Item']),
+  Gauges: group('Widget.Gauges', ['Item']),
+  List: group('Widget.List', ['Item']),
+  Media: mk('Widget.Media'),
+  Stats: group('Widget.Stats', ['Item']),
+  Status: mk('Widget.Status'),
+  Timer: mk('Widget.Timer'),
+  EmptyState: mk('Widget.EmptyState'),
+};
+Widget.Gauges.Variant = { Ring: 'ring', Dial: 'dial' };
+Widget.List.Layout = { Tiles: 'tiles', Rows: 'rows' };
 
 const iconNames = new Proxy({}, { get: (_t, k) => (typeof k === 'string' ? `icon:${k}` : undefined) });
 const Color = {
@@ -99,9 +111,22 @@ const environment = {
   canAccess: (api) => !(api && (api.name === 'AI' || api === AI)),
 };
 let preferences = {};
+let runtimeMode = 'view';
+let actionDepth = 0;
 function configure(env, prefs, mode) {
+  runtimeMode = mode || 'view';
+  actionDepth = 0;
   Object.assign(environment, env, { commandMode: mode });
   preferences = prefs || {};
+}
+function enterAction() { actionDepth += 1; }
+function exitAction() { actionDepth = Math.max(0, actionDepth - 1); }
+function feedbackNotAllowed() {
+  const ext = environment.extensionName || 'This extension';
+  return new Error(`${ext} cannot open feedback or setup UI automatically. Invoke it from a widget action, or launch a normal command to complete setup.`);
+}
+function assertAutoFeedbackAllowed() {
+  if (runtimeMode === 'widget' && actionDepth === 0) throw feedbackNotAllowed();
 }
 const getPreferenceValues = () => ({ ...preferences });
 
@@ -142,6 +167,7 @@ class Toast {
 Toast.Style = ToastStyle;
 Toast.ActionStyle = { Primary: 'primary', Destructive: 'destructive', Cancel: 'cancel' };
 async function showToast(a, b, c) {
+  assertAutoFeedbackAllowed();
   const opts = a && typeof a === 'object' ? a : { style: a, title: b, message: c };
   const t = new Toast(opts);
   await t.show();
@@ -150,6 +176,7 @@ async function showToast(a, b, c) {
 async function closeMainWindow() { bridge.send({ type: 'closeMainWindow' }); }
 async function popToRoot() { bridge.send({ type: 'popToRoot' }); }
 async function showHUD(title) {
+  assertAutoFeedbackAllowed();
   bridge.send({ type: 'hud', title: String(title) });
 }
 async function clearSearchBar() {}
@@ -259,6 +286,7 @@ const launchCommand = async (o) => {
   if (typeof o.name !== 'string' || !o.name) return bad('name is required');
   const type = o.type === undefined || o.type === null ? LaunchType.UserInitiated : o.type;
   if (type !== LaunchType.UserInitiated && type !== LaunchType.Background) return bad(`invalid type ${JSON.stringify(type)}, use LaunchType.UserInitiated or LaunchType.Background`);
+  if (type === LaunchType.UserInitiated && runtimeMode === 'widget' && actionDepth === 0) throw feedbackNotAllowed();
   if (o.context !== undefined && o.context !== null && !isPlainObject(o.context)) return bad('context must be an object');
   if (o.arguments !== undefined && o.arguments !== null && !isPlainObject(o.arguments)) return bad('arguments must be an object');
   if (o.fallbackText !== undefined && o.fallbackText !== null && typeof o.fallbackText !== 'string') return bad('fallbackText must be a string');
@@ -274,15 +302,25 @@ const WindowManagement = {
   getActiveWindow: unsupportedFn('WindowManagement.getActiveWindow'), getWindowsOnActiveDesktop: unsupportedFn('WindowManagement.getWindowsOnActiveDesktop'),
   getDesktops: unsupportedFn('WindowManagement.getDesktops'), setWindowBounds: unsupportedFn('WindowManagement.setWindowBounds'),
 };
-const confirmAlert = async (o = {}) =>
-  !!(await bridge.call('alert.confirm', {
+const confirmAlert = async (o = {}) => {
+  assertAutoFeedbackAllowed();
+  return !!(await bridge.call('alert.confirm', {
     title: String(o.title || ''), message: String(o.message || ''),
     primary: String((o.primaryAction && o.primaryAction.title) || 'OK'), dismiss: String((o.dismissAction && o.dismissAction.title) || 'Cancel'),
     style: (o.primaryAction && o.primaryAction.style) || 'default',
   }));
-const openExtensionPreferences = unsupportedFn('openExtensionPreferences');
-const openCommandPreferences = unsupportedFn('openCommandPreferences');
-const updateCommandMetadata = async () => {};
+};
+const openExtensionPreferences = () => {
+  assertAutoFeedbackAllowed();
+  throw new Error(unsupportedMsg('openExtensionPreferences'));
+};
+const openCommandPreferences = () => {
+  assertAutoFeedbackAllowed();
+  throw new Error(unsupportedMsg('openCommandPreferences'));
+};
+const updateCommandMetadata = async () => {
+  if (runtimeMode === 'widget') throw new Error('updateCommandMetadata is not available in widgets');
+};
 const AI = { ask: unsupportedFn('AI.ask'), Model: {}, Creativity: { None: 0, Low: 0.25, Medium: 0.5, High: 0.75, Maximum: 1 } };
 class OAuthStub { constructor() { throw new Error(unsupportedMsg('OAuth')); } }
 const OAuth = { PKCEClient: OAuthStub, RedirectMethod: { Web: 'web', App: 'app', AppURI: 'appURI' } };
@@ -295,7 +333,7 @@ function useNavigation() {
 }
 
 module.exports = {
-  List, Detail, ActionPanel, Action, Form, Grid, MenuBarExtra,
+  List, Detail, ActionPanel, Action, Form, Grid, MenuBarExtra, Widget,
   Icon: iconNames, Color, Keyboard, Image, Alert, AI, OAuth, LaunchType, Toast,
   Clipboard, LocalStorage, Cache, environment,
   getPreferenceValues, showToast, showHUD, closeMainWindow, popToRoot, clearSearchBar,
@@ -305,3 +343,5 @@ module.exports = {
   __configure: configure,
 };
 Object.defineProperty(module.exports, '__configure', { enumerable: false });
+Object.defineProperty(module.exports, '__enterAction', { enumerable: false, value: enterAction });
+Object.defineProperty(module.exports, '__exitAction', { enumerable: false, value: exitAction });

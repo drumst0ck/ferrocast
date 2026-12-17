@@ -8,9 +8,11 @@ const jsxRuntime = require('react/jsx-runtime');
 const bridge = require('./bridge');
 const api = require('./api');
 const { createRoot, toTree } = require('./reconciler');
+const { serializeWidgetCard } = require('./widget');
 
 const stack = []; // {root, last, pendingSend}
 let mode = 'view';
+let widget = null; // {name, root, last, queued, stopped, actions}
 
 // `ownTitle` marks a title this runtime wrote (not the extension): the host translates those.
 function toast(style, title, message, ownTitle) {
@@ -25,6 +27,23 @@ function fail(e, title = 'Extension error', ownTitle = true) {
   if (failures <= 20) bridge.log(`${title}: ${(e && e.stack) || msg}`);
   if (failures <= 5) toast('failure', title, msg, ownTitle);
   if (failures > 1000) bridge.die();
+}
+
+// Widget failures stop the run: the host shows a widget error card instead of a toast (an action's
+// error still shows a failure toast and leaves the card alone; see runWidgetAction).
+function widgetFail(e) {
+  const name = widget && widget.name ? widget.name : '';
+  if (widget) {
+    if (widget.stopped) return;
+    widget.stopped = true;
+  } else {
+    widget = { name, stopped: true, actions: new Map() };
+  }
+  const msg = e && e.message ? e.message : String(e);
+  failures++;
+  if (failures <= 20) bridge.log(`Widget error: ${(e && e.stack) || msg}`);
+  bridge.send({ type: 'widgetError', widget: name, message: msg });
+  bridge.send({ type: 'exit' });
 }
 
 // Raycast reports a dropdown's starting value through onChange as soon as it is shown.
@@ -61,6 +80,33 @@ function flush(entry) {
   bridge.send({ type: 'render', depth, tree: JSON.parse(json) });
 }
 
+// ---- widget mode: one root, no navigation stack; flush a card once isLoading is false
+function flushWidget(w) {
+  if (!w || w.stopped || widget !== w || !w.root) return;
+  let res;
+  try {
+    res = serializeWidgetCard(w.root.container.children);
+  } catch (e) {
+    widgetFail(e);
+    return;
+  }
+  // While loading, keep the previous complete card (or the host's loading/cached card) and wait.
+  if (res.isLoading === true) return;
+  w.actions = res.actions;
+  const json = JSON.stringify(res.tree);
+  if (json === w.last) return;
+  w.last = json;
+  bridge.send({ type: 'widget', widget: w.name, tree: res.tree });
+}
+function scheduleWidgetFlush(w) {
+  if (!w || w.stopped || w.queued) return;
+  w.queued = true;
+  setImmediate(() => {
+    w.queued = false;
+    flushWidget(w);
+  });
+}
+
 function push(element) {
   const entry = { last: null, queued: false, gen: 0 };
   const nav = { push: pushTarget, pop };
@@ -77,6 +123,11 @@ function push(element) {
   entry.root.render(React.createElement(NavContext.Provider, { value: nav }, element));
 }
 function pushTarget(el) {
+  if (mode === 'widget') {
+    const e = new Error('Navigation is not supported in widgets');
+    e.widgetFatal = true;
+    throw e;
+  }
   if (el) push(el);
 }
 function pop() {
@@ -127,7 +178,91 @@ function runField(msg) {
   if (typeof f === 'function') Promise.resolve().then(() => f(inst.type.startsWith('Form.') ? fieldValue(inst.type, msg.value) : msg.value)).catch((e) => fail(e));
 }
 
+async function executeAction(inst, values, widgetMode, container) {
+  const p = inst.props;
+  const unsupported = () => {
+    const e = new Error(`${inst.type} is not supported in widgets. Launch a command for that.`);
+    if (widgetMode) e.widgetFatal = true;
+    return e;
+  };
+  switch (inst.type) {
+    case 'Action':
+      if (p.onAction) await p.onAction();
+      break;
+    case 'Action.CopyToClipboard':
+      await api.Clipboard.copy(p.content, { concealed: p.concealed });
+      if (p.onCopy) p.onCopy(p.content);
+      bridge.send({ type: 'hud', title: 'Copied to Clipboard', ownTitle: true });
+      break;
+    case 'Action.OpenInBrowser':
+      await api.open(p.url);
+      if (p.onOpen) p.onOpen(p.url);
+      await api.closeMainWindow();
+      break;
+    case 'Action.Open':
+      await api.open(p.target, p.application);
+      if (p.onOpen) p.onOpen(p.target);
+      await api.closeMainWindow();
+      break;
+    case 'Action.Paste':
+      await api.Clipboard.paste(p.content);
+      if (p.onPaste) p.onPaste(p.content);
+      break;
+    case 'Action.ShowInFinder':
+      await api.showInFinder(p.path);
+      break;
+    case 'Action.Push':
+      if (widgetMode) throw unsupported();
+      if (p.onPush) p.onPush();
+      pushTarget(p.target);
+      break;
+    case 'Action.SubmitForm':
+      if (widgetMode) throw unsupported();
+      if (p.onSubmit) await p.onSubmit(formValues(container, values));
+      break;
+    case 'Action.PickDate':
+      if (widgetMode) throw unsupported();
+      throw new Error(`not supported in Ferrocast yet: ${inst.type}`);
+    default:
+      if (widgetMode) throw unsupported();
+      throw new Error(`not supported in Ferrocast yet: ${inst.type}`);
+  }
+}
+
+async function runWidgetAction(id) {
+  const w = widget;
+  if (!w || w.stopped) return;
+  const entry = w.actions && w.actions.get(id);
+  if (!entry) {
+    process.stderr.write(`ignored stale action ${id}\n`);
+    return;
+  }
+  api.__enterAction();
+  let fatalError = null;
+  try {
+    if (entry.kind === 'media') {
+      const f = entry.inst.props[entry.prop];
+      if (typeof f === 'function') await f();
+    } else {
+      await executeAction(entry.inst, undefined, true, null);
+    }
+  } catch (e) {
+    if (e && e.widgetFatal) fatalError = e;
+    else {
+      const title = entry.inst && entry.inst.props && entry.inst.props.title;
+      fail(e, title || 'Action failed', !title);
+    }
+  } finally {
+    api.__exitAction();
+  }
+  if (fatalError) widgetFail(fatalError);
+}
+
 async function runAction(id, values) {
+  if (mode === 'widget') {
+    await runWidgetAction(id);
+    return;
+  }
   const top = stack[stack.length - 1];
   const inst = top && top.root.container.actions.get(id);
   if (!inst) {
@@ -135,52 +270,30 @@ async function runAction(id, values) {
     process.stderr.write(`ignored stale action ${id}\n`);
     return;
   }
-  const p = inst.props;
   try {
-    switch (inst.type) {
-      case 'Action':
-        if (p.onAction) await p.onAction();
-        break;
-      case 'Action.CopyToClipboard':
-        await api.Clipboard.copy(p.content, { concealed: p.concealed });
-        if (p.onCopy) p.onCopy(p.content);
-        bridge.send({ type: 'hud', title: 'Copied to Clipboard', ownTitle: true });
-        break;
-      case 'Action.OpenInBrowser':
-        await api.open(p.url);
-        if (p.onOpen) p.onOpen(p.url);
-        await api.closeMainWindow();
-        break;
-      case 'Action.Open':
-        await api.open(p.target, p.application);
-        if (p.onOpen) p.onOpen(p.target);
-        await api.closeMainWindow();
-        break;
-      case 'Action.Paste':
-        await api.Clipboard.paste(p.content);
-        if (p.onPaste) p.onPaste(p.content);
-        break;
-      case 'Action.ShowInFinder':
-        await api.showInFinder(p.path);
-        break;
-      case 'Action.Push':
-        if (p.onPush) p.onPush();
-        pushTarget(p.target);
-        break;
-      case 'Action.SubmitForm':
-        if (p.onSubmit) await p.onSubmit(formValues(top.root.container, values));
-        break;
-      default:
-        throw new Error(`not supported in Ferrocast yet: ${inst.type}`);
-    }
+    await executeAction(inst, values, false, top.root.container);
   } catch (e) {
-    fail(e, p.title || 'Action failed', !p.title);
+    fail(e, inst.props.title || 'Action failed', !inst.props.title);
   }
+}
+
+function widgetNameOf(msg) {
+  if (typeof msg.widget === 'string' && msg.widget) return msg.widget;
+  if (msg.widget && typeof msg.widget === 'object' && typeof msg.widget.name === 'string' && msg.widget.name) return msg.widget.name;
+  if (typeof msg.widgetName === 'string' && msg.widgetName) return msg.widgetName;
+  return typeof msg.command === 'string' ? msg.command : '';
 }
 
 function launch(msg) {
   mode = msg.mode || 'view';
-  api.__configure(msg.environment, msg.preferences, mode);
+  const isWidget = mode === 'widget';
+  const widgetName = isWidget ? widgetNameOf(msg) : '';
+  if (isWidget) {
+    widget = { name: widgetName, root: null, last: null, queued: false, stopped: false, actions: new Map() };
+    api.__configure(Object.assign({}, msg.environment, { launchType: 'background', commandName: widgetName }), msg.preferences, mode);
+  } else {
+    api.__configure(msg.environment, msg.preferences, mode);
+  }
   const origLoad = Module._load;
   Module._load = function (request, parent, isMain) {
     if (request === '@raycast/api') return api;
@@ -192,14 +305,26 @@ function launch(msg) {
   try {
     mod = require(path.resolve(msg.entry));
   } catch (e) {
+    if (isWidget) { widgetFail(e); return; }
     fail(e, 'Cannot load extension');
     bridge.send({ type: 'exit' });
     return;
   }
   const Command = mod && (mod.default || mod);
   if (typeof Command !== 'function') {
+    if (isWidget) { widgetFail(new Error('the widget has no default export')); return; }
     fail(new Error('the command has no default export'), 'Cannot start extension');
     bridge.send({ type: 'exit' });
+    return;
+  }
+  if (isWidget) {
+    const props = { arguments: msg.arguments && typeof msg.arguments === 'object' ? msg.arguments : {}, launchType: 'background' };
+    const w = widget;
+    w.root = createRoot(
+      () => scheduleWidgetFlush(w),
+      (e) => (widget === w && !w.stopped ? widgetFail(e) : fail(e)),
+    );
+    w.root.render(React.createElement(Command, props));
     return;
   }
   const props = { arguments: msg.arguments || {}, launchType: (msg.environment && msg.environment.launchType) || 'userInitiated' };
@@ -246,8 +371,8 @@ function handle(msg) {
   }
 }
 
-process.on('uncaughtException', (e) => fail(e));
-process.on('unhandledRejection', (e) => fail(e));
+process.on('uncaughtException', (e) => (mode === 'widget' && widget ? widgetFail(e) : fail(e)));
+process.on('unhandledRejection', (e) => (mode === 'widget' && widget ? widgetFail(e) : fail(e)));
 
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {
