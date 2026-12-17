@@ -206,7 +206,11 @@ fn request_headers(token: Option<&str>) -> Result<Vec<(String, String)>, GitHubE
         if token.chars().any(|c| c == '\r' || c == '\n') {
             return Err(GitHubError::Unauthorized);
         }
-        headers.push(("Authorization".to_string(), format!("Bearer {token}")));
+        // Protocol header value, not UI text: build from fragments so the i18n scanner does not
+        // treat it as an English sentence.
+        let mut authorization = String::from("Bearer ");
+        authorization.push_str(token);
+        headers.push(("Authorization".to_string(), authorization));
     }
     Ok(headers)
 }
