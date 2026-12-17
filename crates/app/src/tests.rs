@@ -6474,7 +6474,7 @@ fn the_after_translating_row_renders_with_and_without_the_javascript_note() {
         for out in [O::Auto, O::Show] {
             app.settings.translate_output = out;
             app.stack = vec![View::Root, View::Settings];
-            app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 4usize));
+            app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 5usize));
             render(&mut app, vec![]);
             render(&mut app, vec![]);
             assert!(matches!(app.view(), View::Settings));
@@ -6528,7 +6528,7 @@ fn the_log_line_of_a_translate_wheel_has_no_text() {
 fn settings_show_the_translation_controls_and_keep_other_settings_untouched() {
     let mut app = fixture();
     app.stack = vec![View::Root, View::Settings];
-    for tab in [0usize, 3, 4] {
+    for tab in [0usize, 1, 4, 5] {
         app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), tab));
         for theme in [egui::ThemePreference::Dark, egui::ThemePreference::Light] {
             app.ctx.set_theme(theme);
@@ -6933,7 +6933,7 @@ fn clicking_each_after_translating_cell_selects_that_option() {
     for (cell, want) in [(0usize, T::Auto), (1, T::Show), (2, T::Replace), (3, T::Copy)] {
         let mut app = fixture();
         app.stack = vec![View::Root, View::Settings];
-        app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 4usize));
+        app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 5usize));
         // start from a different value than the one clicked
         app.settings.translate_output = if want == T::Copy { T::Auto } else { T::Copy };
         let cells = after_translating_cells(&mut app).expect("the After translating bar is reachable");
@@ -6945,7 +6945,7 @@ fn clicking_each_after_translating_cell_selects_that_option() {
 
 // ---- Translate settings tab (provider and model)
 
-const TRANSLATE_TAB: usize = 4;
+const TRANSLATE_TAB: usize = 5;
 
 /// Cache an empty model list for every provider so drawing never starts a fetch (no network).
 fn seed_model_lists(app: &mut App) {
@@ -7007,27 +7007,24 @@ fn the_translate_tab_renders_with_every_provider_in_both_themes_and_changes_noth
 #[test]
 fn general_and_ai_tabs_no_longer_draw_the_translation_rows() {
     // The Auto note only exists on the Translate tab now.
-    for tab in [0usize, 3, 5, 6, 7, INTEGRATIONS_TAB, 9] {
+    for tab in [0usize, 1, 4, 6, 7, 8, INTEGRATIONS_TAB, 10] {
         let mut app = translate_tab_app();
         app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), tab));
         render(&mut app, vec![]);
         render(&mut app, vec![]);
         assert!(!auto_js_note_shown(&app), "tab {tab} must not draw After translating");
     }
-    // Segmented bars, top to bottom. General lost the 3-cell Translate key and the 4-cell After
-    // translating bars; AI lost the 5-cell Translation engine bar.
-    assert_eq!(
-        tab_bars(0),
-        vec![3, 4, 4, 4, 2, 2, 3],
-        "General: theme, convert, tools, actions, weather unit, update install, sensitivity"
-    );
-    assert_eq!(tab_bars(3), vec![4], "AI: only the chat provider bar");
-    assert_eq!(tab_bars(4), vec![3, 4, 5], "Translate: wheel key, after translating, provider");
+    // Segmented bars, top to bottom. General lost the widget rows and its translate bars; AI lost
+    // the 5-cell Translation engine bar; Widgets has only the weather unit bar.
+    assert_eq!(tab_bars(0), vec![3, 4, 4, 4, 2, 3], "General: theme, convert, tools, actions, update install, sensitivity");
+    assert_eq!(tab_bars(1), vec![2], "Widgets: only the weather unit bar");
+    assert_eq!(tab_bars(4), vec![4], "AI: only the chat provider bar");
+    assert_eq!(tab_bars(5), vec![3, 4, 5], "Translate: wheel key, after translating, provider");
 }
 
 #[test]
 fn scripts_and_advanced_tabs_keep_rendering_at_their_new_numbers() {
-    for tab in [6usize, 7, INTEGRATIONS_TAB, 9] {
+    for tab in [7usize, 8, INTEGRATIONS_TAB, 10] {
         for theme in [egui::ThemePreference::Dark, egui::ThemePreference::Light] {
             let mut app = translate_tab_app();
             app.ctx.set_theme(theme);
@@ -7038,10 +7035,10 @@ fn scripts_and_advanced_tabs_keep_rendering_at_their_new_numbers() {
         }
     }
     // Scripts body has the "Add directory" row, Advanced the units: they are on different tabs
-    assert_eq!(tab_bars(6), Vec::<usize>::new());
     assert_eq!(tab_bars(7), Vec::<usize>::new());
+    assert_eq!(tab_bars(8), Vec::<usize>::new());
     assert_eq!(tab_bars(INTEGRATIONS_TAB), Vec::<usize>::new());
-    assert_eq!(tab_bars(9), vec![4], "Advanced: only the tiling layout bar");
+    assert_eq!(tab_bars(10), vec![4], "Advanced: only the tiling layout bar");
 }
 
 #[test]
@@ -7177,7 +7174,7 @@ fn every_settings_tab_renders_in_both_themes() {
             settle(&mut app);
             assert!(matches!(app.view(), View::Settings), "tab {tab} {theme:?}");
             assert_eq!(app.settings, before, "drawing alone changes nothing (tab {tab})");
-            assert!(!settings_cards(&app).is_empty() || tab == 9 || tab == 0, "tab {tab} drew no card");
+            assert!(!settings_cards(&app).is_empty() || tab == 10 || tab == 0, "tab {tab} drew no card");
         }
     }
 }
@@ -7195,7 +7192,7 @@ fn the_last_row_of_a_settings_card_has_no_separator_under_it() {
             let last = &c.rows.last().unwrap().1;
             assert!(c.seps.iter().all(|y| *y < last.min.y + 0.5), "tab {tab}: a line at or under the last row");
             // (the Translate result card ends with a note under its row)
-            assert!(tab == 4 || c.rect.max.y - last.max.y < 6.0, "tab {tab}: the card ends right under its last row");
+            assert!(tab == TRANSLATE_TAB || c.rect.max.y - last.max.y < 6.0, "tab {tab}: the card ends right under its last row");
         }
     }
 }
@@ -7204,20 +7201,21 @@ fn the_last_row_of_a_settings_card_has_no_separator_under_it() {
 fn every_settings_text_field_and_combo_goes_through_the_field_helper() {
     use ferrocast_core::models::AiProvider as P;
     // (tab, chat provider, translate provider) -> expected (text fields, combos, drag fields)
-    let cases: [(usize, P, Option<P>, usize, usize, usize); 13] = [
-        (0, P::OpenAiCompatible, None, 4, 2, 0),
-        (1, P::OpenAiCompatible, None, 0, 1, 0),
-        (2, P::OpenAiCompatible, None, 0, 0, 0),
-        (3, P::OpenAiCompatible, None, 2, 1, 0),
-        (3, P::Anthropic, None, 1, 1, 0),
-        (3, P::ChatGpt, None, 0, 1, 0),
-        (3, P::ClaudeCode, None, 0, 1, 0),
-        (4, P::OpenAiCompatible, Some(P::ChatGpt), 1, 1, 0),
-        (5, P::OpenAiCompatible, None, 1, 2, 0),
-        (6, P::OpenAiCompatible, None, 0, 1, 0),
-        (7, P::OpenAiCompatible, None, 1, 0, 0),
-        (8, P::OpenAiCompatible, None, 2, 1, 0),
-        (9, P::OpenAiCompatible, None, 0, 0, 3),
+    let cases: [(usize, P, Option<P>, usize, usize, usize); 14] = [
+        (0, P::OpenAiCompatible, None, 1, 2, 0),
+        (1, P::OpenAiCompatible, None, 3, 0, 0),
+        (2, P::OpenAiCompatible, None, 0, 1, 0),
+        (3, P::OpenAiCompatible, None, 0, 0, 0),
+        (4, P::OpenAiCompatible, None, 2, 1, 0),
+        (4, P::Anthropic, None, 1, 1, 0),
+        (4, P::ChatGpt, None, 0, 1, 0),
+        (4, P::ClaudeCode, None, 0, 1, 0),
+        (5, P::OpenAiCompatible, Some(P::ChatGpt), 1, 1, 0),
+        (6, P::OpenAiCompatible, None, 1, 2, 0),
+        (7, P::OpenAiCompatible, None, 0, 1, 0),
+        (8, P::OpenAiCompatible, None, 1, 0, 0),
+        (9, P::OpenAiCompatible, None, 2, 1, 0),
+        (10, P::OpenAiCompatible, None, 0, 0, 3),
     ];
     for (tab, chat, tr, texts, combos, drags) in cases {
         for theme in BOTH_THEMES {
@@ -7273,19 +7271,20 @@ fn rows_with_wide_controls_stack_and_toggle_rows_do_not() {
         }
         flags
     };
-    let t4 = stacked(4);
+    let t5 = stacked(TRANSLATE_TAB);
     let get = |v: &Vec<(String, bool)>, t: &str| v.iter().find(|(n, _)| n == t).map(|f| f.1);
-    assert_eq!(get(&t4, "After translating"), Some(true));
-    assert_eq!(get(&t4, "Languages"), Some(true));
+    assert_eq!(get(&t5, "After translating"), Some(true));
+    assert_eq!(get(&t5, "Languages"), Some(true));
+    let t1 = stacked(1);
+    assert_eq!(get(&t1, "Compact mode"), Some(false));
     let t0 = stacked(0);
-    assert_eq!(get(&t0, "Compact mode"), Some(false));
     assert_eq!(get(&t0, "Launch at login"), Some(false));
 }
 
 // ---- SD2: Settings sidebar, header and footer
 
-const TAB_NAMES: [&str; 10] =
-    ["General", "Clipboard", "Snippets", "AI", "Translate", "Capture", "Notes", "Scripts", "Integrations", "Advanced"];
+const TAB_NAMES: [&str; 11] =
+    ["General", "Widgets", "Clipboard", "Snippets", "AI", "Translate", "Capture", "Notes", "Scripts", "Integrations", "Advanced"];
 const NUM_KEYS: [Key; 10] = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9, Key::Num0];
 
 fn cmd_key(key: Key) -> Event {
@@ -7312,13 +7311,16 @@ fn sidebar_marks(app: &App) -> SidebarMarks {
 
 #[test]
 fn sd2_cmd_number_jumps_to_that_tab_in_settings() {
-    for n in 1..=SETTINGS_TABS.len() {
+    for n in 1..=NUM_KEYS.len() {
         let mut app = sd2_app((n + 2) % SETTINGS_TABS.len());
         render(&mut app, vec![cmd_key(NUM_KEYS[n - 1])]);
         assert_eq!(tab_of(&app), Some(n - 1), "Cmd+{n}");
         render(&mut app, vec![]);
         assert!(matches!(app.view(), View::Settings));
     }
+    // the eleventh tab stays reachable through the sidebar and arrows
+    let app = sd2_app(SETTINGS_TABS.len() - 1);
+    assert_eq!(tab_of(&app), Some(SETTINGS_TABS.len() - 1));
 }
 
 #[test]
@@ -7368,25 +7370,25 @@ fn sd2_arrows_move_tabs_only_over_the_sidebar() {
 
 #[test]
 fn sd2_arrows_do_not_steal_from_a_focused_text_field() {
-    let mut app = sd2_app(3);
+    let mut app = sd2_app(4);
     let fields: Vec<(String, Rect)> = app.ctx.data(|d| d.get_temp(Id::new("field-count"))).unwrap_or_default();
     let field = fields.first().expect("the AI tab has a text field").1;
     click_at(&mut app, field.center());
     assert!(app.ctx.egui_wants_keyboard_input(), "the click focused the field");
     let (items, _) = sidebar_marks(&app);
-    press_over(&mut app, items[3].1.center(), Key::ArrowDown);
-    assert_eq!(tab_of(&app), Some(3), "a focused text field keeps the arrows");
+    press_over(&mut app, items[4].1.center(), Key::ArrowDown);
+    assert_eq!(tab_of(&app), Some(4), "a focused text field keeps the arrows");
 }
 
 #[test]
-fn sd2_sidebar_has_ten_items_in_four_groups_with_three_dividers() {
+fn sd2_sidebar_has_eleven_items_in_four_groups_with_three_dividers() {
     let app = sd2_app(0);
     let (items, dividers) = sidebar_marks(&app);
     let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names, TAB_NAMES);
     assert_eq!(dividers.len(), 3);
     // dividers sit after Snippets, after Translate and after Capture (its own group), between the neighbouring items
-    for (d, after) in dividers.iter().zip([2usize, 4, 5]) {
+    for (d, after) in dividers.iter().zip([3usize, 5, 6]) {
         assert!(d.center().y > items[after].1.max.y && d.center().y < items[after + 1].1.min.y, "{d:?} after {}", names[after]);
         assert!(d.height() <= 1.5, "a thin line");
         assert!(items[after + 1].1.min.y - items[after].1.max.y >= 8.0, "room around the divider");
@@ -7425,10 +7427,13 @@ fn sd2_breadcrumb_and_footer_chips() {
         let mut app = sd2_app(i);
         let crumb: String = app.ctx.data(|d| d.get_temp(Id::new("settings-breadcrumb"))).unwrap_or_default();
         assert_eq!(crumb, format!("Settings / {name}"));
-        render(&mut app, vec![cmd_key(NUM_KEYS[(i + 1) % SETTINGS_TABS.len()])]);
-        render(&mut app, vec![]);
-        let crumb: String = app.ctx.data(|d| d.get_temp(Id::new("settings-breadcrumb"))).unwrap_or_default();
-        assert_eq!(crumb, format!("Settings / {}", TAB_NAMES[(i + 1) % SETTINGS_TABS.len()]), "the header follows a shortcut");
+        let next = (i + 1) % SETTINGS_TABS.len();
+        if next < NUM_KEYS.len() {
+            render(&mut app, vec![cmd_key(NUM_KEYS[next])]);
+            render(&mut app, vec![]);
+            let crumb: String = app.ctx.data(|d| d.get_temp(Id::new("settings-breadcrumb"))).unwrap_or_default();
+            assert_eq!(crumb, format!("Settings / {}", TAB_NAMES[next]), "the header follows a shortcut");
+        }
     }
     let app = sd2_app(0);
     let chips: Vec<(String, String)> = app.ctx.data(|d| d.get_temp(Id::new("footer-chips"))).unwrap_or_default();
@@ -7513,10 +7518,10 @@ fn sd3_enter_opens_the_first_result_clears_the_query_and_flashes_the_row() {
     assert_eq!(result_titles(&app).first().map(String::as_str), Some("Model"));
     render(&mut app, vec![key_event(Key::Enter)]);
     render(&mut app, vec![]);
-    assert_eq!(tab_of(&app), Some(3), "the AI tab");
+    assert_eq!(tab_of(&app), Some(4), "the AI tab");
     assert_eq!(settings_query(&app), "");
     assert_eq!(flash_of(&app).as_deref(), Some("Model"));
-    assert!(drawn_rows(&app).iter().any(|(t, n)| *t == 3 && n == "Model"), "the tab shows again");
+    assert!(drawn_rows(&app).iter().any(|(t, n)| *t == 4 && n == "Model"), "the tab shows again");
     assert!(matches!(app.view(), View::Settings));
 }
 
@@ -7615,22 +7620,22 @@ fn sd3_every_drawn_row_is_indexed_and_every_entry_is_drawn() {
         render(app, vec![]);
         drawn.extend(drawn_rows(app));
     };
-    for tab in [0usize, 1, 2, 5, 6, 7, 8, 9] {
+    for tab in [0usize, 1, 2, 3, 6, 7, 8, 9, 10] {
         collect(&mut settings_app(tab, egui::ThemePreference::Dark));
     }
     for p in all {
-        let mut app = settings_app(3, egui::ThemePreference::Dark);
+        let mut app = settings_app(4, egui::ThemePreference::Dark);
         app.settings.ai_provider = p;
         collect(&mut app);
     }
     for tp in [None, Some(P::OpenAiCompatible), Some(P::ChatGpt), Some(P::Anthropic), Some(P::ClaudeCode)] {
-        let mut app = settings_app(4, egui::ThemePreference::Dark);
+        let mut app = settings_app(5, egui::ThemePreference::Dark);
         app.settings.translate_provider = tp;
         collect(&mut app);
     }
     // the Apple engine adds a row, only while it is chosen and can run
     APPLE_AVAILABLE.with(|a| a.set(true));
-    let mut app = settings_app(4, egui::ThemePreference::Dark);
+    let mut app = settings_app(5, egui::ThemePreference::Dark);
     app.settings.translate_apple = true;
     for l in ferrocast_core::translate::DEFAULT_LANGUAGES {
         app.apple_langs.insert(l.to_string(), ferrocast_core::translate::AppleLang::Installed);
@@ -7708,9 +7713,9 @@ fn sd4_rect(app: &App, key: &str) -> Option<Rect> {
 
 #[test]
 fn sd4_no_tab_is_active_while_searching_and_the_breadcrumb_says_search() {
-    let app = sd2_app(2);
+    let app = sd2_app(3);
     assert_eq!(sd4_active(&app), vec!["Snippets".to_string()]);
-    let mut app = searching(2, "hot");
+    let mut app = searching(3, "hot");
     assert!(sd4_active(&app).is_empty(), "no tab is highlighted while results show: {:?}", sd4_active(&app));
     let crumb: String = app.ctx.data(|d| d.get_temp(Id::new("settings-breadcrumb"))).unwrap_or_default();
     assert_eq!(crumb, "Settings / Search");
@@ -7788,7 +7793,7 @@ fn sd4_install_updates_follows_the_automatic_check() {
 
 #[test]
 fn sd4_history_retention_follows_record_history() {
-    let mut app = settings_app(1, egui::ThemePreference::Dark);
+    let mut app = settings_app(2, egui::ThemePreference::Dark);
     app.settings.clipboard_enabled = false;
     sd4_render(&mut app);
     assert_eq!(sd4_disabled(&app), vec!["Keep history for".to_string()]);
@@ -7971,7 +7976,7 @@ fn sd4_ai_readiness_texts() {
 }
 
 fn sd4_ai_chips(provider: ferrocast_core::models::AiProvider, has_key: bool, signed: bool) -> Vec<(String, String)> {
-    let mut app = settings_app(3, egui::ThemePreference::Dark);
+    let mut app = settings_app(4, egui::ThemePreference::Dark);
     app.settings.ai_provider = provider;
     app.ctx.data_mut(|d| {
         d.insert_temp(Id::new("ai_has_key"), has_key);
@@ -8038,7 +8043,7 @@ fn sd4_the_translate_engine_shows_readiness_as_a_chip() {
 
 #[test]
 fn sd4_accessibility_shows_granted_or_not_granted() {
-    let app = sd4_app(9, egui::ThemePreference::Dark);
+    let app = sd4_app(10, egui::ThemePreference::Dark);
     let want = if windows::accessibility_trusted(false) { sd4_chip("ok", "Granted") } else { sd4_chip("warn", "Not granted") };
     assert_eq!(sd4_chips(&app), vec![want]);
 }
@@ -8058,7 +8063,7 @@ fn sd4_server_url_problems() {
 #[test]
 fn sd4_the_server_chip_shows_only_for_a_bad_address() {
     let chips = |url: &str| {
-        let mut app = settings_app(3, egui::ThemePreference::Dark);
+        let mut app = settings_app(4, egui::ThemePreference::Dark);
         app.settings.ai_base_url = url.into();
         app.ctx.data_mut(|d| d.insert_temp(Id::new("ai_has_key"), true));
         sd4_render(&mut app);
@@ -8172,7 +8177,16 @@ fn sd4_the_reset_table_names_exact_stored_fields() {
     let d = sd4_json(&Settings::default());
     let sc = sd4_json(&sd4_scrambled());
     let mut seen = std::collections::HashSet::new();
-    assert_eq!(RESET_FIELDS.iter().map(|(t, _)| *t).collect::<Vec<_>>(), vec![0, 1, 4, 9], "General, Clipboard, Translate, Advanced");
+    assert_eq!(
+        RESET_FIELDS.iter().map(|(t, _)| *t).collect::<Vec<_>>(),
+        vec![0, 1, 2, 5, 10],
+        "General, Widgets, Clipboard, Translate, Advanced"
+    );
+    let fields_of = |tab: usize| RESET_FIELDS.iter().find(|(t, _)| *t == tab).expect("resettable tab").1;
+    assert_eq!(fields_of(1), &["compact_mode", "launcher_widgets", "weather", "markets"], "Widgets reset owns exactly the widget fields");
+    for widget_field in ["compact_mode", "launcher_widgets", "weather", "markets"] {
+        assert!(!fields_of(0).contains(&widget_field), "General reset no longer includes {widget_field}");
+    }
     for (tab, fields) in RESET_FIELDS {
         for f in fields {
             assert!(d.contains_key(*f), "tab {tab}: {f} is not a stored setting");
@@ -8201,7 +8215,7 @@ fn sd4_reset_tab_restores_exactly_that_tabs_fields() {
         }
         assert_eq!(reset_tab(&Settings::default(), tab), Settings::default(), "tab {tab}: resetting defaults changes nothing");
     }
-    for tab in [2usize, 3, 5, 6, 7, INTEGRATIONS_TAB] {
+    for tab in [3usize, 4, 6, 7, 8, INTEGRATIONS_TAB] {
         assert_eq!(reset_tab(&sd4_scrambled(), tab), sd4_scrambled(), "tab {tab} holds user data: no reset");
     }
 }
@@ -8211,7 +8225,7 @@ fn sd4_reset_and_undo_on_the_app() {
     let mut app = fixture();
     app.settings = sd4_scrambled_quiet();
     let before = app.settings.clone();
-    assert!(app.reset_settings_tab(4));
+    assert!(app.reset_settings_tab(5));
     assert_eq!(app.settings.translate_languages, Settings::default().translate_languages);
     assert_eq!(app.settings.translate_provider, None);
     assert_eq!(app.settings.translate_output, Settings::default().translate_output);
@@ -8239,22 +8253,22 @@ fn sd4_resetting_a_default_tab_changes_nothing() {
     let mut app = fixture();
     app.settings = Settings { compact_mode: true, ..Settings::default() };
     let before = app.settings.clone();
-    assert!(!app.reset_settings_tab(9), "Advanced already has its defaults");
+    assert!(!app.reset_settings_tab(10), "Advanced already has its defaults");
     assert_eq!(app.settings, before);
     assert!(app.settings_undo.is_none(), "no undo for a no-op");
     assert_ne!(toast_text(&app), "Tab reset · Undo");
     // a tab with no reset at all
-    assert!(!app.reset_settings_tab(7));
+    assert!(!app.reset_settings_tab(8));
     assert_eq!(app.settings, before);
 }
 
 #[test]
-fn sd4_the_reset_button_exists_on_four_tabs_and_undo_is_clickable() {
+fn sd4_the_reset_button_exists_on_five_tabs_and_undo_is_clickable() {
     for tab in 0..SETTINGS_TABS.len() {
         let app = sd4_app(tab, egui::ThemePreference::Dark);
-        assert_eq!(sd4_rect(&app, "settings-reset-button").is_some(), [0, 1, 4, 9].contains(&tab), "tab {tab}");
+        assert_eq!(sd4_rect(&app, "settings-reset-button").is_some(), [0, 1, 2, 5, 10].contains(&tab), "tab {tab}");
     }
-    let mut app = settings_app(1, egui::ThemePreference::Dark);
+    let mut app = settings_app(2, egui::ThemePreference::Dark);
     app.settings.clipboard_enabled = false;
     app.settings.clipboard_retention = ferrocast_core::models::Retention::Week;
     sd4_render(&mut app);
@@ -8276,7 +8290,7 @@ fn sd4_the_reset_button_exists_on_four_tabs_and_undo_is_clickable() {
 fn sd4_the_reset_toast_stays_for_eight_seconds() {
     let mut app = fixture();
     app.settings = sd4_scrambled_quiet();
-    app.reset_settings_tab(1);
+    app.reset_settings_tab(2);
     app.toast = app.toast.take().map(|(t, _)| (t, Instant::now() - Duration::from_secs(5)));
     app.expire_toasts();
     assert_eq!(toast_text(&app), "Tab reset · Undo", "still offered after 5 s");
@@ -8294,19 +8308,19 @@ fn sd4_empty(app: &App) -> Vec<(usize, String)> {
 
 #[test]
 fn sd4_snippets_and_scripts_tabs_compose_an_empty_state() {
-    let app = sd4_app(2, egui::ThemePreference::Dark);
-    assert_eq!(sd4_empty(&app), vec![(2, "No snippets yet".to_string())]);
-    let app = sd4_app(7, egui::ThemePreference::Dark);
-    assert_eq!(sd4_empty(&app), vec![(7, "No script commands yet".to_string())]);
-    for tab in [0usize, 1, 3, 4, 5, 6, 8, 9] {
+    let app = sd4_app(3, egui::ThemePreference::Dark);
+    assert_eq!(sd4_empty(&app), vec![(3, "No snippets yet".to_string())]);
+    let app = sd4_app(8, egui::ThemePreference::Dark);
+    assert_eq!(sd4_empty(&app), vec![(8, "No script commands yet".to_string())]);
+    for tab in [0usize, 1, 2, 4, 5, 6, 7, 9, 10] {
         assert!(sd4_empty(&sd4_app(tab, egui::ThemePreference::Dark)).is_empty(), "tab {tab}");
     }
     // data hides the empty state
-    let mut app = settings_app(2, egui::ThemePreference::Dark);
+    let mut app = settings_app(3, egui::ThemePreference::Dark);
     app.snippets.push(ferrocast_core::models::Snippet::new("Sig", "Best", "!sig"));
     sd4_render(&mut app);
     assert!(sd4_empty(&app).is_empty());
-    let mut app = settings_app(7, egui::ThemePreference::Dark);
+    let mut app = settings_app(8, egui::ThemePreference::Dark);
     app.settings.script_directories.push("~/scripts".into());
     sd4_render(&mut app);
     assert!(sd4_empty(&app).is_empty());
@@ -8314,12 +8328,12 @@ fn sd4_snippets_and_scripts_tabs_compose_an_empty_state() {
 
 #[test]
 fn sd4_empty_state_buttons_use_the_existing_actions() {
-    let mut app = sd4_app(2, egui::ThemePreference::Dark);
+    let mut app = sd4_app(3, egui::ThemePreference::Dark);
     let r = sd4_rect(&app, "settings-empty-button").expect("a button");
     assert!(r.max.y < ui::HEIGHT - ui::FOOTER_H, "{r:?}");
     click_at(&mut app, r.center());
     assert!(matches!(app.view(), View::SnippetForm { id: None, .. }), "New snippet opens the snippet form");
-    let mut app = sd4_app(7, egui::ThemePreference::Dark);
+    let mut app = sd4_app(8, egui::ThemePreference::Dark);
     let r = sd4_rect(&app, "settings-empty-button").expect("a button");
     assert!(r.max.y < ui::HEIGHT - ui::FOOTER_H, "{r:?}");
     click_at(&mut app, r.center());
@@ -8468,9 +8482,9 @@ fn sd5_states() -> Vec<(String, bool, App)> {
             sd5_frame(&mut app);
             out.push((format!("search {q} dark={dark}"), dark, app));
         }
-        let mut app = settings_app(1, theme);
+        let mut app = settings_app(2, theme);
         app.settings = sd4_scrambled_quiet();
-        app.reset_settings_tab(1);
+        app.reset_settings_tab(2);
         sd5_frame(&mut app);
         out.push((format!("reset toast dark={dark}"), dark, app));
     }
@@ -11816,11 +11830,12 @@ const CAPTURE_TAB_TITLES: [&str; 18] = [
 
 #[test]
 fn capture_tab_is_its_own_group_between_translate_and_notes() {
-    assert_eq!(SETTINGS_TABS.len(), 10);
+    assert_eq!(SETTINGS_TABS.len(), 11);
     assert_eq!(SETTINGS_TABS.map(|(n, _)| n).to_vec(), TAB_NAMES.to_vec());
-    assert_eq!((TRANSLATE_TAB, CAPTURE_TAB, NOTES_TAB), (4, 5, 6));
-    assert_eq!(SETTINGS_GROUP_STARTS, [3, 5, 6], "Capture is a group of its own before Power");
-    assert_eq!(SETTINGS_NUM_KEYS.len(), SETTINGS_TABS.len());
+    assert_eq!((TRANSLATE_TAB, CAPTURE_TAB, NOTES_TAB), (5, 6, 7));
+    assert_eq!(SETTINGS_GROUP_STARTS, [4, 6, 7], "Capture is a group of its own before Power");
+    assert_eq!(SETTINGS_NUM_KEYS.len(), 10);
+    assert_eq!(SETTINGS_TABS.len(), SETTINGS_NUM_KEYS.len() + 1, "the last tab is reached by sidebar/arrows");
     assert!(!RESET_FIELDS.iter().any(|(t, _)| *t == CAPTURE_TAB), "folders and shortcuts are user data: no reset");
 }
 
@@ -15529,7 +15544,7 @@ fn the_focus_mode_command_item_reaches_the_worker_with_the_target_app_pid() {
 #[test]
 fn a_tiling_shortcut_that_failed_is_kept_for_the_settings_status_line() {
     for theme in BOTH_THEMES {
-        let mut app = settings_app(9, theme);
+        let mut app = settings_app(10, theme);
         app.tiling_hotkey_issues = vec!["focus-mode ⌃⌥Z could not be registered (x); another app may use it".into()];
         settle(&mut app);
         assert!(matches!(app.view(), View::Settings));

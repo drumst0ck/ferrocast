@@ -1,10 +1,10 @@
 ---
 title: "Settings and backup"
-description: "Ferrocast Settings has ten tabs, from General to Advanced. Pick the language, set hotkeys and launch at login, and back up your data."
+description: "Ferrocast Settings has eleven tabs, from General to Advanced. Pick the language, set hotkeys and launch at login, and back up your data."
 sidebar:
   order: 12
 ---
-Settings is a sidebar with ten tabs: General, Clipboard, Snippets, AI, Translate, Capture, Notes, Scripts, Integrations and Advanced. <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>9</kbd> and <kbd>⌘</kbd> <kbd>0</kbd> jump to them in that order. Each setting is a row with a title, a plain-language description and its control (animated switches, segmented pickers, key caps).
+Settings is a sidebar with eleven tabs: General, Widgets, Clipboard, Snippets, AI, Translate, Capture, Notes, Scripts, Integrations and Advanced. <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>9</kbd> and <kbd>⌘</kbd> <kbd>0</kbd> jump to the first ten in that order; the last tab is a click or arrow away. Each setting is a row with a title, a plain-language description and its control (animated switches, segmented pickers, key caps).
 
 Open it with <kbd>⌘</kbd> <kbd>,</kbd>. There is also a menu bar icon.
 
@@ -18,7 +18,7 @@ To choose one yourself, open Settings → General → **Language** and pick Syst
 
 - The launcher hotkey (default <kbd>⌥</kbd> <kbd>Space</kbd>) and per-command hotkeys. A hotkey needs <kbd>⌘</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd> (<kbd>⇧</kbd> alone is not enough, except on F keys), and one already used by another command is refused.
 - Appearance (Settings → General): System, Dark or Light, or your own colours with a live preview, contrast warnings and export/import as a file (see [Custom themes](/docs/launcher/themes/)).
-- Compact mode (Settings → General): keeps the launcher inside a translucent Obsidian Glass shell with a single search bar header and rich local widget cards underneath. Typing keeps the same single-bar header and replaces the cards with normal search results below. The search bar holds the Ferrocast logo, the search field, a usage pill (how many cards are active) and Quick AI. In Settings → General → **Launcher widgets** you can add, remove and reorder up to four cards; the selection and order are saved on this Mac. See [Launcher widgets](#launcher-widgets) below.
+- Compact mode and the launcher widgets (Settings → Widgets): keeps the launcher inside a translucent Obsidian Glass shell with a single search bar header and rich local widget cards underneath. Typing keeps the same single-bar header and replaces the cards with normal search results below. The search bar holds the Ferrocast logo, the search field, a usage pill (how many cards are active) and Quick AI. In Settings → Widgets → **Launcher widgets** you can add, remove and reorder up to four cards; the selection and order are saved on this Mac. See [Launcher widgets](#launcher-widgets) below.
 - Launch at login through a LaunchAgent; it applies at the next login.
 - The drag-wheel keys and on/off in Settings → General (see [Drag wheel](/docs/files/drag-wheel/)).
 - Settings → General → Notch player turns on the now-playing pill at the notch for any app that reports to macOS Now Playing (off by default; see [Notch player](/docs/launcher/notch-player/)).
@@ -31,13 +31,13 @@ To choose one yourself, open Settings → General → **Language** and pick Syst
 
 ## Launcher widgets
 
-Compact mode shows one to three cards in a single equal-width row, or four cards in a 2×2 grid inside a translucent, rounded **Obsidian Glass** shell. The window grows with the rows; when you type, the same single-row header stays and the cards give way to normal search results below. The single-row header is one search bar with the Ferrocast logo inside on the left, the search field and Quick AI, and a usage pill (for example, **2 of 4**); the wordmark and the header pencil are gone.
+Compact mode shows one to three cards in a single equal-width row, or four cards in a 2×2 grid inside a translucent, rounded **Obsidian Glass** shell. The window grows with the rows; when you type, the same single-row header stays and the cards give way to normal search results below. The single-row header is one search bar with the Ferrocast logo inside on the left, the search field and Quick AI, and a usage pill (for example, **2 of 4**); the wordmark and the header pencil are gone. The normal compact home has no footer hint text; the drag, move-button and <kbd>Esc</kbd> hint appears only while edit mode is active.
 
 Each card is a distinct translucent tile with a live preview of your local data. **Up to four widgets** can be selected at once; once four are active, **Add** is disabled until you remove one. Click a card to open its detail sheet with **Back** and <kbd>Esc</kbd>.
 
-**Editing and reordering.** Enter edit mode from Settings → General → **Launcher widgets** with the **Widget order** pencil **Edit widgets** button; Settings closes and the compact launcher returns with the move buttons visible (turning Compact mode on if it was off). While editing, the header shows no Done button. Drag a tile onto another to reorder the cards, or use the left and right move buttons on each tile. Move buttons are the keyboard and accessibility alternative to dragging, and <kbd>Esc</kbd> exits edit mode or cancels a drag without changing the order. The order is saved on this Mac and matches the rows in Settings → General → **Launcher widgets**. If you hide the last widget, edit mode closes; when no cards are selected, Settings offers no edit action.
+**Editing and reordering.** Enter edit mode from Settings → Widgets → **Launcher widgets** with the **Widget order** pencil **Edit widgets** button; Settings closes and the compact launcher returns with the move buttons visible (turning Compact mode on if it was off). While editing, the header shows no Done button. Drag a tile onto another to reorder the cards, or use the left and right move buttons on each tile. Move buttons are the keyboard and accessibility alternative to dragging, and <kbd>Esc</kbd> exits edit mode or cancels a drag without changing the order. The order is saved on this Mac and matches the rows in Settings → Widgets → **Launcher widgets**. If you hide the last widget, edit mode closes; when no cards are selected, Settings offers no edit action.
 
-**Dots menu.** The … button on each tile opens its glass menu with **Open**, **Move left**, **Move right**, **Widget settings…** when that widget has settings (Weather, Now Playing, Markets, and calendar permissions for My Schedule or Next Event), **Hide widget**, and **Manage widgets…**. **Manage widgets…** opens Settings → General → Launcher widgets. Menus close with <kbd>Esc</kbd> or a click outside, returning focus to the … button.
+**Dots menu.** The … button on each tile opens its glass menu with **Open**, **Move left**, **Move right**, **Widget settings…** when that widget has settings (Weather, Now Playing, Markets, and calendar permissions for My Schedule or Next Event), **Hide widget**, and **Manage widgets…**. **Manage widgets…** opens Settings → Widgets → Launcher widgets. Menus close with <kbd>Esc</kbd> or a click outside, returning focus to the … button.
 
 Nine widgets are available:
 
@@ -55,7 +55,7 @@ Nine widgets are available:
 
 ### Weather and calendar setup
 
-Settings → General → **Weather city** and **Weather unit** configure the Weather widget. Enter a manual city and choose **Save**: Ferrocast resolves it with Open-Meteo and persists the resolved location and Celsius/Fahrenheit choice with your settings. It does not ask for your device location. Weather and calendar requests run off the UI thread, so the launcher never blocks while loading.
+Settings → Widgets → **Weather city** and **Weather unit** configure the Weather widget. Enter a manual city and choose **Save**: Ferrocast resolves it with Open-Meteo and persists the resolved location and Celsius/Fahrenheit choice with your settings. It does not ask for your device location. Weather and calendar requests run off the UI thread, so the launcher never blocks while loading.
 
 Calendar widgets use a bundled native EventKit helper. Opening the launcher checks permission status without prompting; the macOS calendar permission prompt only appears when you explicitly choose **Connect Calendar** on a Not Determined card. Denied, restricted, unavailable and error states explain what happened and offer a retry or System Settings action where applicable. Meeting buttons only open validated `http` or `https` links and are hidden when an event has no link.
 
@@ -63,7 +63,7 @@ Notes are ordered by pinned state and last edit time; Ferrocast does not store a
 
 ### Markets setup
 
-Settings → General → **Markets** configures the Markets widget with the **Stock symbols** and **Crypto assets** text fields. The defaults are `AAPL`, `MSFT` and `NVDA` for stocks and `bitcoin`, `ethereum` and `solana` for crypto; leave a field empty to show only the other category. Each category accepts up to 6 comma- or space-separated entries and the two fields together need at least one symbol. Stock symbols are trimmed, uppercased and deduplicated. Crypto entries accept CoinGecko ids or common tickers such as `btc`, `eth` and `sol`, are trimmed, lowercased, canonicalized to their ids and deduplicated; the field shows a validation message for invalid or out-of-range entries and refuses to save them. **Save** persists the normalized `Settings.markets` configuration and **Reset defaults** restores the default list; both refresh the widget immediately. The selection is saved on this Mac with your settings.
+Settings → Widgets → **Markets** configures the Markets widget with the **Stock symbols** and **Crypto assets** text fields. The defaults are `AAPL`, `MSFT` and `NVDA` for stocks and `bitcoin`, `ethereum` and `solana` for crypto; leave a field empty to show only the other category. Each category accepts up to 6 comma- or space-separated entries and the two fields together need at least one symbol. Stock symbols are trimmed, uppercased and deduplicated. Crypto entries accept CoinGecko ids or common tickers such as `btc`, `eth` and `sol`, are trimmed, lowercased, canonicalized to their ids and deduplicated; the field shows a validation message for invalid or out-of-range entries and refuses to save them. **Save** persists the normalized `Settings.markets` configuration and **Reset defaults** restores the default list; both refresh the widget immediately. The selection is saved on this Mac with your settings.
 
 The widget uses public data sources with no account or API key: stocks come from the Yahoo Finance chart endpoint and crypto from the CoinGecko markets endpoint, so your configured symbols are sent to those public services. The widget requires a network connection. It caches quotes for 5 minutes and retries a failed refresh after 60 seconds; the detail sheet has **Refresh** and **Retry** actions, and errors, offline and busy states explain what happened while keeping cached quotes visible when available. Opening the detail sheet and saving or resetting the symbols refreshes the data.
 

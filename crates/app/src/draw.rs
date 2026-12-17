@@ -1000,7 +1000,7 @@ fn dev_screenshot(ctx: &Context, app: &mut App) {
                 }
                 app.push(View::Wheel { files, center: Pos2::new(-9999.0, -9999.0), segs, kind, sel });
             }
-            // `settings-tab-N`: open Settings on tab N (0 General … 9 Advanced), for design review shots
+            // `settings-tab-N`: open Settings on tab N (0 General … 10 Advanced), for design review shots
             Ok(v) if v.starts_with("settings-tab-") => {
                 let n = v.trim_start_matches("settings-tab-").parse::<usize>().unwrap_or(0);
                 ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), n));
@@ -1017,7 +1017,7 @@ fn dev_screenshot(ctx: &Context, app: &mut App) {
                 app.push(View::Settings);
             }
             Ok("settings-ai") => {
-                ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 3usize));
+                ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 4usize));
                 app.push(View::Settings);
             }
             // Settings → Integrations scrolled to the Obsidian group, with fixed scan results (no scan)
@@ -1039,7 +1039,7 @@ fn dev_screenshot(ctx: &Context, app: &mut App) {
                 app.push(View::Settings);
             }
             Ok("settings-advanced") => {
-                ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 9usize));
+                ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 10usize));
                 app.push(View::Settings);
             }
             Ok("timers") => {
@@ -7828,7 +7828,6 @@ impl App {
                                 }
                                 keycap(ui, pal, &services::hotkey_label(&s.launcher_hotkey));
                             });
-                            row(ui, pal, "Compact mode", "Show the search bar and selected widgets until you type.", |ui| toggle(ui, pal, &mut s.compact_mode));
                             row(ui, pal, "Launch at login", "Start Ferrocast when you sign in to your Mac.", |ui| toggle(ui, pal, &mut s.launch_at_login));
                             row(ui, pal, "Language", "The language of Ferrocast. System follows macOS; this Mac only, not synced. The Notes window changes after a restart.", |ui| {
                                 use ferrocast_core::i18n::Lang;
@@ -7882,6 +7881,90 @@ impl App {
                                 },
                             );
                             row(ui, pal, "Menu bar icon", "A small icon to open Ferrocast with the mouse.", |ui| toggle(ui, pal, &mut s.show_menu_bar_icon));
+                        });
+                        ui.add_space(14.0);
+                        section(ui, pal, "Notch player");
+                        group(ui, pal, |ui| {
+                            row(
+                                ui,
+                                pal,
+                                "Now playing in the notch",
+                                "Shows what is playing on your Mac (browser, Spotify, Music, Podcasts, VLC…) in a pill at the notch. Hover it to open the player. Off by default.",
+                                |ui| toggle(ui, pal, &mut s.now_playing),
+                            );
+                        });
+                        ui.add_space(10.0);
+                        note(ui, pal, NOW_PLAYING_NOTE);
+                        ui.add_space(14.0);
+                        section(ui, pal, "Updates");
+                        group(ui, pal, |ui| {
+                            row(
+                                ui,
+                                pal,
+                                "Check for updates automatically",
+                                "Checks GitHub about once an hour and when you open the launcher. Off means Ferrocast never contacts GitHub by itself.",
+                                |ui| toggle(ui, pal, &mut s.update_check),
+                            );
+                            let updates_off = !s.update_check;
+                            row_disabled_if(ui, updates_off, |ui| {
+                                row(
+                                    ui,
+                                    pal,
+                                    "Install updates",
+                                    "Ask first shows the release notes and lets you skip a version. Automatically installs and relaunches.",
+                                    |ui| {
+                                        use ferrocast_core::models::UpdateInstall as U;
+                                        segmented(ui, pal, &mut s.update_install, &[(U::AskFirst, "Ask first"), (U::Automatic, "Automatically")]);
+                                    },
+                                );
+                            });
+                            let checked = match s.update_last_check {
+                                Some(t) => trf("Checked {when}", &[("when", &services::ago(services::now_secs() - t))]),
+                                None => tr("Checked never").into_owned(),
+                            };
+                            let desc = match &update_available {
+                                Some(r) => trf(
+                                    "Version {version} · {checked} · {new} available",
+                                    &[("version", env!("CARGO_PKG_VERSION")), ("checked", &checked), ("new", r.tag.trim_start_matches('v'))],
+                                ),
+                                None => trf("Version {version} · {checked}", &[("version", env!("CARGO_PKG_VERSION")), ("checked", &checked)]),
+                            };
+                            row(ui, pal, "Version", &desc, |ui| {
+                                if update_available.is_some() && accent_btn(ui, pal, "Install") {
+                                    install_now = true;
+                                }
+                                if small_btn(ui, pal, "Check now") {
+                                    check_now = true;
+                                }
+                            });
+                        });
+                        match update_channel {
+                            ferrocast_core::update::Channel::Brew => {
+                                ui.add_space(10.0);
+                                note(ui, pal, "Installed with Homebrew: updates run brew upgrade ferrocast.");
+                            }
+                            ferrocast_core::update::Channel::Dev => {
+                                ui.add_space(10.0);
+                                note(ui, pal, "Development build: updates are checked but never installed.");
+                            }
+                            ferrocast_core::update::Channel::Direct => {}
+                        }
+                        ui.add_space(14.0);
+                        section(ui, pal, "Root search");
+                        group(ui, pal, |ui| {
+                            row(ui, pal, "Sensitivity", "Low matches loosely; High needs every letter to start a word.", |ui| {
+                                use ferrocast_core::fuzzy::Sensitivity as S;
+                                segmented(ui, pal, &mut s.sensitivity, &[(S::Low, "Low"), (S::Medium, "Medium"), (S::High, "High")]);
+                            });
+                            row(ui, pal, "Include files", "Show Spotlight file results after apps and commands.", |ui| toggle(ui, pal, &mut s.file_search_in_root));
+                            row(ui, pal, "Web search fallback", "Used by “Search the web for …”. {query} is replaced.", |ui| {
+                                field(ui, pal, &mut s.fallback_search_url, 470.0, "https://…?q={query}", false);
+                            });
+                        });
+                    }
+                    WIDGETS_TAB => {
+                        group(ui, pal, |ui| {
+                            row(ui, pal, "Compact mode", "Show the search bar and selected widgets until you type.", |ui| toggle(ui, pal, &mut s.compact_mode));
                         });
                         ui.add_space(14.0);
                         section(ui, pal, "Launcher widgets");
@@ -8039,87 +8122,8 @@ impl App {
                         }
                         ui.add_space(10.0);
                         note(ui, pal, "The Markets widget shows stocks and crypto together. Use CoinGecko ids such as bitcoin or common tickers such as btc. At most 6 per category and at least one symbol in total.");
-                        ui.add_space(14.0);
-                        section(ui, pal, "Notch player");
-                        group(ui, pal, |ui| {
-                            row(
-                                ui,
-                                pal,
-                                "Now playing in the notch",
-                                "Shows what is playing on your Mac (browser, Spotify, Music, Podcasts, VLC…) in a pill at the notch. Hover it to open the player. Off by default.",
-                                |ui| toggle(ui, pal, &mut s.now_playing),
-                            );
-                        });
-                        ui.add_space(10.0);
-                        note(ui, pal, NOW_PLAYING_NOTE);
-                        ui.add_space(14.0);
-                        section(ui, pal, "Updates");
-                        group(ui, pal, |ui| {
-                            row(
-                                ui,
-                                pal,
-                                "Check for updates automatically",
-                                "Checks GitHub about once an hour and when you open the launcher. Off means Ferrocast never contacts GitHub by itself.",
-                                |ui| toggle(ui, pal, &mut s.update_check),
-                            );
-                            let updates_off = !s.update_check;
-                            row_disabled_if(ui, updates_off, |ui| {
-                                row(
-                                    ui,
-                                    pal,
-                                    "Install updates",
-                                    "Ask first shows the release notes and lets you skip a version. Automatically installs and relaunches.",
-                                    |ui| {
-                                        use ferrocast_core::models::UpdateInstall as U;
-                                        segmented(ui, pal, &mut s.update_install, &[(U::AskFirst, "Ask first"), (U::Automatic, "Automatically")]);
-                                    },
-                                );
-                            });
-                            let checked = match s.update_last_check {
-                                Some(t) => trf("Checked {when}", &[("when", &services::ago(services::now_secs() - t))]),
-                                None => tr("Checked never").into_owned(),
-                            };
-                            let desc = match &update_available {
-                                Some(r) => trf(
-                                    "Version {version} · {checked} · {new} available",
-                                    &[("version", env!("CARGO_PKG_VERSION")), ("checked", &checked), ("new", r.tag.trim_start_matches('v'))],
-                                ),
-                                None => trf("Version {version} · {checked}", &[("version", env!("CARGO_PKG_VERSION")), ("checked", &checked)]),
-                            };
-                            row(ui, pal, "Version", &desc, |ui| {
-                                if update_available.is_some() && accent_btn(ui, pal, "Install") {
-                                    install_now = true;
-                                }
-                                if small_btn(ui, pal, "Check now") {
-                                    check_now = true;
-                                }
-                            });
-                        });
-                        match update_channel {
-                            ferrocast_core::update::Channel::Brew => {
-                                ui.add_space(10.0);
-                                note(ui, pal, "Installed with Homebrew: updates run brew upgrade ferrocast.");
-                            }
-                            ferrocast_core::update::Channel::Dev => {
-                                ui.add_space(10.0);
-                                note(ui, pal, "Development build: updates are checked but never installed.");
-                            }
-                            ferrocast_core::update::Channel::Direct => {}
-                        }
-                        ui.add_space(14.0);
-                        section(ui, pal, "Root search");
-                        group(ui, pal, |ui| {
-                            row(ui, pal, "Sensitivity", "Low matches loosely; High needs every letter to start a word.", |ui| {
-                                use ferrocast_core::fuzzy::Sensitivity as S;
-                                segmented(ui, pal, &mut s.sensitivity, &[(S::Low, "Low"), (S::Medium, "Medium"), (S::High, "High")]);
-                            });
-                            row(ui, pal, "Include files", "Show Spotlight file results after apps and commands.", |ui| toggle(ui, pal, &mut s.file_search_in_root));
-                            row(ui, pal, "Web search fallback", "Used by “Search the web for …”. {query} is replaced.", |ui| {
-                                field(ui, pal, &mut s.fallback_search_url, 470.0, "https://…?q={query}", false);
-                            });
-                        });
                     }
-                    1 => {
+                    2 => {
                         group(ui, pal, |ui| {
                             row(ui, pal, "Record history", "Keep what you copy so you can paste it later. Password managers are skipped.", |ui| toggle(ui, pal, &mut s.clipboard_enabled));
                             let history_off = !s.clipboard_enabled;
@@ -8136,7 +8140,7 @@ impl App {
                         ui.add_space(10.0);
                         note(ui, pal, "History lives in clipboard.json inside the data folder and stays on this Mac unless you turn on Sync with iCloud (Advanced). Backups exclude it.");
                     }
-                    2 => {
+                    3 => {
                         group(ui, pal, |ui| {
                             row(ui, pal, "Expand while typing", "Type a keyword such as !sig anywhere and it turns into the snippet.", |ui| toggle(ui, pal, &mut s.snippet_expansion));
                         });
@@ -8145,12 +8149,12 @@ impl App {
                         if self.snippets.is_empty() {
                             ui.add_space(14.0);
                             let line = "A snippet is text you reuse: type its keyword anywhere and it expands.";
-                            if empty_state(ui, pal, 2, "No snippets yet", line, "New snippet") {
+                            if empty_state(ui, pal, 3, "No snippets yet", line, "New snippet") {
                                 new_snippet = true;
                             }
                         }
                     }
-                    3 => {
+                    AI_TAB => {
                         use ferrocast_core::models::AiProvider as P;
                         let prov = s.ai_provider;
                         let ready = ai_readiness(prov, has_key, prov == P::ChatGpt && cached_chatgpt_signed(&ctx), prov == P::ClaudeCode && services::claude_code_path().is_some());
@@ -8606,7 +8610,7 @@ impl App {
                             });
                         });
                     }
-                    7 => {
+                    8 => {
                         group(ui, pal, |ui| {
                             row(ui, pal, "Default folder", "Scripts with Raycast metadata here become commands.", |ui| {
                                 ui.label(RichText::new(self.store.scripts_dir().display().to_string()).size(12.0).color(pal.sub));
@@ -8630,7 +8634,7 @@ impl App {
                         if self.scripts.is_empty() && s.script_directories.is_empty() {
                             ui.add_space(14.0);
                             let line = "Scripts with Raycast metadata become commands you can run from the launcher.";
-                            if empty_state(ui, pal, 7, "No script commands yet", line, "Create script") {
+                            if empty_state(ui, pal, 8, "No script commands yet", line, "Create script") {
                                 create_script = true;
                             }
                         }
@@ -9158,7 +9162,7 @@ impl App {
         if ext_download {
             self.ext_download_node();
         }
-        let need_models = tab == 3 && !self.ai_models.contains_key(&models_key);
+        let need_models = tab == AI_TAB && !self.ai_models.contains_key(&models_key);
         if fetch_models || need_models {
             self.ai_models.insert(models_key.clone(), None);
             services::fetch_models(&s, self.bus.clone());
@@ -9521,9 +9525,10 @@ fn modifier_options(labels: &[String; 4]) -> Vec<(String, &str)> {
     ["Shift", "Control", "Option", "Command"].iter().zip(labels).map(|(v, l)| (v.to_string(), l.as_str())).collect()
 }
 
-/// Settings tabs: (name, SF Symbol). Everyday = 0..3, Intelligence = 3..5, Capture = 5, Power = 6..10.
-const SETTINGS_TABS: [(&str, &str); 10] = [
+/// Settings tabs: (name, SF Symbol). Everyday = 0..4, Intelligence = 4..6, Capture = 6, Power = 7..11.
+const SETTINGS_TABS: [(&str, &str); 11] = [
     ("General", "sf:gearshape"),
+    ("Widgets", "sf:square.grid.2x2"),
     ("Clipboard", "sf:doc.on.clipboard"),
     ("Snippets", "sf:curlybraces"),
     ("AI", "sf:sparkles"),
@@ -9535,20 +9540,26 @@ const SETTINGS_TABS: [(&str, &str); 10] = [
     ("Advanced", "sf:slider.horizontal.3"),
 ];
 /// Indices of the first tab of the second, third and fourth group: a divider is drawn before each.
-const SETTINGS_GROUP_STARTS: [usize; 3] = [3, 5, 6];
+const SETTINGS_GROUP_STARTS: [usize; 3] = [4, 6, 7];
 /// egui temp-data key of the Translate "Languages" field: (languages it was made from, typed text).
 const TRANSLATE_LANGS_BUF: &str = "translate_langs_buf";
 
-/// Hover text of Settings tab `i`: its name and its ⌘ shortcut.
+/// Hover text of Settings tab `i`: its name and its ⌘ shortcut when it has one.
 fn settings_tab_tooltip(name: &str, i: usize) -> String {
-    format!("{}  ⌘{}", tr(name), (i + 1) % 10)
+    if i < SETTINGS_NUM_KEYS.len() {
+        format!("{}  ⌘{}", tr(name), (i + 1) % 10)
+    } else {
+        tr(name).into_owned()
+    }
 }
 
 /// ⌘1…⌘9 jump to the first nine tabs and ⌘0 to the tenth.
 const SETTINGS_NUM_KEYS: [Key; 10] =
     [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9, Key::Num0];
+/// Index of the Widgets tab in `draw_settings` (right after General).
+pub(crate) const WIDGETS_TAB: usize = 1;
 /// Index of the Integrations tab in `draw_settings` (after Capture, Notes and Scripts).
-pub(crate) const INTEGRATIONS_TAB: usize = 8;
+pub(crate) const INTEGRATIONS_TAB: usize = 9;
 
 /// Width of Search Obsidian's list when the preview pane is shown (the pane takes the rest of the 750 pt).
 const OBSIDIAN_LIST_W: f32 = 310.0;
@@ -9891,12 +9902,14 @@ fn row_body(ui: &mut Ui, pal: &Palette, look: RowLook, title: &str, desc: &str, 
 
 /// Model dropdown: Default, every model the provider lists, and Custom… (a free text field).
 /// Returns true when the list should be (re)fetched.
+/// Index of the AI tab in `draw_settings`.
+const AI_TAB: usize = 4;
 /// Index of the Translate tab in `draw_settings`.
-const TRANSLATE_TAB: usize = 4;
+const TRANSLATE_TAB: usize = 5;
 /// Index of the Notes tab.
-const NOTES_TAB: usize = 6;
+const NOTES_TAB: usize = 7;
 /// Index of the Capture tab.
-const CAPTURE_TAB: usize = 5;
+const CAPTURE_TAB: usize = 6;
 /// Shortcut rows of the Capture tab: row title and the command each one binds. The hotkey is the
 /// command's own (`Settings::hotkey`), registered by `Hotkeys::apply`; there is no default.
 const CAPTURE_SHORTCUTS: [(&str, Builtin); 7] = [
@@ -11112,17 +11125,13 @@ pub(crate) const DELETED_TOAST: &str = "Deleted · Undo";
 
 /// The settings each tab's "Reset this tab" restores, by their stored (serde) names. Only tabs
 /// that hold no user data have an entry; commands, hotkeys per command, scripts and snippets stay.
-const RESET_FIELDS: [(usize, &[&str]); 4] = [
+const RESET_FIELDS: [(usize, &[&str]); 5] = [
     (
         0,
         &[
             "launcher_hotkey",
             "theme",
             "custom_theme",
-            "compact_mode",
-            "launcher_widgets",
-            "weather",
-            "markets",
             "launch_at_login",
             "drop_wheel",
             "wheel_convert_key",
@@ -11138,9 +11147,10 @@ const RESET_FIELDS: [(usize, &[&str]); 4] = [
             "fallback_search_url",
         ],
     ),
-    (1, &["clipboard_enabled", "clipboard_retention"]),
+    (WIDGETS_TAB, &["compact_mode", "launcher_widgets", "weather", "markets"]),
+    (2, &["clipboard_enabled", "clipboard_retention"]),
     (
-        4,
+        5,
         &[
             "wheel_translate_key",
             "translate_languages",
@@ -11152,7 +11162,7 @@ const RESET_FIELDS: [(usize, &[&str]); 4] = [
         ],
     ),
     (
-        9,
+        10,
         &[
             "rem_px",
             "window_gap",
@@ -11293,7 +11303,7 @@ impl App {
         self.settings_undo = Some((tab, self.settings.clone(), Instant::now()));
         self.commit_settings(new);
         self.widget_runtime.city_draft = None;
-        if tab == 0 {
+        if tab == WIDGETS_TAB {
             self.clear_markets_config_state();
         }
         // the Languages field keeps what was typed in egui temp data: show the restored value
@@ -11309,7 +11319,7 @@ impl App {
         let back = with_tab_fields_from(&self.settings, &old, tab);
         self.commit_settings(back);
         self.widget_runtime.city_draft = None;
-        if tab == 0 {
+        if tab == WIDGETS_TAB {
             self.clear_markets_config_state();
         }
         self.ctx.data_mut(|d| d.remove::<(Vec<String>, String)>(Id::new(TRANSLATE_LANGS_BUF)));

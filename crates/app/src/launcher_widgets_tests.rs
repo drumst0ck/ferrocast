@@ -194,10 +194,10 @@ fn text_rect(texts: &[(String, Rect)], want: &str) -> Rect {
         .unwrap_or_else(|| panic!("no `{want}` on screen: {:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()))
 }
 
-/// Open Settings → General for these tests, scroll the widget order row into view and return the
+/// Open Settings → Widgets for these tests, scroll the widget order row into view and return the
 /// rect of its Edit widgets control.
 fn open_widget_settings(app: &mut App) -> Rect {
-    app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 0usize));
+    app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 1usize));
     if !matches!(app.view(), View::Settings) {
         app.push(View::Settings);
     }
@@ -253,7 +253,7 @@ fn layout_three_equal_tiles_with_insets_gaps_and_shell_radius() {
     assert_eq!(lw::BOTTOM_INSET, 13.0);
     assert_eq!(lw::HINT_GAP, 9.0);
     assert_eq!(lw::HINT_H, 16.0);
-    assert_eq!(lw::shell_height(3), lw::HEADER_H + lw::GAP + lw::TILE_H + lw::HINT_GAP + lw::HINT_H + lw::BOTTOM_INSET);
+    assert_eq!(lw::shell_height(3), lw::HEADER_H + lw::GAP + lw::TILE_H + lw::BOTTOM_INSET);
     assert_eq!(lw::shell_height(0), lw::HEADER_H);
 
     let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(3)));
@@ -261,7 +261,7 @@ fn layout_three_equal_tiles_with_insets_gaps_and_shell_radius() {
     assert_eq!(layout.header, Rect::from_min_max(Pos2::ZERO, Pos2::new(ui::WIDTH, lw::HEADER_H)));
     assert_eq!(layout.tiles.len(), 3);
     let want_w = (ui::WIDTH - 2.0 * lw::INSET - 2.0 * lw::GAP) / 3.0;
-    let tiles_bottom = shell.max.y - (lw::HINT_GAP + lw::HINT_H + lw::BOTTOM_INSET);
+    let tiles_bottom = shell.max.y - lw::BOTTOM_INSET;
     for (i, slot) in layout.tiles.iter().enumerate() {
         assert_eq!(slot.widget, Widget::ALL[i]);
         assert!((slot.rect.width() - want_w).abs() < 0.01, "{:?}", slot.rect);
@@ -699,14 +699,14 @@ fn dots_menu_reorders_removes_and_opens_widget_settings() {
     click_compact(&mut app, left.center());
     assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::NowPlaying, Widget::RecentCommand]);
 
-    // Manage widgets opens General (T3 adds the management section there)
+    // Manage widgets opens Widgets, where the widget rows live
     let hook = lw::hook(&app.ctx).unwrap();
     click_compact(&mut app, dots_for(&hook, Widget::NowPlaying).center());
     let texts = compact_texts(&mut app, vec![]);
     let manage = text_rect(&texts, "Manage widgets…");
     click_compact(&mut app, manage.center());
     assert!(matches!(app.view(), View::Settings));
-    assert_eq!(app.ctx.data(|d| d.get_temp::<usize>(Id::new("settings_tab"))), Some(0));
+    assert_eq!(app.ctx.data(|d| d.get_temp::<usize>(Id::new("settings_tab"))), Some(1));
 }
 
 #[test]
@@ -836,7 +836,6 @@ fn every_new_widget_string_is_translated_in_every_language() {
         "Drag widgets to reorder them, or use the move buttons. Esc leaves edit mode.",
         "Edit mode · use the move buttons to reorder widgets",
         "Edit mode · drag a tile or use its move buttons to reorder · Esc exits",
-        "Use … for options · Edit widgets in Settings",
         "Last run · {when}",
         "Repeat",
         "Playing",
@@ -865,10 +864,10 @@ fn every_new_widget_string_is_translated_in_every_language() {
     }
 }
 
-// ---- T3: widget management in Settings → General
+// ---- T3: widget management in Settings → Widgets
 
 fn widget_settings_app(widgets: Widgets) -> App {
-    let mut app = settings_app(0, egui::ThemePreference::Dark);
+    let mut app = settings_app(1, egui::ThemePreference::Dark);
     app.settings.launcher_widgets = widgets;
     app
 }
@@ -916,7 +915,7 @@ fn settings_general_adds_from_zero_removes_reorders_widgets_and_persists() {
     let before = app.settings.clone();
     let rows = drawn_rows(&app);
     for title in ["Compact mode", "Recent command", "Activity", "Now Playing"] {
-        assert!(rows.contains(&(0, title.to_string())), "General draws `{title}`: {rows:?}");
+        assert!(rows.contains(&(1, title.to_string())), "Widgets draws `{title}`: {rows:?}");
     }
     assert_eq!(app.settings.launcher_widgets, Widgets::empty(), "drawing alone changes nothing");
     assert!(app.ctx.data(|d| d.get_temp::<Vec<(String, String)>>(Id::new("settings-row-disabled"))).unwrap_or_default().is_empty());
@@ -978,7 +977,7 @@ fn settings_general_compact_mode_toggle_enables_the_widget_home_and_persists() {
         .expect("Compact mode control");
     assert!(row.contains_rect(control), "toggle sits in its row: {control:?} in {row:?}");
     click_at(&mut app, control.center());
-    assert!(app.settings.compact_mode, "the same General row turns compact mode on");
+    assert!(app.settings.compact_mode, "the same Widgets row turns compact mode on");
     assert_eq!(app.settings, Settings { compact_mode: true, ..before }, "only compact mode changes");
     app.flush_saves_now();
     let saved: Settings = app.store.load("settings.json");
@@ -993,10 +992,13 @@ fn settings_general_compact_mode_toggle_enables_the_widget_home_and_persists() {
 }
 
 #[test]
-fn general_reset_restores_widget_selection_and_compact_mode_without_touching_other_settings() {
+fn widgets_reset_restores_widget_selection_and_compact_mode_without_touching_other_settings() {
     let mut app = fixture();
     app.settings = Settings { compact_mode: true, launcher_widgets: Widgets::empty(), clipboard_enabled: false, ..Settings::default() };
-    assert!(app.reset_settings_tab(0));
+    assert!(!app.reset_settings_tab(0), "General no longer resets widget fields");
+    assert_eq!(app.settings.launcher_widgets, Widgets::empty());
+    assert!(app.settings.compact_mode);
+    assert!(app.reset_settings_tab(1), "Widgets reset owns the widget fields");
     assert_eq!(app.settings.launcher_widgets, Widgets::all());
     assert!(!app.settings.compact_mode);
     assert!(!app.settings.clipboard_enabled, "another tab's setting stays");
@@ -1005,17 +1007,17 @@ fn general_reset_restores_widget_selection_and_compact_mode_without_touching_oth
 #[test]
 fn settings_search_finds_the_widget_management_rows_in_english_and_spanish() {
     use ferrocast_core::i18n::{with_language, Lang};
-    let titles = result_titles(&searching(0, "widgets"));
+    let titles = result_titles(&searching(1, "widgets"));
     for want in ["Recent command", "Activity", "Now Playing"] {
         assert!(titles.contains(&want.to_string()), "`widgets` finds {want}: {titles:?}");
     }
-    let titles = result_titles(&searching(0, "compact mode"));
+    let titles = result_titles(&searching(1, "compact mode"));
     assert_eq!(titles.first().map(String::as_str), Some("Compact mode"));
     with_language(Lang::Es, || {
         let es = tr("Recent command").into_owned();
-        let titles = result_titles(&searching(0, &es));
+        let titles = result_titles(&searching(1, &es));
         assert!(titles.contains(&"Recent command".to_string()), "`{es}` finds the row in Spanish: {titles:?}");
-        let titles = result_titles(&searching(0, "widgets"));
+        let titles = result_titles(&searching(1, "widgets"));
         assert!(titles.contains(&"Now Playing".to_string()), "English keywords still work in Spanish: {titles:?}");
     });
 }
@@ -1067,7 +1069,7 @@ fn widget_management_strings_are_translated_and_rendered_in_every_language() {
 }
 
 #[test]
-fn manage_widgets_from_the_launcher_dots_leads_to_general_widget_management() {
+fn manage_widgets_from_the_launcher_dots_leads_to_widgets_widget_management() {
     let mut app = compact_app();
     frame(&mut app);
     let hook = lw::hook(&app.ctx).unwrap();
@@ -1077,12 +1079,12 @@ fn manage_widgets_from_the_launcher_dots_leads_to_general_widget_management() {
     let manage = text_rect(&texts, "Manage widgets…");
     click_compact(&mut app, manage.center());
     assert!(matches!(app.view(), View::Settings));
-    assert_eq!(tab_of(&app), Some(0), "it opens General, where the widget rows live");
+    assert_eq!(tab_of(&app), Some(1), "it opens Widgets, where the widget rows live");
     render(&mut app, vec![]);
     render(&mut app, vec![]);
     let rows = drawn_rows(&app);
     for want in ["Compact mode", "Recent command", "Activity", "Now Playing"] {
-        assert!(rows.contains(&(0, want.to_string())), "General draws `{want}`: {rows:?}");
+        assert!(rows.contains(&(1, want.to_string())), "Widgets draws `{want}`: {rows:?}");
     }
     let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
     assert!(texts.contains(&"Compact mode".to_string()), "{texts:?}");
@@ -1197,7 +1199,7 @@ fn four_widgets_use_a_stable_2x2_grid_and_dynamic_shell_height() {
     assert_eq!(lw::row_count(1), 1);
     assert_eq!(lw::row_count(3), 1);
     assert_eq!(lw::row_count(4), 2);
-    assert_eq!(lw::shell_height(4), lw::HEADER_H + lw::GAP + 2.0 * lw::TILE_H + lw::GAP + lw::HINT_GAP + lw::HINT_H + lw::BOTTOM_INSET);
+    assert_eq!(lw::shell_height(4), lw::HEADER_H + lw::GAP + 2.0 * lw::TILE_H + lw::GAP + lw::BOTTOM_INSET);
     let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(4)));
     let layout = lw::layout(shell, &Widget::ALL[..4]);
     assert_eq!(layout.tiles.len(), 4);
@@ -1215,7 +1217,7 @@ fn four_widgets_use_a_stable_2x2_grid_and_dynamic_shell_height() {
     assert!((layout.tiles[2].rect.min.y - (top + lw::TILE_H + lw::GAP)).abs() < 0.01);
     assert!((layout.tiles[2].rect.min.x - lw::INSET).abs() < 0.01);
     assert!((layout.tiles[3].rect.max.x - (ui::WIDTH - lw::INSET)).abs() < 0.01);
-    assert!((layout.tiles[2].rect.max.y - (shell.max.y - (lw::HINT_GAP + lw::HINT_H + lw::BOTTOM_INSET))).abs() < 0.01);
+    assert!((layout.tiles[2].rect.max.y - (shell.max.y - lw::BOTTOM_INSET)).abs() < 0.01);
 
     let mut app = widget_app(Widgets::new([Widget::Weather, Widget::Notes, Widget::RecentChats, Widget::NextEvent]));
     assert_eq!(app.window_height(), lw::shell_height(4));
@@ -1314,7 +1316,7 @@ fn weather_states_are_actionable_and_detail_shows_current_and_24_hourly_rows() {
     let tile = lw::hook(&app.ctx).unwrap().tiles[0].1;
     click_compact(&mut app, tile.center());
     assert!(matches!(app.view(), View::Settings));
-    assert_eq!(tab_of(&app), Some(0));
+    assert_eq!(tab_of(&app), Some(1));
 
     // Unresolved saved city asks to save it, and clicking opens Settings.
     let mut app = widget_app(Widgets::new([Widget::Weather]));
@@ -1361,7 +1363,7 @@ fn weather_states_are_actionable_and_detail_shows_current_and_24_hourly_rows() {
 
 #[test]
 fn weather_settings_validate_resolve_persist_and_refetch_without_live_network() {
-    let mut app = settings_app(0, egui::ThemePreference::Dark);
+    let mut app = settings_app(1, egui::ThemePreference::Dark);
     settle(&mut app);
     fx_taken();
 
@@ -1387,7 +1389,7 @@ fn weather_settings_validate_resolve_persist_and_refetch_without_live_network() 
 
     // Settings renders the saved location chip and lets the user switch unit.
     settle(&mut app);
-    assert!(drawn_rows(&app).contains(&(0, "Weather city".to_string())), "General draws Weather city");
+    assert!(drawn_rows(&app).contains(&(1, "Weather city".to_string())), "Widgets draws Weather city");
     let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
     assert!(texts.contains(&"Location saved".to_string()), "{texts:?}");
     let row = reach_settings_row(&mut app, "Weather unit");
@@ -1542,7 +1544,7 @@ fn settings_manages_all_nine_widgets_enforces_four_and_explains_the_cap() {
     settle(&mut app);
     let rows = drawn_rows(&app);
     for want in ["Recent command", "Activity", "Now Playing", "Notes", "Recent chats", "Weather", "My Schedule", "Next Event", "Markets"] {
-        assert!(rows.contains(&(0, want.to_string())), "General lists `{want}`: {rows:?}");
+        assert!(rows.contains(&(1, want.to_string())), "Widgets lists `{want}`: {rows:?}");
     }
     // Add the fourth.
     click_row_button(&mut app, "Notes", "Add");
@@ -1584,15 +1586,13 @@ fn settings_manages_all_nine_widgets_enforces_four_and_explains_the_cap() {
 }
 
 #[test]
-fn general_reset_restores_weather_configuration_too() {
+fn widgets_reset_restores_weather_configuration_too() {
+    let weather = madrid_config(TemperatureUnit::Fahrenheit);
     let mut app = fixture();
-    app.settings = Settings {
-        compact_mode: true,
-        launcher_widgets: Widgets::empty(),
-        weather: madrid_config(TemperatureUnit::Fahrenheit),
-        ..Settings::default()
-    };
-    assert!(app.reset_settings_tab(0));
+    app.settings = Settings { compact_mode: true, launcher_widgets: Widgets::empty(), weather: weather.clone(), ..Settings::default() };
+    assert!(!app.reset_settings_tab(0), "General no longer resets weather");
+    assert_eq!(app.settings.weather, weather);
+    assert!(app.reset_settings_tab(1));
     assert_eq!(app.settings.launcher_widgets, Widgets::all());
     assert!(!app.settings.compact_mode);
     assert_eq!(app.settings.weather, WeatherConfig::default());
@@ -1916,10 +1916,9 @@ fn header_is_one_search_row_with_logo_inside_usage_and_quick_ai() {
     assert!(hook.logo.max.x < hook.usage.min.x && hook.usage.max.x < hook.quick_ai.min.x, "logo, usage and Quick AI stay clear");
     assert!(has_text(&texts, "Quick AI") && has_text(&texts, "⌘↵"), "{texts:?}");
     assert!(hook.quick_ai.max.x <= hook.search.max.x - 6.0);
-    let hint = hook.hint.expect("production footer hint");
-    assert!(has_text(&texts, "Use … for options · Edit widgets in Settings"), "{texts:?}");
+    assert!(hook.hint.is_none(), "the normal compact home has no footer hint row");
+    assert!(!has_text(&texts, "Use … for options · Edit widgets in Settings"), "old footer hint removed: {texts:?}");
     assert!(!texts.iter().any(|(t, _)| t.contains("Prototipo")), "no prototype copy in production: {texts:?}");
-    assert!((hint.min.y - (hook.tiles[0].1.max.y + lw::HINT_GAP)).abs() < 0.01);
     let labels = accessibility_labels(&mut app);
     assert!(!labels.iter().any(|l| l == "Edit widgets" || l == "Done"), "no header edit control accessibility nodes: {labels:?}");
     use ferrocast_core::i18n::{with_language, Lang};
@@ -1931,6 +1930,104 @@ fn header_is_one_search_row_with_logo_inside_usage_and_quick_ai() {
         assert!(!has_text(&texts, "Ferrocast"), "no Spanish wordmark either: {texts:?}");
         assert!(!has_text(&texts, "Editar widgets") && !has_text(&texts, "Hecho"), "no header edit action: {texts:?}");
     });
+}
+
+#[test]
+fn compact_home_drops_the_normal_footer_hint_and_keeps_the_edit_hint() {
+    let mut app = compact_app();
+    assert_eq!(app.settings.launcher_widgets.len(), 3);
+    let texts = compact_texts(&mut app, vec![]);
+    let hook = lw::hook(&app.ctx).unwrap();
+    assert!(hook.hint.is_none(), "normal compact home has no hint rect");
+    assert!(!has_text(&texts, "Use … for options · Edit widgets in Settings"), "{texts:?}");
+    let normal_h = lw::HEADER_H + lw::GAP + lw::TILE_H + lw::BOTTOM_INSET;
+    assert_eq!(app.window_height(), normal_h, "normal home omits the hint row and space");
+    assert_eq!(hook.shell.height(), normal_h);
+
+    app.widget_runtime.edit = true;
+    frame(&mut app);
+    let texts = compact_texts(&mut app, vec![]);
+    let edit_hint = "Edit mode · drag a tile or use its move buttons to reorder · Esc exits";
+    assert!(has_text(&texts, edit_hint), "edit mode keeps its hint: {texts:?}");
+    let hook = lw::hook(&app.ctx).unwrap();
+    let hint = hook.hint.expect("edit hint rect");
+    let edit_h = normal_h + lw::HINT_GAP + lw::HINT_H;
+    assert_eq!(app.window_height(), edit_h, "edit mode reserves the hint row");
+    assert_eq!(hook.shell.height(), edit_h);
+    assert!((hint.min.y - (hook.tiles[0].1.max.y + lw::HINT_GAP)).abs() < 0.01);
+
+    app.widget_runtime.edit = false;
+    frame(&mut app);
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(!has_text(&texts, edit_hint) && !has_text(&texts, "Use … for options · Edit widgets in Settings"));
+    assert_eq!(app.window_height(), normal_h);
+}
+
+#[test]
+fn settings_has_a_widgets_tab_with_only_widget_sections_and_general_keeps_non_widget_rows() {
+    use ferrocast_core::i18n::{tr_in, Lang};
+    let mut app = fixture();
+    app.settings.launcher_widgets = Widgets::all();
+    app.stack = vec![View::Root, View::Settings];
+    settle(&mut app);
+    let (items, _) = sidebar_marks(&app);
+    let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(&names[..3], &["General", "Widgets", "Clipboard"], "Widgets sits right after General: {names:?}");
+    assert_eq!(SETTINGS_TABS[1].0, "Widgets");
+    assert_eq!(tr_in("Widgets", Lang::En), "Widgets");
+    for lang in Lang::ALL.into_iter().skip(1) {
+        assert!(!tr_in("Widgets", lang).is_empty(), "{lang:?} Widgets tab localization");
+    }
+    assert_ne!(tr_in("Widgets", Lang::Ja), "Widgets");
+    assert_ne!(tr_in("Widgets", Lang::ZhHans), "Widgets");
+
+    app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 0usize));
+    settle(&mut app);
+    let rows = drawn_rows(&app);
+    for title in [
+        "Compact mode",
+        "Widget order",
+        "Recent command",
+        "Activity",
+        "Now Playing",
+        "Weather city",
+        "Weather unit",
+        "Markets settings",
+        "Stock symbols",
+        "Crypto assets",
+    ] {
+        assert!(!rows.iter().any(|(t, n)| *t == 0 && n == title), "General still draws widget row `{title}`: {rows:?}");
+    }
+    for title in ["Launcher hotkey", "Launch at login", "Language", "Now playing in the notch", "Sensitivity"] {
+        assert!(rows.iter().any(|(t, n)| *t == 0 && n == title), "General keeps non-widget row `{title}`: {rows:?}");
+    }
+
+    app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 1usize));
+    settle(&mut app);
+    let rows = drawn_rows(&app);
+    for title in [
+        "Compact mode",
+        "Widget order",
+        "Recent command",
+        "Activity",
+        "Now Playing",
+        "Notes",
+        "Recent chats",
+        "Weather",
+        "My Schedule",
+        "Next Event",
+        "Markets",
+        "Weather city",
+        "Weather unit",
+        "Markets settings",
+        "Stock symbols",
+        "Crypto assets",
+    ] {
+        assert!(rows.iter().any(|(t, n)| *t == 1 && n == title), "Widgets missing row `{title}`: {rows:?}");
+    }
+    for title in ["Appearance", "Launcher hotkey", "Launch at login", "Drop wheel", "Now playing in the notch", "Sensitivity"] {
+        assert!(!rows.iter().any(|(t, n)| *t == 1 && n == title), "Widgets draws non-widget row `{title}`: {rows:?}");
+    }
 }
 
 #[test]
@@ -1972,10 +2069,10 @@ fn settings_edit_control_shows_move_buttons_and_reorders_with_existing_move_acti
     frame(&mut app);
     assert!(lw::hook(&app.ctx).unwrap().move_buttons.is_empty());
     let texts = compact_texts(&mut app, vec![]);
-    assert!(has_text(&texts, "Use … for options · Edit widgets in Settings"), "{texts:?}");
+    assert!(!has_text(&texts, "Use … for options · Edit widgets in Settings"), "the normal home stays clean after edit mode: {texts:?}");
 }
 
-// ---- S3: Edit widgets lives in Settings → General → Launcher widgets
+// ---- S3: Edit widgets lives in Settings → Widgets → Launcher widgets
 
 #[test]
 fn settings_edit_widgets_button_is_localized_and_accessible_in_every_language() {
@@ -2080,7 +2177,7 @@ fn empty_widget_list_offers_no_dead_edit_action() {
     app.settings.compact_mode = true;
     settle(&mut app);
     let rows = drawn_rows(&app);
-    assert!(!rows.iter().any(|(t, title)| *t == 0 && title == "Widget order"), "no Widget order row without widgets: {rows:?}");
+    assert!(!rows.iter().any(|(t, title)| *t == 1 && title == "Widget order"), "no Widget order row without widgets: {rows:?}");
     let texts = render_texts(&mut app, vec![]);
     assert!(!texts.iter().any(|(t, _)| t == "Edit widgets" || t == "Done"), "no dead edit control: {texts:?}");
     let hits: Vec<(String, Id, Rect, bool)> = app.ctx.data(|d| d.get_temp(Id::new("ctl-hits"))).unwrap_or_default();
@@ -2730,9 +2827,9 @@ fn widget_settings_menu_item_is_context_specific() {
     assert!(menu_item(&app, "widget_settings").1);
     click_menu_item(&mut app, "widget_settings");
     assert!(matches!(app.view(), View::Settings));
-    assert_eq!(tab_of(&app), Some(0));
+    assert_eq!(tab_of(&app), Some(1));
 
-    // Now Playing settings.
+    // Now Playing settings stay with the notch player on General.
     let mut app = compact_app();
     open_widget_menu(&mut app, Widget::NowPlaying);
     assert!(menu_item(&app, "widget_settings").1);
@@ -2768,7 +2865,7 @@ fn widget_settings_menu_item_is_context_specific() {
     assert!(menu_item(&app, "widget_settings").1);
     click_menu_item(&mut app, "widget_settings");
     assert!(matches!(app.view(), View::Settings));
-    assert_eq!(tab_of(&app), Some(0));
+    assert_eq!(tab_of(&app), Some(1));
 
     // Widgets without context-specific settings omit the row.
     for widget in [Widget::RecentCommand, Widget::Activity, Widget::Notes, Widget::RecentChats] {
@@ -3523,11 +3620,11 @@ fn markets_detail_shows_sections_quotes_refresh_settings_and_states() {
     assert_eq!(app.widget_runtime.markets.error, None);
     assert_eq!(app.widget_runtime.markets.last_attempt, None);
     assert!(app.widget_runtime.markets.snapshot.is_some(), "cached snapshot stays visible while refreshing");
-    // Settings opens General and closes the detail.
+    // Settings opens Widgets and closes the detail.
     app.widget_runtime.markets.error = Some(MarketsError::Offline);
     click_detail(&mut app, "markets-settings");
     assert!(matches!(app.view(), View::Settings));
-    assert_eq!(tab_of(&app), Some(0));
+    assert_eq!(tab_of(&app), Some(1));
     assert_eq!(app.widget_runtime.detail, None);
 
     // A single non-empty category draws only its own section.
@@ -3563,7 +3660,7 @@ fn markets_loading_error_empty_states_have_retry_and_settings_affordances() {
     assert!(has_detail_row(&loading, "markets-settings"));
     click_detail(&mut loading, "markets-settings");
     assert!(matches!(loading.view(), View::Settings));
-    assert_eq!(tab_of(&loading), Some(0));
+    assert_eq!(tab_of(&loading), Some(1));
 
     // Error tile: message + retry affordance clears the error/attempt.
     let mut error = widget_app(Widgets::new([Widget::Markets]));
@@ -3602,12 +3699,12 @@ fn markets_loading_error_empty_states_have_retry_and_settings_affordances() {
 
 #[test]
 fn markets_settings_validate_normalize_persist_reset_and_invalidate_runtime_without_network() {
-    let mut app = settings_app(0, egui::ThemePreference::Dark);
+    let mut app = settings_app(1, egui::ThemePreference::Dark);
     settle(&mut app);
-    assert!(drawn_rows(&app).contains(&(0, "Markets".to_string())), "General draws the Markets widget row");
-    assert!(drawn_rows(&app).contains(&(0, "Markets settings".to_string())), "General draws Markets settings");
-    assert!(drawn_rows(&app).contains(&(0, "Stock symbols".to_string())));
-    assert!(drawn_rows(&app).contains(&(0, "Crypto assets".to_string())));
+    assert!(drawn_rows(&app).contains(&(1, "Markets".to_string())), "Widgets draws the Markets widget row");
+    assert!(drawn_rows(&app).contains(&(1, "Markets settings".to_string())), "Widgets draws Markets settings");
+    assert!(drawn_rows(&app).contains(&(1, "Stock symbols".to_string())));
+    assert!(drawn_rows(&app).contains(&(1, "Crypto assets".to_string())));
 
     // Invalid drafts change nothing and are kept as drafts for the user.
     let before = app.settings.clone();
@@ -3667,12 +3764,15 @@ fn markets_settings_validate_normalize_persist_reset_and_invalidate_runtime_with
     assert_eq!(app.widget_runtime.markets.error, None);
     assert_eq!(app.widget_runtime.markets.last_attempt, None);
 
-    // General "Reset this tab" restores Markets defaults too.
+    // Widgets "Reset this tab" restores Markets defaults too; General no longer owns them.
     let mut reset = fixture();
     reset.settings.markets = MarketsConfig { stocks: vec!["TSLA".into()], crypto: vec!["bitcoin".into()] };
-    assert!(reset.reset_settings_tab(0));
+    assert!(!reset.reset_settings_tab(0), "General no longer resets markets");
+    assert_eq!(reset.settings.markets, MarketsConfig { stocks: vec!["TSLA".into()], crypto: vec!["bitcoin".into()] });
+    assert!(reset.reset_settings_tab(1));
     assert_eq!(reset.settings.markets, MarketsConfig::default());
-    assert!(RESET_FIELDS.iter().any(|(tab, fields)| *tab == 0 && fields.contains(&"markets")), "General reset includes markets");
+    assert!(RESET_FIELDS.iter().any(|(tab, fields)| *tab == 1 && fields.contains(&"markets")), "Widgets reset includes markets");
+    assert!(!RESET_FIELDS.iter().any(|(tab, fields)| *tab == 0 && fields.iter().any(|f| ["compact_mode", "launcher_widgets", "weather", "markets"].contains(f))), "General reset no longer includes widget fields");
 }
 
 #[test]
@@ -3785,12 +3885,12 @@ fn markets_settings_search_and_all_seven_languages_render_localized_strings() {
             assert!(texts.contains(&want), "Spanish settings missing `{want}`: {texts:?}");
         }
     });
-    let titles = result_titles(&searching(0, "markets"));
+    let titles = result_titles(&searching(1, "markets"));
     for want in ["Markets", "Markets settings", "Stock symbols", "Crypto assets"] {
         assert!(titles.contains(&want.to_string()), "`markets` finds {want}: {titles:?}");
     }
     with_language(Lang::Es, || {
-        let titles = result_titles(&searching(0, "mercados"));
+        let titles = result_titles(&searching(1, "mercados"));
         for want in ["Markets", "Markets settings", "Stock symbols", "Crypto assets"] {
             assert!(titles.contains(&want.to_string()), "`mercados` finds {want} in Spanish: {titles:?}");
         }

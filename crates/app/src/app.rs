@@ -2200,6 +2200,8 @@ impl App {
         if self.compact_home() {
             if self.widget_runtime.detail.is_some() {
                 ui::HEIGHT
+            } else if self.widget_runtime.edit {
+                launcher_widgets::edit_shell_height(self.settings.launcher_widgets.len())
             } else {
                 launcher_widgets::shell_height(self.settings.launcher_widgets.len())
             }
@@ -2292,13 +2294,17 @@ impl App {
                     (self.fx.np_command)(cmd);
                 }
             }
-            HomeAction::OpenMediaSettings
-            | HomeAction::OpenWidgetsSettings
-            | HomeAction::OpenWeatherSettings
-            | HomeAction::OpenMarketsSettings => {
-                // Media and widget management and weather configuration all live on General.
+            HomeAction::OpenMediaSettings => {
+                // The Now Playing widget's setting is "Now playing in the notch" on General.
                 launcher_widgets::clear_widget_interaction(&self.ctx);
                 self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 0usize));
+                self.widget_runtime.detail = None;
+                self.push(View::Settings);
+            }
+            HomeAction::OpenWidgetsSettings | HomeAction::OpenWeatherSettings | HomeAction::OpenMarketsSettings => {
+                // Widget management, weather and markets configuration live on the Widgets tab.
+                launcher_widgets::clear_widget_interaction(&self.ctx);
+                self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), draw::WIDGETS_TAB));
                 self.widget_runtime.detail = None;
                 self.push(View::Settings);
             }

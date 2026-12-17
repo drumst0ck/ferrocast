@@ -361,13 +361,23 @@ pub fn row_count(widget_count: usize) -> usize {
     }
 }
 
-/// Height of the compact shell: the single search row header, the tile rows, the footer hint and insets.
+/// Height of the compact shell: the single search row header, the tile rows and bottom inset. The
+/// normal home has no footer hint row; edit mode uses `edit_shell_height` to reserve its hint.
 pub fn shell_height(widget_count: usize) -> f32 {
     let rows = row_count(widget_count);
     if rows == 0 {
         HEADER_H
     } else {
-        HEADER_H + GAP + rows as f32 * TILE_H + (rows.saturating_sub(1)) as f32 * GAP + HINT_GAP + HINT_H + BOTTOM_INSET
+        HEADER_H + GAP + rows as f32 * TILE_H + (rows.saturating_sub(1)) as f32 * GAP + BOTTOM_INSET
+    }
+}
+
+/// Height of the compact shell in edit mode: the normal shell plus the edit-mode hint row.
+pub fn edit_shell_height(widget_count: usize) -> f32 {
+    if widget_count == 0 {
+        HEADER_H
+    } else {
+        shell_height(widget_count) + HINT_GAP + HINT_H
     }
 }
 
@@ -1477,18 +1487,16 @@ struct TileRecords {
 }
 
 fn draw_hint(ui: &Ui, g: &Glass, shell: Rect, layout: &HomeLayout, state: &HomeState) -> Option<Rect> {
+    if !state.edit {
+        return None;
+    }
     let bottom = layout.tiles.iter().map(|t| t.rect.max.y).fold(f32::MIN, f32::max);
     if !bottom.is_finite() {
         return None;
     }
     let rect = Rect::from_min_size(Pos2::new(shell.min.x, bottom + HINT_GAP), Vec2::new(shell.width(), HINT_H));
-    let text = if state.edit {
-        tr("Edit mode · drag a tile or use its move buttons to reorder · Esc exits")
-    } else {
-        tr("Use … for options · Edit widgets in Settings")
-    };
-    let color = if state.edit { g.text2 } else { g.text3 };
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text.as_ref(), FontId::proportional(10.5), color);
+    let text = tr("Edit mode · drag a tile or use its move buttons to reorder · Esc exits");
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text.as_ref(), FontId::proportional(10.5), g.text2);
     Some(rect)
 }
 

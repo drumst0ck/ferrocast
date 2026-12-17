@@ -1,13 +1,13 @@
 //! Static index of every row of the Settings window, for the Settings search field.
 //!
-//! `ENTRIES` lists the rows by tab (0 General, 1 Clipboard, 2 Snippets, 3 AI, 4 Translate,
-//! 5 Capture, 6 Notes, 7 Scripts, 8 Integrations, 9 Advanced) in the order they are drawn. The title is the exact title of the row;
+//! `ENTRIES` lists the rows by tab (0 General, 1 Widgets, 2 Clipboard, 3 Snippets, 4 AI, 5 Translate,
+//! 6 Capture, 7 Notes, 8 Scripts, 9 Integrations, 10 Advanced) in the order they are drawn. The title is the exact title of the row;
 //! a test in the app walks every tab and fails when a drawn row is missing here or an entry is
 //! never drawn.
 
 /// One Settings row.
 pub struct Entry {
-    /// Tab the row lives on (0..=8).
+    /// Tab the row lives on (0..=10).
     pub tab: usize,
     /// Exact title of the row.
     pub title: &'static str,
@@ -31,263 +31,6 @@ pub const ENTRIES: &[Entry] = &[
         "Custom themes",
         &["theme", "colours", "colors", "accent", "background", "import", "export", "duplicate", "editor", "contrast", "palette"],
     ),
-    e(0, "Compact mode", &["minimal", "search bar", "small", "collapse", "widgets", "cards"]),
-    e(0, "Widget order", &["widget", "widgets", "launcher widgets", "edit widgets", "edit", "pencil", "drag", "reorder", "move", "cards"]),
-    e(
-        0,
-        "Recent command",
-        &[
-            "widget",
-            "widgets",
-            "launcher widgets",
-            "compact",
-            "launcher",
-            "card",
-            "cards",
-            "add",
-            "remove",
-            "reorder",
-            "recent",
-            "command",
-            "last",
-            "run",
-        ],
-    ),
-    e(
-        0,
-        "Activity",
-        &[
-            "widget",
-            "widgets",
-            "launcher widgets",
-            "compact",
-            "launcher",
-            "card",
-            "cards",
-            "add",
-            "remove",
-            "reorder",
-            "activity",
-            "days",
-            "history",
-            "week",
-            "7 days",
-        ],
-    ),
-    e(
-        0,
-        "Now Playing",
-        &[
-            "widget",
-            "widgets",
-            "launcher widgets",
-            "compact",
-            "launcher",
-            "card",
-            "cards",
-            "add",
-            "remove",
-            "reorder",
-            "music",
-            "song",
-            "track",
-            "media",
-            "now playing",
-            "play",
-            "pause",
-        ],
-    ),
-    e(
-        0,
-        "Notes",
-        &[
-            "widget",
-            "widgets",
-            "launcher widgets",
-            "compact",
-            "launcher",
-            "card",
-            "cards",
-            "add",
-            "remove",
-            "reorder",
-            "notes",
-            "pinned",
-            "recent",
-        ],
-    ),
-    e(
-        0,
-        "Recent chats",
-        &[
-            "widget",
-            "widgets",
-            "launcher widgets",
-            "compact",
-            "launcher",
-            "card",
-            "cards",
-            "add",
-            "remove",
-            "reorder",
-            "chats",
-            "conversations",
-            "ask ai",
-            "recent",
-        ],
-    ),
-    e(
-        0,
-        "Weather",
-        &[
-            "widget",
-            "widgets",
-            "launcher widgets",
-            "compact",
-            "launcher",
-            "card",
-            "cards",
-            "add",
-            "remove",
-            "reorder",
-            "weather",
-            "forecast",
-            "temperature",
-            "hourly",
-        ],
-    ),
-    e(
-        0,
-        "My Schedule",
-        &[
-            "widget",
-            "widgets",
-            "launcher widgets",
-            "compact",
-            "launcher",
-            "card",
-            "cards",
-            "add",
-            "remove",
-            "reorder",
-            "calendar",
-            "schedule",
-            "events",
-            "agenda",
-        ],
-    ),
-    e(
-        0,
-        "Next Event",
-        &[
-            "widget",
-            "widgets",
-            "launcher widgets",
-            "compact",
-            "launcher",
-            "card",
-            "cards",
-            "add",
-            "remove",
-            "reorder",
-            "calendar",
-            "event",
-            "next",
-            "meeting",
-        ],
-    ),
-    e(
-        0,
-        "Markets",
-        &[
-            "widget",
-            "widgets",
-            "launcher widgets",
-            "compact",
-            "launcher",
-            "card",
-            "cards",
-            "add",
-            "remove",
-            "reorder",
-            "markets",
-            "market",
-            "stocks",
-            "stock",
-            "crypto",
-            "coins",
-            "finance",
-            "bolsa",
-            "acciones",
-            "cripto",
-            "criptomonedas",
-            "mercados",
-        ],
-    ),
-    e(
-        0,
-        "Markets settings",
-        &[
-            "markets",
-            "market",
-            "stocks",
-            "stock",
-            "crypto",
-            "cryptocurrency",
-            "coins",
-            "quotes",
-            "finance",
-            "yahoo",
-            "coingecko",
-            "settings",
-            "bolsa",
-            "acciones",
-            "cripto",
-            "criptomonedas",
-            "mercados",
-        ],
-    ),
-    e(
-        0,
-        "Stock symbols",
-        &[
-            "markets",
-            "stocks",
-            "stock",
-            "symbols",
-            "tickers",
-            "finance",
-            "yahoo",
-            "quotes",
-            "shares",
-            "bolsa",
-            "acciones",
-            "mercados",
-            "stock symbols",
-        ],
-    ),
-    e(
-        0,
-        "Crypto assets",
-        &[
-            "markets",
-            "crypto",
-            "cryptocurrency",
-            "coins",
-            "bitcoin",
-            "ethereum",
-            "solana",
-            "coingecko",
-            "assets",
-            "tickers",
-            "cripto",
-            "criptomonedas",
-            "mercados",
-            "crypto assets",
-        ],
-    ),
-    e(0, "Weather city", &["weather", "forecast", "city", "location", "open-meteo", "temperature", "manual", "geocoding"]),
-    e(0, "Weather unit", &["weather", "temperature", "unit", "celsius", "fahrenheit", "degrees", "forecast"]),
     e(0, "Launch at login", &["startup", "start", "boot", "login item", "autostart"]),
     e(
         0,
@@ -341,86 +84,344 @@ pub const ENTRIES: &[Entry] = &[
     e(0, "Sensitivity", &["fuzzy", "matching", "search", "low", "high", "typo"]),
     e(0, "Include files", &["spotlight", "file search", "results", "root search"]),
     e(0, "Web search fallback", &["url", "google", "browser", "query", "search the web", "engine"]),
-    // 1 Clipboard
-    e(1, "Record history", &["copy", "paste", "history", "password", "privacy", "enable"]),
-    e(1, "Keep history for", &["retention", "days", "delete", "expire", "clean", "pinned"]),
-    // 2 Snippets
-    e(2, "Expand while typing", &["expansion", "keyword", "text", "abbreviation", "accessibility", "autocomplete"]),
-    // 3 AI
-    e(3, "Provider", &["openai", "anthropic", "claude", "chatgpt", "ollama", "engine", "chat"]),
-    e(3, "Preset", &["ollama", "lm studio", "openai", "server", "local"]),
-    e(3, "Server", &["url", "endpoint", "ollama", "base", "address", "host", "v1"]),
-    e(3, "Model", &["llm", "gpt", "claude", "name", "custom", "refresh"]),
-    e(3, "API key", &["token", "secret", "keychain", "password", "credential", "sk"]),
-    e(3, "Account", &["sign in", "login", "chatgpt", "session", "sign out", "oauth"]),
-    e(3, "Command-line tool", &["claude code", "cli", "install", "terminal", "binary"]),
-    // 4 Translate
-    e(4, "Translate wheel key", &["modifier", "control", "drag", "text", "wheel"]),
-    e(4, "Languages", &["translate", "locale", "language", "target", "list", "spanish", "english"]),
-    e(4, "After translating", &["output", "replace", "paste", "copy", "window", "auto", "javascript"]),
-    e(4, "Translating effect", &["glow", "animation", "effect", "shimmer", "translating", "blur", "reduce motion"]),
+    // 1 Widgets
+    e(1, "Compact mode", &["minimal", "search bar", "small", "collapse", "widgets", "cards"]),
+    e(1, "Widget order", &["widget", "widgets", "launcher widgets", "edit widgets", "edit", "pencil", "drag", "reorder", "move", "cards"]),
     e(
-        4,
+        1,
+        "Recent command",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "recent",
+            "command",
+            "last",
+            "run",
+        ],
+    ),
+    e(
+        1,
+        "Activity",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "activity",
+            "days",
+            "history",
+            "week",
+            "7 days",
+        ],
+    ),
+    e(
+        1,
+        "Now Playing",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "music",
+            "song",
+            "track",
+            "media",
+            "now playing",
+            "play",
+            "pause",
+        ],
+    ),
+    e(
+        1,
+        "Notes",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "notes",
+            "pinned",
+            "recent",
+        ],
+    ),
+    e(
+        1,
+        "Recent chats",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "chats",
+            "conversations",
+            "ask ai",
+            "recent",
+        ],
+    ),
+    e(
+        1,
+        "Weather",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "weather",
+            "forecast",
+            "temperature",
+            "hourly",
+        ],
+    ),
+    e(
+        1,
+        "My Schedule",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "calendar",
+            "schedule",
+            "events",
+            "agenda",
+        ],
+    ),
+    e(
+        1,
+        "Next Event",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "calendar",
+            "event",
+            "next",
+            "meeting",
+        ],
+    ),
+    e(
+        1,
+        "Markets",
+        &[
+            "widget",
+            "widgets",
+            "launcher widgets",
+            "compact",
+            "launcher",
+            "card",
+            "cards",
+            "add",
+            "remove",
+            "reorder",
+            "markets",
+            "market",
+            "stocks",
+            "stock",
+            "crypto",
+            "coins",
+            "finance",
+            "bolsa",
+            "acciones",
+            "cripto",
+            "criptomonedas",
+            "mercados",
+        ],
+    ),
+    e(1, "Weather city", &["weather", "forecast", "city", "location", "open-meteo", "temperature", "manual", "geocoding"]),
+    e(1, "Weather unit", &["weather", "temperature", "unit", "celsius", "fahrenheit", "degrees", "forecast"]),
+    e(
+        1,
+        "Markets settings",
+        &[
+            "markets",
+            "market",
+            "stocks",
+            "stock",
+            "crypto",
+            "cryptocurrency",
+            "coins",
+            "quotes",
+            "finance",
+            "yahoo",
+            "coingecko",
+            "settings",
+            "bolsa",
+            "acciones",
+            "cripto",
+            "criptomonedas",
+            "mercados",
+        ],
+    ),
+    e(
+        1,
+        "Stock symbols",
+        &[
+            "markets",
+            "stocks",
+            "stock",
+            "symbols",
+            "tickers",
+            "finance",
+            "yahoo",
+            "quotes",
+            "shares",
+            "bolsa",
+            "acciones",
+            "mercados",
+            "stock symbols",
+        ],
+    ),
+    e(
+        1,
+        "Crypto assets",
+        &[
+            "markets",
+            "crypto",
+            "cryptocurrency",
+            "coins",
+            "bitcoin",
+            "ethereum",
+            "solana",
+            "coingecko",
+            "assets",
+            "tickers",
+            "cripto",
+            "criptomonedas",
+            "mercados",
+            "crypto assets",
+        ],
+    ),
+    // 2 Clipboard
+    e(2, "Record history", &["copy", "paste", "history", "password", "privacy", "enable"]),
+    e(2, "Keep history for", &["retention", "days", "delete", "expire", "clean", "pinned"]),
+    // 3 Snippets
+    e(3, "Expand while typing", &["expansion", "keyword", "text", "abbreviation", "accessibility", "autocomplete"]),
+    // 4 AI
+    e(4, "Provider", &["openai", "anthropic", "claude", "chatgpt", "ollama", "engine", "chat"]),
+    e(4, "Preset", &["ollama", "lm studio", "openai", "server", "local"]),
+    e(4, "Server", &["url", "endpoint", "ollama", "base", "address", "host", "v1"]),
+    e(4, "Model", &["llm", "gpt", "claude", "name", "custom", "refresh"]),
+    e(4, "API key", &["token", "secret", "keychain", "password", "credential", "sk"]),
+    e(4, "Account", &["sign in", "login", "chatgpt", "session", "sign out", "oauth"]),
+    e(4, "Command-line tool", &["claude code", "cli", "install", "terminal", "binary"]),
+    // 5 Translate
+    e(5, "Translate wheel key", &["modifier", "control", "drag", "text", "wheel"]),
+    e(5, "Languages", &["translate", "locale", "language", "target", "list", "spanish", "english"]),
+    e(5, "After translating", &["output", "replace", "paste", "copy", "window", "auto", "javascript"]),
+    e(5, "Translating effect", &["glow", "animation", "effect", "shimmer", "translating", "blur", "reduce motion"]),
+    e(
+        5,
         "Provider",
         &["engine", "translation", "same as chat", "openai", "anthropic", "claude", "chatgpt", "apple", "offline", "on-device"],
     ),
-    e(4, "Download languages", &["apple", "translation", "offline", "language pack", "download", "installed", "system settings"]),
-    e(4, "Model", &["llm", "translation", "default", "custom", "gpt"]),
-    // 5 Capture
-    e(5, "Capture folder", &["screenshot", "screenshots", "save", "directory", "path", "pictures", "location"]),
-    e(5, "Format", &["png", "jpg", "jpeg", "image", "screenshot", "file type"]),
-    e(5, "After capture", &["show", "copy", "save", "clipboard", "window", "screenshot", "result"]),
-    e(5, "Include cursor", &["pointer", "mouse", "screenshot", "arrow"]),
-    e(5, "Recording frame rate", &["fps", "30", "60", "screen recording", "video", "smooth"]),
-    e(5, "Recording countdown", &["timer", "delay", "seconds", "screen recording", "video", "start"]),
-    e(5, "Camera", &["webcam", "facecam", "face", "video", "overlay", "screen recording", "record"]),
-    e(5, "Camera device", &["webcam", "facecam", "default", "pick", "choose", "refresh", "devices"]),
-    e(5, "Microphone", &["mic", "voice", "audio", "narration", "screen recording", "record"]),
-    e(5, "Microphone device", &["mic", "audio", "input", "default", "pick", "choose", "refresh", "devices"]),
-    e(5, "System audio", &["sound", "computer audio", "speakers", "audio", "screen recording", "record"]),
-    e(5, "Capture Area shortcut", &["hotkey", "keybinding", "screenshot", "region", "selection", "key"]),
-    e(5, "Capture Window shortcut", &["hotkey", "keybinding", "screenshot", "key"]),
-    e(5, "Capture Screen shortcut", &["hotkey", "keybinding", "screenshot", "display", "fullscreen", "key"]),
-    e(5, "Capture Scrolling shortcut", &["hotkey", "keybinding", "screenshot", "long", "full page", "stitch", "key"]),
-    e(5, "Record Screen shortcut", &["hotkey", "keybinding", "video", "screen recording", "screencast", "display", "key"]),
-    e(5, "Record Area shortcut", &["hotkey", "keybinding", "video", "screen recording", "screencast", "region", "selection", "key"]),
-    e(5, "Record Window shortcut", &["hotkey", "keybinding", "video", "screen recording", "screencast", "key"]),
-    // 6 Notes
-    e(6, "Show Notes Toggle Button in Menu Bar", &["floating notes", "status bar", "tray", "icon", "button", "show", "hide", "window"]),
-    e(6, "Escape Key Loses Focus", &["esc", "close", "window", "keyboard", "floating notes", "unfocus"]),
-    e(6, "Zoom", &["notes", "size", "text size", "scale", "percent", "reset", "actual size", "floating notes"]),
-    // 7 Scripts
-    e(7, "Default folder", &["scripts", "directory", "path", "raycast", "commands"]),
-    e(7, "Add directory", &["scripts", "folder", "path", "extra", "home"]),
-    // 8 Integrations
-    e(8, "Notion token", &["notion", "integration", "secret", "keychain", "api", "password", "credential", "connect"]),
-    e(8, "Test connection", &["notion", "check", "verify", "token", "integration", "connected", "workspace"]),
-    e(8, "Capture target", &["notion", "page", "database", "data source", "quick capture", "target", "clear", "save to"]),
-    e(8, "Find a page or database", &["notion", "search", "capture", "target", "choose", "pick", "shared"]),
-    e(8, "Setup guide", &["notion", "integration", "my-integrations", "connections", "share pages", "help", "token"]),
-    e(8, "Vault", &["obsidian", "vault", "notes", "markdown", "daily", "pick", "clear", "open"]),
-    e(8, "Vault folder", &["obsidian", "vault", "notes", "markdown", "daily", "choose", "folder", "finder"]),
-    e(8, "Obsidian app", &["obsidian", "vault", "notes", "markdown", "daily", "installed", "download", "status"]),
-    e(8, "Run Raycast extensions", &["raycast", "extensions", "store", "node", "plugins", "permissions"]),
-    // 9 Advanced
-    e(9, "Accessibility", &["permission", "privacy", "grant", "window management", "security", "access"]),
-    e(9, "1 rem", &["px", "pixels", "css", "calculator", "em", "units"]),
-    e(9, "Window gap", &["spacing", "margin", "snap", "tiling", "edges", "pt"]),
-    e(9, "Automatic tiling", &["tile", "windows", "layout", "arrange", "snap", "auto", "shoji", "on", "off"]),
-    e(9, "Tiling layout", &["columns", "grid", "spiral", "main", "stack", "display", "monitor"]),
-    e(9, "Space", &["gap", "spacing", "margin", "tiling", "pt", "windows"]),
-    e(9, "Apps that are not tiled", &["exclude", "exclusion", "tile", "ignore", "float", "app", "dialogs"]),
-    e(9, "Activate windows on hover", &["focus follows mouse", "pointer", "raise", "tiling", "mouse"]),
+    e(5, "Download languages", &["apple", "translation", "offline", "language pack", "download", "installed", "system settings"]),
+    e(5, "Model", &["llm", "translation", "default", "custom", "gpt"]),
+    // 6 Capture
+    e(6, "Capture folder", &["screenshot", "screenshots", "save", "directory", "path", "pictures", "location"]),
+    e(6, "Format", &["png", "jpg", "jpeg", "image", "screenshot", "file type"]),
+    e(6, "After capture", &["show", "copy", "save", "clipboard", "window", "screenshot", "result"]),
+    e(6, "Include cursor", &["pointer", "mouse", "screenshot", "arrow"]),
+    e(6, "Recording frame rate", &["fps", "30", "60", "screen recording", "video", "smooth"]),
+    e(6, "Recording countdown", &["timer", "delay", "seconds", "screen recording", "video", "start"]),
+    e(6, "Camera", &["webcam", "facecam", "face", "video", "overlay", "screen recording", "record"]),
+    e(6, "Camera device", &["webcam", "facecam", "default", "pick", "choose", "refresh", "devices"]),
+    e(6, "Microphone", &["mic", "voice", "audio", "narration", "screen recording", "record"]),
+    e(6, "Microphone device", &["mic", "audio", "input", "default", "pick", "choose", "refresh", "devices"]),
+    e(6, "System audio", &["sound", "computer audio", "speakers", "audio", "screen recording", "record"]),
+    e(6, "Capture Area shortcut", &["hotkey", "keybinding", "screenshot", "region", "selection", "key"]),
+    e(6, "Capture Window shortcut", &["hotkey", "keybinding", "screenshot", "key"]),
+    e(6, "Capture Screen shortcut", &["hotkey", "keybinding", "screenshot", "display", "fullscreen", "key"]),
+    e(6, "Capture Scrolling shortcut", &["hotkey", "keybinding", "screenshot", "long", "full page", "stitch", "key"]),
+    e(6, "Record Screen shortcut", &["hotkey", "keybinding", "video", "screen recording", "screencast", "display", "key"]),
+    e(6, "Record Area shortcut", &["hotkey", "keybinding", "video", "screen recording", "screencast", "region", "selection", "key"]),
+    e(6, "Record Window shortcut", &["hotkey", "keybinding", "video", "screen recording", "screencast", "key"]),
+    // 7 Notes
+    e(7, "Show Notes Toggle Button in Menu Bar", &["floating notes", "status bar", "tray", "icon", "button", "show", "hide", "window"]),
+    e(7, "Escape Key Loses Focus", &["esc", "close", "window", "keyboard", "floating notes", "unfocus"]),
+    e(7, "Zoom", &["notes", "size", "text size", "scale", "percent", "reset", "actual size", "floating notes"]),
+    // 8 Scripts
+    e(8, "Default folder", &["scripts", "directory", "path", "raycast", "commands"]),
+    e(8, "Add directory", &["scripts", "folder", "path", "extra", "home"]),
+    // 9 Integrations
+    e(9, "Notion token", &["notion", "integration", "secret", "keychain", "api", "password", "credential", "connect"]),
+    e(9, "Test connection", &["notion", "check", "verify", "token", "integration", "connected", "workspace"]),
+    e(9, "Capture target", &["notion", "page", "database", "data source", "quick capture", "target", "clear", "save to"]),
+    e(9, "Find a page or database", &["notion", "search", "capture", "target", "choose", "pick", "shared"]),
+    e(9, "Setup guide", &["notion", "integration", "my-integrations", "connections", "share pages", "help", "token"]),
+    e(9, "Vault", &["obsidian", "vault", "notes", "markdown", "daily", "pick", "clear", "open"]),
+    e(9, "Vault folder", &["obsidian", "vault", "notes", "markdown", "daily", "choose", "folder", "finder"]),
+    e(9, "Obsidian app", &["obsidian", "vault", "notes", "markdown", "daily", "installed", "download", "status"]),
+    e(9, "Run Raycast extensions", &["raycast", "extensions", "store", "node", "plugins", "permissions"]),
+    // 10 Advanced
+    e(10, "Accessibility", &["permission", "privacy", "grant", "window management", "security", "access"]),
+    e(10, "1 rem", &["px", "pixels", "css", "calculator", "em", "units"]),
+    e(10, "Window gap", &["spacing", "margin", "snap", "tiling", "edges", "pt"]),
+    e(10, "Automatic tiling", &["tile", "windows", "layout", "arrange", "snap", "auto", "shoji", "on", "off"]),
+    e(10, "Tiling layout", &["columns", "grid", "spiral", "main", "stack", "display", "monitor"]),
+    e(10, "Space", &["gap", "spacing", "margin", "tiling", "pt", "windows"]),
+    e(10, "Apps that are not tiled", &["exclude", "exclusion", "tile", "ignore", "float", "app", "dialogs"]),
+    e(10, "Activate windows on hover", &["focus follows mouse", "pointer", "raise", "tiling", "mouse"]),
     e(
-        9,
+        10,
         "Quick actions above windows",
         &["bar", "toolbar", "buttons", "option", "alt", "hold", "tiling", "focus", "float", "swap", "exclude"],
     ),
-    e(9, "Highlight border", &["outline", "focused window", "tiling", "frame"]),
-    e(9, "Border color", &["colour", "highlight", "tiling", "accent"]),
-    e(9, "Data folder", &["storage", "files", "open", "settings.json", "backup", "location", "path"]),
-    e(9, "Sync with iCloud", &["icloud", "drive", "sync", "macs", "devices", "backup", "share", "cloud", "opt-in"]),
-    e(9, "Sync now", &["icloud", "sync", "status", "last sync", "other macs", "refresh", "merge"]),
+    e(10, "Highlight border", &["outline", "focused window", "tiling", "frame"]),
+    e(10, "Border color", &["colour", "highlight", "tiling", "accent"]),
+    e(10, "Data folder", &["storage", "files", "open", "settings.json", "backup", "location", "path"]),
+    e(10, "Sync with iCloud", &["icloud", "drive", "sync", "macs", "devices", "backup", "share", "cloud", "opt-in"]),
+    e(10, "Sync now", &["icloud", "sync", "status", "last sync", "other macs", "refresh", "merge"]),
 ];
 
 /// Lower-cases and strips the basic Latin accents, one char to one char (so a match position in
@@ -518,14 +519,14 @@ mod tests {
     #[test]
     fn title_prefix_beats_title_contains_beats_keywords() {
         let r = titles("model");
-        assert_eq!(r[..2], [(3, "Model"), (4, "Model")], "title starts with the query first");
+        assert_eq!(r[..2], [(4, "Model"), (5, "Model")], "title starts with the query first");
         // Preset lists "server" as a keyword and comes first in the tab, Server owns it as title
-        assert_eq!(titles("server")[..2], [(3, "Server"), (3, "Preset")]);
+        assert_eq!(titles("server")[..2], [(4, "Server"), (4, "Preset")]);
         // keyword-only hit comes after a title hit
         let r = titles("dark");
         assert_eq!(r[0], (0, "Appearance"), "keyword match");
         let r = titles("ollama");
-        assert!(r.contains(&(3, "Server")));
+        assert!(r.contains(&(4, "Server")));
     }
 
     #[test]
@@ -544,8 +545,8 @@ mod tests {
         assert!(titles("launcher shortcut").contains(&(0, "Launcher hotkey")));
         assert!(titles("shortcut launcher").contains(&(0, "Launcher hotkey")));
         assert!(search("launcher zzzz").is_empty(), "one unmatched term rejects the entry");
-        assert!(titles("api keychain").contains(&(3, "API key")));
-        assert!(!titles("api shortcut").contains(&(3, "API key")));
+        assert!(titles("api keychain").contains(&(4, "API key")));
+        assert!(!titles("api shortcut").contains(&(4, "API key")));
     }
 
     #[test]
@@ -578,23 +579,23 @@ mod tests {
             ("zoom", "Zoom"),
             ("notes zoom", "Zoom"),
         ] {
-            assert!(titles(q).contains(&(6, title)), "{q:?} finds {title:?}: {:?}", titles(q));
+            assert!(titles(q).contains(&(7, title)), "{q:?} finds {title:?}: {:?}", titles(q));
         }
-        assert_eq!(titles("zoom")[0], (6, "Zoom"));
+        assert_eq!(titles("zoom")[0], (7, "Zoom"));
         assert!(
-            !ENTRIES.iter().any(|e| e.tab == 6 && e.title.to_lowercase().contains("format bar")),
+            !ENTRIES.iter().any(|e| e.tab == 7 && e.title.to_lowercase().contains("format bar")),
             "the Format Bar toggle stays in the action panel"
         );
-        assert_eq!(ENTRIES.iter().filter(|e| e.tab == 6).count(), 3);
-        // the tabs after Capture moved by one: Notes 6, Scripts 7, Integrations 8, Advanced 9
-        assert_eq!(titles("default folder"), vec![(7, "Default folder")]);
-        assert_eq!(titles("window gap")[0], (9, "Window gap"));
-        assert_eq!(titles("notion token")[0], (8, "Notion token"));
+        assert_eq!(ENTRIES.iter().filter(|e| e.tab == 7).count(), 3);
+        // the tabs after Capture: Notes 7, Scripts 8, Integrations 9, Advanced 10
+        assert_eq!(titles("default folder"), vec![(8, "Default folder")]);
+        assert_eq!(titles("window gap")[0], (10, "Window gap"));
+        assert_eq!(titles("notion token")[0], (9, "Notion token"));
     }
 
     #[test]
     fn the_capture_settings_are_indexed_on_their_own_tab() {
-        let rows: Vec<&str> = ENTRIES.iter().filter(|e| e.tab == 5).map(|e| e.title).collect();
+        let rows: Vec<&str> = ENTRIES.iter().filter(|e| e.tab == 6).map(|e| e.title).collect();
         assert_eq!(
             rows,
             [
@@ -621,7 +622,7 @@ mod tests {
         for (q, title) in
             [("screenshot folder", "Capture folder"), ("fps", "Recording frame rate"), ("capture area", "Capture Area shortcut")]
         {
-            assert!(titles(q).contains(&(5, title)), "{q:?} finds {title:?}: {:?}", titles(q));
+            assert!(titles(q).contains(&(6, title)), "{q:?} finds {title:?}: {:?}", titles(q));
         }
     }
 
@@ -669,23 +670,23 @@ mod tests {
         for q in ["widget", "widgets", "launcher widgets"] {
             let hits = titles(q);
             for want in ["Recent command", "Activity", "Now Playing"] {
-                assert!(hits.contains(&(0, want)), "{q:?} finds {want:?}: {hits:?}");
+                assert!(hits.contains(&(1, want)), "{q:?} finds {want:?}: {hits:?}");
             }
         }
-        assert!(titles("recent command").contains(&(0, "Recent command")));
-        assert!(titles("activity").contains(&(0, "Activity")));
-        assert!(titles("now playing").contains(&(0, "Now Playing")));
+        assert!(titles("recent command").contains(&(1, "Recent command")));
+        assert!(titles("activity").contains(&(1, "Activity")));
+        assert!(titles("now playing").contains(&(1, "Now Playing")));
         for q in ["notes", "weather", "calendar", "schedule", "recent chats"] {
             let hits = titles(q);
-            assert!(hits.iter().any(|(tab, _)| *tab == 0), "{q:?} finds a launcher widget row: {hits:?}");
+            assert!(hits.iter().any(|(tab, _)| *tab == 1), "{q:?} finds a launcher widget row: {hits:?}");
         }
-        assert!(titles("weather city").contains(&(0, "Weather city")));
-        assert!(titles("fahrenheit").contains(&(0, "Weather unit")));
+        assert!(titles("weather city").contains(&(1, "Weather city")));
+        assert!(titles("fahrenheit").contains(&(1, "Weather unit")));
         with_language(Lang::Es, || {
             let es = crate::i18n::tr("Now Playing").to_string();
             assert_ne!(es, "Now Playing");
-            assert!(titles(&es).contains(&(0, "Now Playing")), "{es:?} finds the Now Playing row");
-            assert!(titles("widgets").contains(&(0, "Activity")), "English keywords still work in Spanish");
+            assert!(titles(&es).contains(&(1, "Now Playing")), "{es:?} finds the Now Playing row");
+            assert!(titles("widgets").contains(&(1, "Activity")), "English keywords still work in Spanish");
         });
     }
 
@@ -694,19 +695,49 @@ mod tests {
         use crate::i18n::{with_language, Lang};
         let hits = titles("markets");
         for want in ["Markets", "Markets settings", "Stock symbols", "Crypto assets"] {
-            assert!(hits.contains(&(0, want)), "`markets` finds {want:?}: {hits:?}");
+            assert!(hits.contains(&(1, want)), "`markets` finds {want:?}: {hits:?}");
         }
-        assert!(titles("stocks").contains(&(0, "Stock symbols")));
-        assert!(titles("stock symbols").contains(&(0, "Stock symbols")));
-        assert!(titles("crypto").contains(&(0, "Crypto assets")));
-        assert!(titles("crypto assets").contains(&(0, "Crypto assets")));
+        assert!(titles("stocks").contains(&(1, "Stock symbols")));
+        assert!(titles("stock symbols").contains(&(1, "Stock symbols")));
+        assert!(titles("crypto").contains(&(1, "Crypto assets")));
+        assert!(titles("crypto assets").contains(&(1, "Crypto assets")));
         with_language(Lang::Es, || {
             let hits = titles("mercados");
             for want in ["Markets", "Markets settings", "Stock symbols", "Crypto assets"] {
-                assert!(hits.contains(&(0, want)), "`mercados` finds {want:?} in Spanish: {hits:?}");
+                assert!(hits.contains(&(1, want)), "`mercados` finds {want:?} in Spanish: {hits:?}");
             }
-            assert!(titles("cripto").contains(&(0, "Crypto assets")), "Spanish keyword finds crypto: {:?}", titles("cripto"));
+            assert!(titles("cripto").contains(&(1, "Crypto assets")), "Spanish keyword finds crypto: {:?}", titles("cripto"));
         });
+    }
+
+    #[test]
+    fn the_widgets_tab_owns_the_widget_rows_and_general_keeps_the_rest() {
+        let widgets: Vec<&str> = ENTRIES.iter().filter(|e| e.tab == 1).map(|e| e.title).collect();
+        for want in [
+            "Compact mode",
+            "Widget order",
+            "Recent command",
+            "Activity",
+            "Now Playing",
+            "Notes",
+            "Recent chats",
+            "Weather",
+            "My Schedule",
+            "Next Event",
+            "Markets",
+            "Weather city",
+            "Weather unit",
+            "Markets settings",
+            "Stock symbols",
+            "Crypto assets",
+        ] {
+            assert!(widgets.contains(&want), "Widgets tab missing {want:?}: {widgets:?}");
+        }
+        for moved in widgets {
+            assert!(!ENTRIES.iter().any(|e| e.tab == 0 && e.title == moved), "{moved:?} is still indexed on General");
+        }
+        assert!(ENTRIES.iter().any(|e| e.tab == 0 && e.title == "Appearance"));
+        assert!(ENTRIES.iter().any(|e| e.tab == 0 && e.title == "Launch at login"));
     }
 
     #[test]
@@ -714,14 +745,14 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for en in ENTRIES {
             assert!(!en.title.trim().is_empty());
-            assert!(en.tab <= 9, "{} has tab {}", en.title, en.tab);
+            assert!(en.tab <= 10, "{} has tab {}", en.title, en.tab);
             assert!(seen.insert((en.tab, en.title)), "duplicate {} in tab {}", en.title, en.tab);
         }
         let tabs: Vec<usize> = ENTRIES.iter().map(|e| e.tab).collect();
         let mut sorted = tabs.clone();
         sorted.sort();
         assert_eq!(tabs, sorted, "entries are listed by tab");
-        for t in 0..=8 {
+        for t in 0..=10 {
             assert!(ENTRIES.iter().any(|e| e.tab == t), "tab {t} has entries");
         }
     }

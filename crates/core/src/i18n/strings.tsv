@@ -2227,7 +2227,6 @@ Conversation not found	Conversación no encontrada	Unterhaltung nicht gefunden	C
 {count} of {max}	{count} de {max}	{count} von {max}	{count} sur {max}	{count} de {max}	{count} / {max}	{count}/{max}
 Edit widgets	Editar widgets	Widgets bearbeiten	Modifier les widgets	Editar widgets	ウィジェットを編集	编辑小组件
 Edit mode · use the move buttons to reorder widgets	Modo edición · usa los botones de mover para reordenar los widgets	Bearbeitungsmodus · Widgets mit den Verschieben-Tasten neu anordnen	Mode édition · utilisez les boutons de déplacement pour réorganiser les widgets	Modo de edição · use os botões de mover para reordenar os widgets	編集モード · 移動ボタンでウィジェットを並べ替えます	编辑模式 · 使用移动按钮重新排列小组件
-Use … for options · Edit widgets in Settings	Usa … para opciones · «Editar widgets» en Ajustes	… für Optionen · „Widgets bearbeiten“ in Einstellungen	Utilisez … pour les options · « Modifier les widgets » dans Réglages	Use … para opções · “Editar widgets” em Ajustes	… でオプション · ウィジェットを編集は設定	使用 … 查看选项 · 在设置中编辑小组件
 Last run · {when}	Última ejecución · {when}	Letzter Lauf · {when}	Dernière exécution · {when}	Última execução · {when}	前回の実行 · {when}	上次运行 · {when}
 Repeat	Repetir	Wiederholen	Répéter	Repetir	繰り返す	重复
 Playing	En reproducción	Wird abgespielt	Lecture en cours	Reproduzindo	再生中	正在播放
@@ -2244,6 +2243,7 @@ Widget settings…	Ajustes del widget…	Widget-Einstellungen…	Réglages du wi
 Hide widget	Ocultar widget	Widget ausblenden	Masquer le widget	Ocultar widget	ウィジェットを隠す	隐藏小组件
 Edit mode · drag a tile or use its move buttons to reorder · Esc exits	Modo edición · arrastra una tarjeta o usa sus botones de mover para reordenar · Esc sale	Bearbeitungsmodus · Ziehe eine Karte oder nutze ihre Verschieben-Tasten zum Neuanordnen · Esc beendet	Mode édition · faites glisser une carte ou utilisez ses boutons de déplacement pour réorganiser · Échap quitte	Modo de edição · arraste um cartão ou use seus botões de mover para reordenar · Esc sai	編集モード · カードをドラッグするか移動ボタンで並べ替えます · Esc で終了	编辑模式 · 拖动卡片或使用其移动按钮重新排列 · Esc 退出
 No activity recorded in the last 7 days	No se ha registrado actividad en los últimos 7 días	In den letzten 7 Tagen wurde keine Aktivität aufgezeichnet	Aucune activité enregistrée au cours des 7 derniers jours	Nenhuma atividade registrada nos últimos 7 dias	過去7日間に記録されたアクティビティはありません	过去 7 天没有记录的活动
+Widgets	Widgets	Widgets	Widgets	Widgets	ウィジェット	小组件
 Widget order	Orden de widgets	Widget-Reihenfolge	Ordre des widgets	Ordem dos widgets	ウィジェットの順序	小组件顺序
 Drag widgets to reorder them, or use the move buttons. Esc leaves edit mode.	Arrastra los widgets para reordenarlos o usa los botones de mover. Esc sale del modo de edición.	Ziehe Widgets zum Neuordnen oder nutze die Verschieben-Tasten. Esc beendet den Bearbeitungsmodus.	Faites glisser les widgets pour les réorganiser ou utilisez les boutons de déplacement. Échap quitte le mode édition.	Arraste os widgets para reordená-los ou use os botões de mover. Esc sai do modo de edição.	ウィジェットをドラッグするか移動ボタンで並べ替えます。Esc で編集モードを終了します。	拖动小组件重新排序，或使用移动按钮。Esc 退出编辑模式。
 Markets	Mercados	Märkte	Marchés	Mercados	マーケット	市场
