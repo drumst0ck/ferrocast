@@ -3,7 +3,23 @@
 use super::*;
 use crate::app::launcher_widgets as lw;
 use ferrocast_core::nowplaying::{PlayState, Snapshot};
-use ferrocast_core::widgets::{MarketsConfig, MarketsError, Widget, WidgetRef, Widgets};
+use ferrocast_core::widgets::{default_widget_width, MarketsConfig, MarketsError, Widget, WidgetRef, Widgets};
+use std::collections::HashMap;
+
+fn legacy_widths(count: usize) -> Vec<u8> {
+    vec![default_widget_width(count); count]
+}
+
+fn assert_rect_near(a: Rect, b: Rect, what: &str) {
+    let eps = 0.02;
+    assert!(
+        (a.min.x - b.min.x).abs() < eps
+            && (a.min.y - b.min.y).abs() < eps
+            && (a.max.x - b.max.x).abs() < eps
+            && (a.max.y - b.max.y).abs() < eps,
+        "{what}: {a:?} != {b:?}"
+    );
+}
 
 fn render_compact(app: &mut App, events: Vec<Event>) -> (Vec<(String, Rect)>, f32) {
     let h = app.window_height();
@@ -253,11 +269,11 @@ fn layout_three_equal_tiles_with_insets_gaps_and_shell_radius() {
     assert_eq!(lw::BOTTOM_INSET, 13.0);
     assert_eq!(lw::HINT_GAP, 9.0);
     assert_eq!(lw::HINT_H, 16.0);
-    assert_eq!(lw::shell_height(3), lw::HEADER_H + lw::GAP + lw::TILE_H + lw::BOTTOM_INSET);
-    assert_eq!(lw::shell_height(0), lw::HEADER_H);
+    assert_eq!(lw::shell_height(&legacy_widths(3)), lw::HEADER_H + lw::GAP + lw::TILE_H + lw::BOTTOM_INSET);
+    assert_eq!(lw::shell_height(&legacy_widths(0)), lw::HEADER_H);
 
-    let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(3)));
-    let layout = lw::layout(shell, &Widget::ALL[..3]);
+    let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(&legacy_widths(3))));
+    let layout = lw::layout(shell, &Widget::ALL[..3], &HashMap::new());
     assert_eq!(layout.header, Rect::from_min_max(Pos2::ZERO, Pos2::new(ui::WIDTH, lw::HEADER_H)));
     assert_eq!(layout.tiles.len(), 3);
     let want_w = (ui::WIDTH - 2.0 * lw::INSET - 2.0 * lw::GAP) / 3.0;
@@ -279,9 +295,9 @@ fn layout_three_equal_tiles_with_insets_gaps_and_shell_radius() {
 
 #[test]
 fn layout_follows_custom_order_and_count() {
-    let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(2)));
+    let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(&legacy_widths(2))));
     let order = [Widget::NowPlaying, Widget::RecentCommand];
-    let layout = lw::layout(shell, &order);
+    let layout = lw::layout(shell, &order, &HashMap::new());
     assert_eq!(layout.tiles.len(), 2);
     assert_eq!(layout.tiles[0].widget, Widget::NowPlaying);
     assert_eq!(layout.tiles[1].widget, Widget::RecentCommand);
@@ -290,12 +306,242 @@ fn layout_follows_custom_order_and_count() {
     assert_eq!(layout.tiles[0].rect.width(), layout.tiles[1].rect.width());
     assert!((layout.tiles[1].rect.min.x - layout.tiles[0].rect.max.x - lw::GAP).abs() < 0.01);
 
-    let one = lw::layout(shell, &[Widget::Activity]);
+    let one = lw::layout(shell, &[Widget::Activity], &HashMap::new());
     assert_eq!(one.tiles.len(), 1);
     assert!((one.tiles[0].rect.min.x - lw::INSET).abs() < 0.01);
     assert!((one.tiles[0].rect.max.x - (ui::WIDTH - lw::INSET)).abs() < 0.01);
 
-    assert!(lw::layout(shell, &[]).tiles.is_empty());
+    assert!(lw::layout(shell, &[], &HashMap::new()).tiles.is_empty());
+}
+
+#[test]
+fn generic_twelve_unit_packing_keeps_legacy_default_rects_for_one_to_four_widgets() {
+    let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, 1000.0));
+    let usable = ui::WIDTH - 2.0 * lw::INSET;
+    let top = lw::HEADER_H + lw::GAP;
+
+    let one = lw::pack_tile_rects(shell, &[12]);
+    assert_eq!(one.len(), 1);
+    assert_rect_near(one[0], Rect::from_min_size(Pos2::new(lw::INSET, top), Vec2::new(usable, lw::TILE_H)), "one 12u");
+
+    let two = lw::pack_tile_rects(shell, &[6, 6]);
+    let w2 = (usable - lw::GAP) / 2.0;
+    assert_rect_near(two[0], Rect::from_min_size(Pos2::new(lw::INSET, top), Vec2::new(w2, lw::TILE_H)), "two first");
+    assert_rect_near(two[1], Rect::from_min_size(Pos2::new(lw::INSET + w2 + lw::GAP, top), Vec2::new(w2, lw::TILE_H)), "two second");
+
+    let three = lw::pack_tile_rects(shell, &[4, 4, 4]);
+    let w3 = (usable - 2.0 * lw::GAP) / 3.0;
+    for (i, r) in three.iter().enumerate() {
+        let want = Rect::from_min_size(Pos2::new(lw::INSET + i as f32 * (w3 + lw::GAP), top), Vec2::new(w3, lw::TILE_H));
+        assert_rect_near(*r, want, "three");
+    }
+
+    let four = lw::pack_tile_rects(shell, &[6, 6, 6, 6]);
+    assert_eq!(four.len(), 4);
+    let w4 = (usable - lw::GAP) / 2.0;
+    let row2 = top + lw::TILE_H + lw::GAP;
+    let wanted = [
+        Rect::from_min_size(Pos2::new(lw::INSET, top), Vec2::new(w4, lw::TILE_H)),
+        Rect::from_min_size(Pos2::new(lw::INSET + w4 + lw::GAP, top), Vec2::new(w4, lw::TILE_H)),
+        Rect::from_min_size(Pos2::new(lw::INSET, row2), Vec2::new(w4, lw::TILE_H)),
+        Rect::from_min_size(Pos2::new(lw::INSET + w4 + lw::GAP, row2), Vec2::new(w4, lw::TILE_H)),
+    ];
+    for (i, (got, want)) in four.iter().zip(wanted.iter()).enumerate() {
+        assert_rect_near(*got, *want, &format!("four[{i}]"));
+    }
+}
+
+#[test]
+fn legacy_default_layouts_paint_identical_tile_rects_for_one_to_four_widgets() {
+    let usable = ui::WIDTH - 2.0 * lw::INSET;
+    let top = lw::HEADER_H + lw::GAP;
+    for count in 1..=4 {
+        let mut app = widget_app(Widgets::new(Widget::ALL[..count].iter().copied()));
+        let _ = compact_texts(&mut app, vec![]);
+        let hook = lw::hook(&app.ctx).expect("compact home hook");
+        let cols = if count <= 3 { count } else { 2 };
+        let width = (usable - lw::GAP * (cols - 1) as f32) / cols as f32;
+        assert_eq!(hook.tiles.len(), count);
+        assert_eq!(hook.shell.height(), lw::shell_height(&legacy_widths(count)));
+        for (i, (widget, rect)) in hook.tiles.iter().enumerate() {
+            assert_eq!(*widget, Widget::ALL[i]);
+            let col = i % cols;
+            let row = i / cols;
+            let want = Rect::from_min_size(
+                Pos2::new(lw::INSET + col as f32 * (width + lw::GAP), top + row as f32 * (lw::TILE_H + lw::GAP)),
+                Vec2::new(width, lw::TILE_H),
+            );
+            assert_rect_near(*rect, want, &format!("legacy paint count={count} index={i}"));
+        }
+    }
+}
+
+#[test]
+fn unit_widths_pack_proportionally_with_gaps() {
+    let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, 1000.0));
+    let usable = ui::WIDTH - 2.0 * lw::INSET;
+    let top = lw::HEADER_H + lw::GAP;
+    for widths in [&[6u8, 6][..], &[4, 4, 4], &[8, 4], &[12], &[3, 3, 3, 3]] {
+        assert_eq!(lw::row_count(widths), 1, "{widths:?}");
+    }
+
+    let sixes = lw::pack_tile_rects(shell, &[6, 6]);
+    let w6 = (usable - lw::GAP) / 2.0;
+    for (i, r) in sixes.iter().enumerate() {
+        let want = Rect::from_min_size(Pos2::new(lw::INSET + i as f32 * (w6 + lw::GAP), top), Vec2::new(w6, lw::TILE_H));
+        assert_rect_near(*r, want, "6+6");
+    }
+
+    let thirds = lw::pack_tile_rects(shell, &[4, 4, 4]);
+    let w4 = (usable - 2.0 * lw::GAP) / 3.0;
+    for (i, r) in thirds.iter().enumerate() {
+        let want = Rect::from_min_size(Pos2::new(lw::INSET + i as f32 * (w4 + lw::GAP), top), Vec2::new(w4, lw::TILE_H));
+        assert_rect_near(*r, want, "4+4+4");
+    }
+
+    let eight_four = lw::pack_tile_rects(shell, &[8, 4]);
+    let avail = usable - lw::GAP;
+    let w8 = avail * 8.0 / 12.0;
+    let w4u = avail * 4.0 / 12.0;
+    assert_rect_near(eight_four[0], Rect::from_min_size(Pos2::new(lw::INSET, top), Vec2::new(w8, lw::TILE_H)), "8u");
+    assert_rect_near(eight_four[1], Rect::from_min_size(Pos2::new(lw::INSET + w8 + lw::GAP, top), Vec2::new(w4u, lw::TILE_H)), "4u");
+    assert!((eight_four[1].max.x - (ui::WIDTH - lw::INSET)).abs() < 0.02, "8+4 fills its row");
+
+    let full = lw::pack_tile_rects(shell, &[12]);
+    assert_rect_near(full[0], Rect::from_min_size(Pos2::new(lw::INSET, top), Vec2::new(usable, lw::TILE_H)), "12u");
+
+    let quarters = lw::pack_tile_rects(shell, &[3, 3, 3, 3]);
+    let avail4 = usable - 3.0 * lw::GAP;
+    let w3 = avail4 * 3.0 / 12.0;
+    for (i, r) in quarters.iter().enumerate() {
+        assert!((r.width() - w3).abs() < 0.02, "{r:?}");
+        assert!((r.min.x - (lw::INSET + i as f32 * (w3 + lw::GAP))).abs() < 0.02, "{r:?}");
+        assert!((r.min.y - top).abs() < 0.02, "{r:?}");
+    }
+}
+
+#[test]
+fn wrapped_rows_leave_leftover_units_empty() {
+    let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, 1000.0));
+    let usable = ui::WIDTH - 2.0 * lw::INSET;
+    let top = lw::HEADER_H + lw::GAP;
+    let row2 = top + lw::TILE_H + lw::GAP;
+
+    assert_eq!(lw::row_count(&[8, 6]), 2);
+    let eight_six = lw::pack_tile_rects(shell, &[8, 6]);
+    assert_rect_near(eight_six[0], Rect::from_min_size(Pos2::new(lw::INSET, top), Vec2::new(usable * 8.0 / 12.0, lw::TILE_H)), "8u row");
+    assert_rect_near(eight_six[1], Rect::from_min_size(Pos2::new(lw::INSET, row2), Vec2::new(usable * 6.0 / 12.0, lw::TILE_H)), "6u row");
+    assert!(
+        (eight_six[0].max.x - (ui::WIDTH - lw::INSET) + usable * 4.0 / 12.0).abs() < 0.02,
+        "the 8u row leaves 4 units empty: {:?}",
+        eight_six[0]
+    );
+
+    assert_eq!(lw::row_count(&[9, 4]), 2);
+    let nine_four = lw::pack_tile_rects(shell, &[9, 4]);
+    assert_rect_near(nine_four[0], Rect::from_min_size(Pos2::new(lw::INSET, top), Vec2::new(usable * 9.0 / 12.0, lw::TILE_H)), "9u row");
+    assert_rect_near(nine_four[1], Rect::from_min_size(Pos2::new(lw::INSET, row2), Vec2::new(usable * 4.0 / 12.0, lw::TILE_H)), "4u row");
+    assert!(
+        (nine_four[0].max.x - (ui::WIDTH - lw::INSET) + usable * 3.0 / 12.0).abs() < 0.02,
+        "the 9u row leaves 3 units empty: {:?}",
+        nine_four[0]
+    );
+
+    assert_eq!(lw::row_count(&[4, 4, 6]), 2);
+    let small_row = lw::pack_tile_rects(shell, &[4, 4, 6]);
+    let avail = usable - lw::GAP;
+    let w4 = avail * 4.0 / 12.0;
+    assert_rect_near(small_row[0], Rect::from_min_size(Pos2::new(lw::INSET, top), Vec2::new(w4, lw::TILE_H)), "4+4 first");
+    assert_rect_near(small_row[1], Rect::from_min_size(Pos2::new(lw::INSET + w4 + lw::GAP, top), Vec2::new(w4, lw::TILE_H)), "4+4 second");
+    assert_rect_near(
+        small_row[2],
+        Rect::from_min_size(Pos2::new(lw::INSET, row2), Vec2::new(usable * 6.0 / 12.0, lw::TILE_H)),
+        "wrapped 6u",
+    );
+    assert!(
+        (small_row[1].max.x - (ui::WIDTH - lw::INSET) + avail * 4.0 / 12.0).abs() < 0.02,
+        "the 4+4 row leaves its remaining units empty: {:?}",
+        small_row[1]
+    );
+}
+
+#[test]
+fn shell_and_edit_shell_height_follow_packed_rows() {
+    let one_row = lw::shell_height(&[4, 4, 4]);
+    let two_rows = lw::shell_height(&[8, 6]);
+    assert_eq!(one_row, lw::HEADER_H + lw::GAP + lw::TILE_H + lw::BOTTOM_INSET);
+    assert_eq!(two_rows, lw::HEADER_H + lw::GAP + 2.0 * lw::TILE_H + lw::GAP + lw::BOTTOM_INSET);
+    assert_eq!(lw::row_count(&[4, 4, 4]), 1);
+    assert_eq!(lw::row_count(&[8, 6]), 2);
+    assert_eq!(lw::row_count(&[9, 4]), 2);
+    assert_eq!(lw::edit_shell_height(&[8, 6]), two_rows + lw::HINT_GAP + lw::HINT_H);
+    assert_eq!(lw::edit_shell_height(&[4, 4, 4]), one_row + lw::HINT_GAP + lw::HINT_H);
+    assert_eq!(lw::shell_height(&[]), lw::HEADER_H);
+    assert_eq!(lw::edit_shell_height(&[]), lw::HEADER_H);
+
+    let mut app = widget_app(Widgets::new([Widget::Weather, Widget::Notes]));
+    app.settings.launcher_widget_widths = HashMap::from([("weather".to_string(), 8), ("notes".to_string(), 4)]);
+    assert_eq!(app.window_height(), one_row, "8+4 shares one row");
+    app.settings.launcher_widget_widths = HashMap::from([("weather".to_string(), 8), ("notes".to_string(), 6)]);
+    assert_eq!(app.window_height(), two_rows, "8+6 wraps to two rows");
+    app.widget_runtime.edit = true;
+    assert_eq!(app.window_height(), two_rows + lw::HINT_GAP + lw::HINT_H, "edit mode reserves its hint under the rows");
+}
+
+#[test]
+fn custom_widths_render_and_click_still_hit_the_resized_card() {
+    let mut app = widget_app(Widgets::new([Widget::Weather, Widget::Notes]));
+    app.settings.launcher_widget_widths = HashMap::from([("weather".to_string(), 8), ("notes".to_string(), 4)]);
+    let _ = compact_texts(&mut app, vec![]);
+    let hook = lw::hook(&app.ctx).expect("compact hook");
+    assert_eq!(app.window_height(), lw::shell_height(&[8, 4]));
+    let expected = lw::pack_tile_rects(hook.shell, &[8, 4]);
+    assert_eq!(hook.tiles.len(), 2);
+    for ((widget, got), want) in hook.tiles.iter().zip(expected.iter()) {
+        assert_rect_near(*got, *want, &format!("{widget:?}"));
+    }
+    let weather = tile_rect(&app, Widget::Weather);
+    let notes = tile_rect(&app, Widget::Notes);
+    assert!(weather.width() > notes.width() * 1.5, "8u card is wider than 4u: {weather:?} vs {notes:?}");
+    assert!((weather.min.y - notes.min.y).abs() < 0.01, "8+4 share one row");
+    click_compact(&mut app, notes.center());
+    frame(&mut app);
+    assert_eq!(lw::hook(&app.ctx).unwrap().detail, Some(Widget::Notes), "click hits the resized Notes card");
+}
+
+#[test]
+fn narrow_three_unit_and_mixed_width_cards_clip_content_inside_tiles() {
+    let mut app = rich_widget_app(Widgets::new([Widget::Weather, Widget::NowPlaying, Widget::Markets, Widget::Notes]), true);
+    app.settings.launcher_widget_widths =
+        HashMap::from([("weather".to_string(), 3), ("now_playing".to_string(), 3), ("markets".to_string(), 4), ("notes".to_string(), 6)]);
+    let h = app.window_height();
+    assert_eq!(h, lw::shell_height(&[3, 3, 4, 6]));
+    assert_eq!(lw::row_count(&[3, 3, 4, 6]), 2);
+    let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, h))), ..Default::default() };
+    let ctx = app.ctx.clone();
+    let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+    output.textures_delta.clear();
+    let hook = lw::hook(&app.ctx).expect("compact hook");
+    assert_eq!(hook.tiles.len(), 4);
+    let expected = lw::pack_tile_rects(hook.shell, &[3, 3, 4, 6]);
+    let tiles: Vec<Rect> = hook.tiles.iter().map(|(_, r)| *r).collect();
+    for (got, want) in tiles.iter().zip(expected.iter()) {
+        assert_rect_near(*got, *want, "narrow mixed");
+        assert!(got.min.x >= lw::INSET - 0.01 && got.max.x <= ui::WIDTH - lw::INSET + 0.01, "{got:?}");
+        assert!(got.max.y <= h - lw::BOTTOM_INSET + 0.01, "{got:?} outside shell height {h}");
+    }
+    for clipped in &output.shapes {
+        let bounds = clipped.shape.visual_bounding_rect();
+        if bounds.is_finite() && bounds.width() < ui::WIDTH * 0.5 && bounds.height() < h * 0.5 {
+            if let Some(tile) = tiles.iter().find(|tile| tile.contains(bounds.center())) {
+                assert!(
+                    tile.expand(0.5).contains_rect(clipped.clip_rect),
+                    "shape {bounds:?} inside tile {tile:?} is clipped to {:?} instead of the tile",
+                    clipped.clip_rect
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -305,7 +551,7 @@ fn extension_widget_entries_are_preserved_but_ignored_by_native_home_layout() {
     let _ = render_compact(&mut app, vec![]);
     let hook = lw::hook(&app.ctx).expect("compact home hook");
     assert_eq!(hook.tiles.iter().map(|(w, _)| *w).collect::<Vec<_>>(), vec![Widget::RecentCommand, Widget::Notes]);
-    assert_eq!(app.window_height(), lw::shell_height(2), "ignored extension entries do not reserve an empty tile row");
+    assert_eq!(app.window_height(), lw::shell_height(&legacy_widths(2)), "ignored extension entries do not reserve an empty tile row");
     app.settings.launcher_widgets.remove(Widget::RecentCommand);
     assert!(app.settings.launcher_widgets.contains(ext.clone()), "managing native cards keeps persisted extension entries");
     assert_eq!(app.settings.launcher_widgets.as_slice(), &[ext, WidgetRef::native(Widget::Notes)]);
@@ -318,7 +564,7 @@ fn compact_home_condition_and_sizing_are_shared() {
     assert_eq!(app.window_height(), ui::HEIGHT, "expanded mode keeps its height");
     app.settings.compact_mode = true;
     assert!(app.compact_home(), "empty root in compact mode is the widget home");
-    assert_eq!(app.window_height(), lw::shell_height(3));
+    assert_eq!(app.window_height(), lw::shell_height(&legacy_widths(3)));
     app.query = "tim".into();
     assert!(!app.compact_home(), "typing leaves the widget home");
     assert_eq!(app.window_height(), ui::HEIGHT);
@@ -375,8 +621,8 @@ fn compact_results_expand_the_search_bar_without_changing_the_shell() {
     app.query.clear();
     let _ = compact_texts(&mut app, vec![]);
     let home = lw::hook(&app.ctx).expect("compact home hook");
-    assert_eq!(home.shell.height(), lw::shell_height(app.settings.launcher_widgets.len()));
-    assert_eq!(app.window_height(), lw::shell_height(app.settings.launcher_widgets.len()));
+    assert_eq!(home.shell.height(), lw::shell_height(&legacy_widths(app.settings.launcher_widgets.len())));
+    assert_eq!(app.window_height(), lw::shell_height(&legacy_widths(app.settings.launcher_widgets.len())));
     assert!(home.search.height() > lw::SEARCH_H, "compact home search bar also expands: {:?}", home.search);
     assert!(home.search.height() <= lw::HEADER_H - lw::TOP_PAD, "compact home expansion stays inside the fixed header: {:?}", home.search);
     assert!(home.search.contains_rect(home.logo) && home.search.contains_rect(home.usage) && home.search.contains_rect(home.quick_ai));
@@ -389,7 +635,7 @@ fn compact_home_renders_branded_header_focus_and_tiles() {
     let texts = compact_texts(&mut app, vec![]);
     let hook = lw::hook(&app.ctx).expect("compact home drew its hook");
     assert_eq!(hook.shell.width(), ui::WIDTH);
-    assert_eq!(hook.shell.height(), lw::shell_height(3));
+    assert_eq!(hook.shell.height(), lw::shell_height(&legacy_widths(3)));
     assert!(hook.logo.width() > 24.0 && hook.logo.max.x < 70.0, "brand mark at the left inside the bar: {:?}", hook.logo);
     assert!(hook.logo.min.y >= 0.0 && hook.logo.max.y <= lw::HEADER_H);
     assert!(hook.search.contains_rect(hook.logo), "the brand mark sits inside the search bar: {:?} in {:?}", hook.logo, hook.search);
@@ -544,7 +790,7 @@ fn compact_typing_filters_keyboard_navigation_and_escape_returns_home() {
     frame(&mut app);
     assert!(app.query.is_empty(), "Escape clears the query");
     assert!(app.compact_home(), "Escape returns to the compact home");
-    assert_eq!(app.window_height(), lw::shell_height(app.settings.launcher_widgets.len()));
+    assert_eq!(app.window_height(), lw::shell_height(&legacy_widths(app.settings.launcher_widgets.len())));
     assert!(!lw::hook(&app.ctx).unwrap().tiles.is_empty(), "widget cards return on the home");
 
     let mut timers = compact_app();
@@ -1052,13 +1298,21 @@ fn settings_general_compact_mode_toggle_enables_the_widget_home_and_persists() {
 #[test]
 fn widgets_reset_restores_widget_selection_and_compact_mode_without_touching_other_settings() {
     let mut app = fixture();
-    app.settings = Settings { compact_mode: true, launcher_widgets: Widgets::empty(), clipboard_enabled: false, ..Settings::default() };
+    app.settings = Settings {
+        compact_mode: true,
+        launcher_widgets: Widgets::empty(),
+        launcher_widget_widths: HashMap::from([("notes".to_string(), 6)]),
+        clipboard_enabled: false,
+        ..Settings::default()
+    };
     assert!(!app.reset_settings_tab(0), "General no longer resets widget fields");
     assert_eq!(app.settings.launcher_widgets, Widgets::empty());
     assert!(app.settings.compact_mode);
+    assert_eq!(app.settings.launcher_widget_widths, HashMap::from([("notes".to_string(), 6)]));
     assert!(app.reset_settings_tab(1), "Widgets reset owns the widget fields");
     assert_eq!(app.settings.launcher_widgets, Widgets::all());
     assert!(!app.settings.compact_mode);
+    assert!(app.settings.launcher_widget_widths.is_empty(), "width overrides reset with the widget tab");
     assert!(!app.settings.clipboard_enabled, "another tab's setting stays");
 }
 
@@ -1253,13 +1507,13 @@ fn freeze_home_now(app: &mut App, now: i64) {
 
 #[test]
 fn four_widgets_use_a_stable_2x2_grid_and_dynamic_shell_height() {
-    assert_eq!(lw::row_count(0), 0);
-    assert_eq!(lw::row_count(1), 1);
-    assert_eq!(lw::row_count(3), 1);
-    assert_eq!(lw::row_count(4), 2);
-    assert_eq!(lw::shell_height(4), lw::HEADER_H + lw::GAP + 2.0 * lw::TILE_H + lw::GAP + lw::BOTTOM_INSET);
-    let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(4)));
-    let layout = lw::layout(shell, &Widget::ALL[..4]);
+    assert_eq!(lw::row_count(&legacy_widths(0)), 0);
+    assert_eq!(lw::row_count(&legacy_widths(1)), 1);
+    assert_eq!(lw::row_count(&legacy_widths(3)), 1);
+    assert_eq!(lw::row_count(&legacy_widths(4)), 2);
+    assert_eq!(lw::shell_height(&legacy_widths(4)), lw::HEADER_H + lw::GAP + 2.0 * lw::TILE_H + lw::GAP + lw::BOTTOM_INSET);
+    let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, lw::shell_height(&legacy_widths(4))));
+    let layout = lw::layout(shell, &Widget::ALL[..4], &HashMap::new());
     assert_eq!(layout.tiles.len(), 4);
     let want_w = (ui::WIDTH - 2.0 * lw::INSET - lw::GAP) / 2.0;
     for slot in &layout.tiles {
@@ -1278,14 +1532,14 @@ fn four_widgets_use_a_stable_2x2_grid_and_dynamic_shell_height() {
     assert!((layout.tiles[2].rect.max.y - (shell.max.y - lw::BOTTOM_INSET)).abs() < 0.01);
 
     let mut app = widget_app(Widgets::new([Widget::Weather, Widget::Notes, Widget::RecentChats, Widget::NextEvent]));
-    assert_eq!(app.window_height(), lw::shell_height(4));
+    assert_eq!(app.window_height(), lw::shell_height(&legacy_widths(4)));
     let _ = compact_texts(&mut app, vec![]);
     let hook = lw::hook(&app.ctx).unwrap();
     assert_eq!(hook.tiles.len(), 4);
-    assert_eq!(hook.shell.height(), lw::shell_height(4));
+    assert_eq!(hook.shell.height(), lw::shell_height(&legacy_widths(4)));
     for (i, (w, r)) in hook.tiles.iter().enumerate() {
         assert_eq!(*w, [Widget::Weather, Widget::Notes, Widget::RecentChats, Widget::NextEvent][i]);
-        assert!(r.max.x <= ui::WIDTH && r.max.y <= lw::shell_height(4));
+        assert!(r.max.x <= ui::WIDTH && r.max.y <= lw::shell_height(&legacy_widths(4)));
     }
     // Expanded mode and typing keep the normal height
     app.settings.compact_mode = false;
@@ -1674,7 +1928,7 @@ fn four_widget_home_preserves_branding_badge_and_nested_settings() {
     assert_eq!(app.window_height(), ui::HEIGHT);
     app.pop();
     assert!(app.compact_home());
-    assert_eq!(app.window_height(), lw::shell_height(4));
+    assert_eq!(app.window_height(), lw::shell_height(&legacy_widths(4)));
 }
 
 #[test]
@@ -2600,7 +2854,7 @@ fn all_nine_widgets_render_in_three_across_and_four_in_2x2_in_both_themes() {
             let texts = compact_texts(&mut app, vec![]);
             let hook = lw::hook(&app.ctx).unwrap();
             assert_eq!(hook.tiles.len(), 4);
-            assert_eq!(hook.shell.height(), lw::shell_height(4));
+            assert_eq!(hook.shell.height(), lw::shell_height(&legacy_widths(4)));
             let want_w = (ui::WIDTH - 2.0 * lw::INSET - lw::GAP) / 2.0;
             let top = hook.tiles[0].1.min.y;
             for (i, (w, r)) in hook.tiles.iter().enumerate() {
@@ -3035,7 +3289,7 @@ fn save_widget_shot(dir: &std::path::Path, name: &str, app: &mut App, dark: bool
 fn launcher_widget_shots() {
     let Some(dir) = super::shots::dir() else { return };
     let widgets = Widgets::new([Widget::RecentCommand, Widget::NowPlaying, Widget::Weather, Widget::MySchedule]);
-    let shell_h = lw::shell_height(4);
+    let shell_h = lw::shell_height(&legacy_widths(4));
     for dark in [true, false] {
         let mut app = rich_widget_app(widgets.clone(), dark);
         save_widget_shot(&dir, "launcher", &mut app, dark, shell_h);
@@ -3074,7 +3328,7 @@ fn launcher_widget_shots() {
     }
     for dark in [true, false] {
         let mut markets = rich_widget_app(Widgets::new([Widget::Markets]), dark);
-        save_widget_shot(&dir, "launcher-markets", &mut markets, dark, lw::shell_height(1));
+        save_widget_shot(&dir, "launcher-markets", &mut markets, dark, lw::shell_height(&legacy_widths(1)));
     }
     for dark in [true, false] {
         let mut app = rich_widget_app(Widgets::new([Widget::Markets]), dark);
@@ -3830,7 +4084,11 @@ fn markets_settings_validate_normalize_persist_reset_and_invalidate_runtime_with
     assert!(reset.reset_settings_tab(1));
     assert_eq!(reset.settings.markets, MarketsConfig::default());
     assert!(RESET_FIELDS.iter().any(|(tab, fields)| *tab == 1 && fields.contains(&"markets")), "Widgets reset includes markets");
-    assert!(!RESET_FIELDS.iter().any(|(tab, fields)| *tab == 0 && fields.iter().any(|f| ["compact_mode", "launcher_widgets", "weather", "markets"].contains(f))), "General reset no longer includes widget fields");
+    assert!(
+        !RESET_FIELDS.iter().any(|(tab, fields)| *tab == 0
+            && fields.iter().any(|f| ["compact_mode", "launcher_widgets", "launcher_widget_widths", "weather", "markets"].contains(f))),
+        "General reset no longer includes widget fields"
+    );
 }
 
 #[test]
@@ -4212,8 +4470,8 @@ fn compact_search_bar_expands_for_large_system_text_without_resizing_shell() {
     app.query.clear();
     let _ = compact_texts(&mut app, vec![]);
     let home = lw::hook(&app.ctx).expect("compact home hook");
-    assert_eq!(home.shell.height(), lw::shell_height(app.settings.launcher_widgets.len()));
-    assert_eq!(app.window_height(), lw::shell_height(app.settings.launcher_widgets.len()));
+    assert_eq!(home.shell.height(), lw::shell_height(&legacy_widths(app.settings.launcher_widgets.len())));
+    assert_eq!(app.window_height(), lw::shell_height(&legacy_widths(app.settings.launcher_widgets.len())));
     assert!(home.search.height() > lw::SEARCH_H);
     assert!(home.search.height() <= lw::HEADER_H - lw::TOP_PAD);
 }

@@ -2181,14 +2181,18 @@ impl App {
     /// widget rows) or the normal expanded height. A detail panel opens at the usable expanded
     /// height. Used by the window logic every frame.
     pub(crate) fn window_height(&self) -> f32 {
-        let native_widgets = self.settings.launcher_widgets.iter().filter(|w| w.is_native()).count();
         if self.compact_home() {
             if self.widget_runtime.detail.is_some() {
                 ui::HEIGHT
-            } else if self.widget_runtime.edit {
-                launcher_widgets::edit_shell_height(native_widgets)
             } else {
-                launcher_widgets::shell_height(native_widgets)
+                let native_widgets: Vec<ferrocast_core::widgets::Widget> =
+                    self.settings.launcher_widgets.iter().filter_map(|widget| widget.as_native()).collect();
+                let widths = launcher_widgets::widget_widths(&native_widgets, &self.settings.launcher_widget_widths);
+                if self.widget_runtime.edit {
+                    launcher_widgets::edit_shell_height(&widths)
+                } else {
+                    launcher_widgets::shell_height(&widths)
+                }
             }
         } else {
             ui::HEIGHT
@@ -2230,6 +2234,7 @@ impl App {
         };
         launcher_widgets::HomeState {
             widgets: self.settings.launcher_widgets.iter().filter_map(|widget| widget.as_native()).collect(),
+            widget_widths: self.settings.launcher_widget_widths.clone(),
             recent_id: recent.as_ref().map(|r| r.id.clone()),
             recent_title: recent.as_ref().map(|r| r.title.clone()),
             recent_last_used: recent.as_ref().map(|r| r.last_used),

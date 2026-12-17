@@ -11327,7 +11327,7 @@ const RESET_FIELDS: [(usize, &[&str]); 5] = [
             "fallback_search_url",
         ],
     ),
-    (WIDGETS_TAB, &["compact_mode", "launcher_widgets", "weather", "markets"]),
+    (WIDGETS_TAB, &["compact_mode", "launcher_widgets", "launcher_widget_widths", "weather", "markets"]),
     (2, &["clipboard_enabled", "clipboard_retention"]),
     (
         5,

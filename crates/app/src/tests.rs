@@ -8386,6 +8386,7 @@ fn sd4_scrambled() -> Settings {
     s.custom_theme = Some("Ocean".into());
     s.compact_mode = true;
     s.launcher_widgets = ferrocast_core::widgets::Widgets::empty();
+    s.launcher_widget_widths.insert("notes".into(), 6);
     s.weather = ferrocast_core::widgets::WeatherConfig {
         city: "Madrid".into(),
         location: Some(ferrocast_core::widgets::WeatherLocation {
@@ -8457,8 +8458,12 @@ fn sd4_the_reset_table_names_exact_stored_fields() {
         "General, Widgets, Clipboard, Translate, Advanced"
     );
     let fields_of = |tab: usize| RESET_FIELDS.iter().find(|(t, _)| *t == tab).expect("resettable tab").1;
-    assert_eq!(fields_of(1), &["compact_mode", "launcher_widgets", "weather", "markets"], "Widgets reset owns exactly the widget fields");
-    for widget_field in ["compact_mode", "launcher_widgets", "weather", "markets"] {
+    assert_eq!(
+        fields_of(1),
+        &["compact_mode", "launcher_widgets", "launcher_widget_widths", "weather", "markets"],
+        "Widgets reset owns exactly the widget fields"
+    );
+    for widget_field in ["compact_mode", "launcher_widgets", "launcher_widget_widths", "weather", "markets"] {
         assert!(!fields_of(0).contains(&widget_field), "General reset no longer includes {widget_field}");
     }
     for (tab, fields) in RESET_FIELDS {

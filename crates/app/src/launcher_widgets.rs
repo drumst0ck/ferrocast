@@ -13,9 +13,10 @@ use ferrocast_core::nowplaying::{Media, PlayState};
 use ferrocast_core::placeholders::format_unicode;
 use ferrocast_core::weather::{Weather, WeatherCondition, WeatherError};
 use ferrocast_core::widgets::{
-    Activity, ChatSummary, CryptoQuote, MarketsConfig, MarketsError, MarketsSnapshot, NoteSummary, NotesSummary, StockQuote,
-    TemperatureUnit, WeatherConfig, Widget,
+    effective_widget_width, Activity, ChatSummary, CryptoQuote, MarketsConfig, MarketsError, MarketsSnapshot, NoteSummary, NotesSummary,
+    StockQuote, TemperatureUnit, WeatherConfig, Widget, WidgetRef,
 };
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -183,6 +184,7 @@ pub struct CalendarCard {
 #[derive(Clone, Debug)]
 pub struct HomeState {
     pub widgets: Vec<Widget>,
+    pub widget_widths: HashMap<String, u8>,
     pub recent_id: Option<String>,
     pub recent_title: Option<String>,
     pub recent_last_used: Option<i64>,
@@ -358,19 +360,67 @@ pub fn test_drag_preview(ctx: &Context, widget: Widget, from: usize, grab_offset
     });
 }
 
-/// Number of tile rows: one for up to three widgets, two for the four-widget 2x2 grid.
-pub fn row_count(widget_count: usize) -> usize {
-    match widget_count {
-        0 => 0,
-        1..=3 => 1,
-        _ => 2,
+/// Split Raycast 12-unit widget widths into rows that never exceed 12 units. Each entry carries its
+/// original index and its clamped unit width so the packing geometry can place it in order.
+fn pack_width_rows(widths: &[u8]) -> Vec<Vec<(usize, u8)>> {
+    let mut rows: Vec<Vec<(usize, u8)>> = Vec::new();
+    let mut row: Vec<(usize, u8)> = Vec::new();
+    let mut used: u16 = 0;
+    for (index, &width) in widths.iter().enumerate() {
+        let units = width.clamp(1, 12);
+        if !row.is_empty() && used + units as u16 > 12 {
+            rows.push(std::mem::take(&mut row));
+            used = 0;
+        }
+        row.push((index, units));
+        used += units as u16;
     }
+    if !row.is_empty() {
+        rows.push(row);
+    }
+    rows
+}
+
+/// Pack a list of 12-unit card widths into tile rectangles inside `shell`, flowing left to right
+/// and wrapping when the next card would exceed 12 units. Cards keep their proportional width for
+/// their units (leftover units on a row stay empty) inside the usable width after that row's gaps.
+/// `GAP` separates cards and rows; `INSET` lines both sides and `TILE_H` is every card's height.
+pub fn pack_tile_rects(shell: Rect, widths: &[u8]) -> Vec<Rect> {
+    let row_w = (shell.width() - 2.0 * INSET).max(0.0);
+    let top = shell.min.y + HEADER_H + GAP;
+    let rows = pack_width_rows(widths);
+    let mut rects = vec![Rect::NOTHING; widths.len()];
+    for (row_index, row) in rows.iter().enumerate() {
+        let gaps = GAP * row.len().saturating_sub(1) as f32;
+        let avail = (row_w - gaps).max(0.0);
+        let mut x = shell.min.x + INSET;
+        let y = top + row_index as f32 * (TILE_H + GAP);
+        for &(index, units) in row {
+            let width = avail * units as f32 / 12.0;
+            rects[index] = Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, TILE_H));
+            x += width + GAP;
+        }
+    }
+    rects
+}
+
+/// Number of tile rows the packed widths occupy: zero when there are no cards.
+pub fn row_count(widths: &[u8]) -> usize {
+    pack_width_rows(widths).len()
+}
+
+/// Effective 12-unit width for each displayed widget, keyed by [`WidgetRef::key`] in
+/// `overrides`; missing or invalid entries fall back to the legacy contextual default for
+/// `widgets.len()`.
+pub fn widget_widths(widgets: &[Widget], overrides: &HashMap<String, u8>) -> Vec<u8> {
+    let count = widgets.len();
+    widgets.iter().map(|widget| effective_widget_width(overrides, &WidgetRef::Native(*widget), count)).collect()
 }
 
 /// Height of the compact shell: the single search row header, the tile rows and bottom inset. The
 /// normal home has no footer hint row; edit mode uses `edit_shell_height` to reserve its hint.
-pub fn shell_height(widget_count: usize) -> f32 {
-    let rows = row_count(widget_count);
+pub fn shell_height(widths: &[u8]) -> f32 {
+    let rows = row_count(widths);
     if rows == 0 {
         HEADER_H
     } else {
@@ -379,42 +429,25 @@ pub fn shell_height(widget_count: usize) -> f32 {
 }
 
 /// Height of the compact shell in edit mode: the normal shell plus the edit-mode hint row.
-pub fn edit_shell_height(widget_count: usize) -> f32 {
-    if widget_count == 0 {
+pub fn edit_shell_height(widths: &[u8]) -> f32 {
+    if widths.is_empty() {
         HEADER_H
     } else {
-        shell_height(widget_count) + HINT_GAP + HINT_H
+        shell_height(widths) + HINT_GAP + HINT_H
     }
 }
 
-/// Header and tile rectangles inside `shell`, in the selected order. One to three tiles sit in one
-/// equal-width row; four tiles sit in a 2x2 equal grid. `GAP` separates tiles and `INSET` lines the
-/// sides and bottom.
-pub fn layout(shell: Rect, widgets: &[Widget]) -> HomeLayout {
-    let count = widgets.len();
+/// Header and tile rectangles inside `shell`, in the selected order. Each widget uses its persisted
+/// 12-unit width override (or the legacy contextual default) and cards pack into rows of at most 12
+/// units. `GAP` separates tiles and rows and `INSET` lines the sides and bottom.
+pub fn layout(shell: Rect, widgets: &[Widget], overrides: &HashMap<String, u8>) -> HomeLayout {
     let header = Rect::from_min_size(shell.min, Vec2::new(shell.width(), HEADER_H));
-    if count == 0 {
+    if widgets.is_empty() {
         return HomeLayout { header, tiles: vec![] };
     }
-    let rows = row_count(count);
-    let cols = if rows == 1 { count } else { 2 };
-    let row_w = (shell.width() - 2.0 * INSET).max(0.0);
-    let w = (row_w - GAP * (cols.saturating_sub(1)) as f32) / cols as f32;
-    let top = shell.min.y + HEADER_H + GAP;
-    let tiles = widgets
-        .iter()
-        .enumerate()
-        .map(|(i, widget)| {
-            let col = i % cols;
-            let row = i / cols;
-            let rect = Rect::from_min_size(
-                Pos2::new(shell.min.x + INSET + col as f32 * (w + GAP), top + row as f32 * (TILE_H + GAP)),
-                Vec2::new(w, TILE_H),
-            );
-            let dots = Rect::from_min_size(Pos2::new(rect.max.x - 35.0, rect.min.y + 8.0), Vec2::splat(DOTS_SIZE));
-            TileSlot { widget: *widget, rect, dots }
-        })
-        .collect();
+    let widths = widget_widths(widgets, overrides);
+    let rects = pack_tile_rects(shell, &widths);
+    let tiles = widgets.iter().zip(rects).map(|(widget, rect)| TileSlot { widget: *widget, rect, dots: tile_dots_rect(rect) }).collect();
     HomeLayout { header, tiles }
 }
 
@@ -1118,10 +1151,12 @@ fn paint_lifted_tile(ui: &mut Ui, g: &Glass, rect: Rect, widget: Widget, index: 
         p.rect_filled(rect, TILE_RADIUS, g.panel);
         draw_tile_surface(p, rect, g, true);
         p.rect_stroke(rect, TILE_RADIUS, Stroke::new(2.0, g.accent), StrokeKind::Inside);
-        paint_tile_header_base(p, g, rect, widget, index, state);
     }
+    let mut tile_ui = ui.new_child(UiBuilder::new().max_rect(rect));
+    tile_ui.set_clip_rect(rect);
+    paint_tile_header_base(tile_ui.painter(), g, rect, widget, index, state);
     let mut dummy = TileRecords::default();
-    let _ = paint_tile_content(ui, g, index, rect, widget, state, &mut dummy, false);
+    let _ = paint_tile_content(&mut tile_ui, g, index, rect, widget, state, &mut dummy, false);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1239,7 +1274,7 @@ fn draw_widget_menu(
 }
 
 pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> Option<HomeAction> {
-    let layout = layout(shell, &state.widgets);
+    let layout = layout(shell, &state.widgets, &state.widget_widths);
     let g = glass(pal, state.dark);
     let mut action = None;
     let mut tiles = Vec::new();
@@ -1537,8 +1572,11 @@ fn draw_tile(ui: &mut Ui, g: &Glass, index: usize, slot: &TileSlot, state: &Home
     let tile_resp =
         if slot.widget == Widget::NowPlaying && !state.media_enabled { tile_resp.on_hover_text(tr("Open Settings")) } else { tile_resp };
     let hot = tile_resp.hovered() || tile_resp.is_pointer_button_down_on();
-    draw_tile_surface(ui.painter(), rect, g, hot);
-    paint_tile_header_base(ui.painter(), g, rect, slot.widget, index, state);
+    let tile_painter = ui.painter().with_clip_rect(rect);
+    let mut tile_ui = ui.new_child(UiBuilder::new().max_rect(rect));
+    tile_ui.set_clip_rect(rect);
+    draw_tile_surface(tile_ui.painter(), rect, g, hot);
+    paint_tile_header_base(tile_ui.painter(), g, rect, slot.widget, index, state);
 
     if state.edit {
         let count = state.widgets.len();
@@ -1550,7 +1588,7 @@ fn draw_tile(ui: &mut Ui, g: &Glass, index: usize, slot: &TileSlot, state: &Home
             if enabled {
                 rec.move_buttons.push((slot.widget, delta, r));
             }
-            let p = ui.painter();
+            let p = &tile_painter;
             if resp.hovered() && enabled {
                 p.rect_filled(r, 7.0, g.chrome_hover);
             }
@@ -1568,7 +1606,7 @@ fn draw_tile(ui: &mut Ui, g: &Glass, index: usize, slot: &TileSlot, state: &Home
         }
     }
 
-    if let Some(next) = paint_tile_content(ui, g, index, rect, slot.widget, state, rec, true) {
+    if let Some(next) = paint_tile_content(&mut tile_ui, g, index, rect, slot.widget, state, rec, true) {
         if action.is_none() {
             action = Some(next);
         }
@@ -1620,7 +1658,7 @@ fn draw_tile(ui: &mut Ui, g: &Glass, index: usize, slot: &TileSlot, state: &Home
     }
     let menu_open = ctx.data(|d| d.get_temp::<Widget>(menu_open_id())) == Some(slot.widget);
     {
-        let p = ui.painter();
+        let p = &tile_painter;
         if dots_resp.hovered() || dots_resp.is_pointer_button_down_on() || menu_open {
             p.rect_filled(dots_rect, 8.0, g.chrome_hover);
         }
