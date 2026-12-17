@@ -99,7 +99,7 @@ fn writes(app: &App) -> Vec<String> {
 #[test]
 fn the_disabled_commands_list_shows_the_command_title_not_its_id() {
     use ferrocast_macos::system::SystemCommand;
-    let mut app = settings_app(9, egui::ThemePreference::Dark);
+    let mut app = settings_app(10, egui::ThemePreference::Dark);
     let item = app.base.iter().find(|i| matches!(i.kind, Kind::System(SystemCommand::ShutDown))).cloned().unwrap();
     assert!(item.id.contains(':'), "an internal id: {}", item.id);
     app.settings.command_mut(&item.id).disabled = true;
@@ -118,7 +118,7 @@ fn the_disabled_commands_list_shows_the_command_title_not_its_id() {
 fn the_disabled_commands_title_follows_the_interface_language() {
     use ferrocast_macos::system::SystemCommand;
     with_language(Lang::Es, || {
-        let mut app = settings_app(9, egui::ThemePreference::Dark);
+        let mut app = settings_app(10, egui::ThemePreference::Dark);
         app.rebuild();
         let item = app.base.iter().find(|i| matches!(i.kind, Kind::System(SystemCommand::ShutDown))).cloned().unwrap();
         app.settings.command_mut(&item.id).disabled = true;
@@ -130,7 +130,7 @@ fn the_disabled_commands_title_follows_the_interface_language() {
 
 #[test]
 fn a_disabled_command_that_is_no_longer_known_keeps_a_row_named_by_its_id() {
-    let mut app = settings_app(9, egui::ThemePreference::Dark);
+    let mut app = settings_app(10, egui::ThemePreference::Dark);
     app.settings.command_mut("app:com.example.Gone").disabled = true;
     app.rebuild();
     settle(&mut app);
@@ -140,7 +140,7 @@ fn a_disabled_command_that_is_no_longer_known_keeps_a_row_named_by_its_id() {
 // ---- S45: Enter saves the AI key and renames a theme
 
 fn ai_tab(provider: ferrocast_core::models::AiProvider) -> App {
-    let mut app = settings_app(3, egui::ThemePreference::Dark);
+    let mut app = settings_app(4, egui::ThemePreference::Dark);
     seed_model_lists(&mut app);
     app.settings.ai_provider = provider;
     app.ctx.data_mut(|d| d.insert_temp(Id::new("ai_has_key"), false));
@@ -221,13 +221,18 @@ fn no_ui_thread_call_site_waits_for_open() {
 
 #[test]
 fn every_settings_tab_tooltip_shows_the_key_that_selects_it() {
-    for (i, (name, _)) in SETTINGS_TABS.iter().enumerate() {
+    assert_eq!(SETTINGS_TABS.len(), SETTINGS_NUM_KEYS.len() + 1, "ten numeric shortcuts for eleven tabs");
+    for (i, (name, _)) in SETTINGS_TABS.iter().take(SETTINGS_NUM_KEYS.len()).enumerate() {
         let tip = settings_tab_tooltip(name, i);
         let key = SETTINGS_NUM_KEYS[i].name();
         assert_eq!(tip, format!("{}  ⌘{key}", tr(name)), "tab {i}");
     }
-    assert_eq!(settings_tab_tooltip("Advanced", 9), "Advanced  ⌘0", "the tenth tab is ⌘0, not ⌘10");
+    let tenth = SETTINGS_TABS[9].0;
+    assert_eq!(settings_tab_tooltip(tenth, 9), format!("{}  ⌘0", tr(tenth)), "the tenth tab is ⌘0, not ⌘10");
     assert_eq!(settings_tab_tooltip("General", 0), "General  ⌘1");
+    let eleventh = SETTINGS_TABS[10].0;
+    assert_eq!(eleventh, "Advanced", "the eleventh tab is the one without a numeric shortcut");
+    assert_eq!(settings_tab_tooltip(eleventh, 10), tr(eleventh).to_string(), "the eleventh tab has no numeric shortcut");
 }
 
 // ---- S49: Reset this tab can be undone with the keyboard and the toast survives other toasts
@@ -236,8 +241,8 @@ fn reset_app() -> App {
     let mut app = fixture();
     app.settings = sd4_scrambled_quiet();
     app.stack = vec![View::Root, View::Settings];
-    app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 1usize));
-    assert!(app.reset_settings_tab(1));
+    app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 2usize));
+    assert!(app.reset_settings_tab(2));
     app
 }
 

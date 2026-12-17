@@ -8941,7 +8941,7 @@ fn h_the_translating_effect_row_renders_and_its_toggle_updates_the_setting() {
         app.ctx.set_theme(theme);
         render(&mut app, vec![]);
         render(&mut app, vec![]);
-        assert!(drawn_rows(&app).contains(&(4, "Translating effect".to_string())), "{theme:?}");
+        assert!(drawn_rows(&app).contains(&(TRANSLATE_TAB, "Translating effect".to_string())), "{theme:?}");
     }
     let mut app = translate_tab_app();
     let pos = scroll_until(&mut app, |app| {
