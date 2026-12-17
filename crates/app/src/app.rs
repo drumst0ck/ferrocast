@@ -2187,6 +2187,12 @@ impl App {
         self.settings.compact_mode && matches!(self.view(), View::Root) && self.query.is_empty() && self.panel.is_none()
     }
 
+    /// The compact Obsidian Glass single-bar chrome: the compact widget home and the Root
+    /// typing/results state. Nested views and expanded mode keep the regular launcher chrome.
+    pub(crate) fn compact_chrome(&self) -> bool {
+        self.settings.compact_mode && matches!(self.view(), View::Root)
+    }
+
     /// Height of the launcher window for the current state: the compact shell (header + selected
     /// widget rows) or the normal expanded height. A detail panel opens at the usable expanded
     /// height. Used by the window logic every frame.

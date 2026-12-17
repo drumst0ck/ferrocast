@@ -86,6 +86,22 @@ fn detail_text_rect(d: &Details, want: &str) -> Rect {
         .unwrap_or_else(|| panic!("no `{want}` in {:?}", d.texts.iter().map(|(t, _, _)| t.as_str()).collect::<Vec<_>>()))
 }
 
+fn rect_fill_and_radius(d: &Details, rect: Rect) -> (Color32, egui::CornerRadius) {
+    d.rects
+        .iter()
+        .find(|r| r.rect == rect && r.fill.a() > 0)
+        .map(|r| (r.fill, r.corner_radius))
+        .unwrap_or_else(|| panic!("no filled rect {rect:?}"))
+}
+
+fn rect_rim_and_radius(d: &Details, rect: Rect) -> (Stroke, egui::CornerRadius) {
+    d.rects
+        .iter()
+        .find(|r| r.rect == rect && r.stroke.width > 0.0)
+        .map(|r| (r.stroke, r.corner_radius))
+        .unwrap_or_else(|| panic!("no stroked rect {rect:?}"))
+}
+
 fn frame(app: &mut App) {
     let _ = render_compact(app, vec![]);
 }
@@ -341,14 +357,77 @@ fn compact_home_renders_branded_header_focus_and_tiles() {
 }
 
 #[test]
-fn typing_keeps_normal_results_and_expanded_mode_is_unchanged() {
-    let mut app = compact_app();
-    app.query = "tim".into();
-    assert!(!app.compact_home());
-    assert_eq!(app.window_height(), ui::HEIGHT);
-    let texts = compact_texts(&mut app, vec![]);
-    assert!(lw::hook(&app.ctx).is_none(), "no widget tiles while showing results");
-    assert!(texts.iter().any(|(t, _)| t.contains("Timers")), "normal results are listed: {texts:?}");
+fn typing_keeps_compact_single_bar_results_and_expanded_mode_is_unchanged() {
+    use egui::ThemePreference;
+    for theme in [ThemePreference::Dark, ThemePreference::Light] {
+        let dark = theme == ThemePreference::Dark;
+        let mut app = compact_app();
+        app.ctx.set_theme(theme);
+        app.frecency.record("builtin:timers", "", now_secs());
+        let home = compact_details(&mut app, vec![]);
+        let home_hook = lw::hook(&app.ctx).expect("compact home hook");
+        let home_shell_fill = rect_fill_and_radius(&home, home_hook.shell);
+        let home_shell_rim = rect_rim_and_radius(&home, home_hook.shell);
+        let home_search_fill = rect_fill_and_radius(&home, home_hook.search);
+        let home_search_rim = rect_rim_and_radius(&home, home_hook.search);
+        let home_usage_fill = rect_fill_and_radius(&home, home_hook.usage);
+        let home_usage_rim = rect_rim_and_radius(&home, home_hook.usage);
+
+        app.settings.file_search_in_root = false;
+        app.query = "tim".into();
+        assert!(!app.compact_home(), "typing leaves the widget home");
+        assert_eq!(app.window_height(), ui::HEIGHT, "typing keeps expanded window height");
+        let d = compact_details(&mut app, vec![]);
+        let texts: Vec<String> = d.texts.iter().map(|(t, _, _)| t.clone()).collect();
+        let hook = lw::hook(&app.ctx).expect("compact typing/results header hook");
+        assert_eq!(
+            hook.shell,
+            Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, ui::HEIGHT)),
+            "dark={dark}: the results state uses the expanded-height glass shell"
+        );
+        assert_eq!(hook.header.height(), lw::HEADER_H);
+        assert_eq!(hook.logo, home_hook.logo, "dark={dark}: logo inside bar identical to home");
+        assert_eq!(hook.search, home_hook.search, "dark={dark}: search bar rect identical to home");
+        assert_eq!(hook.usage, home_hook.usage, "dark={dark}: usage pill identical to home");
+        assert_eq!(hook.quick_ai, home_hook.quick_ai, "dark={dark}: Quick AI identical to home");
+        assert!(hook.search.contains_rect(hook.logo), "dark={dark}: logo inside search bar");
+        assert!(hook.search.contains_rect(hook.usage) && hook.search.contains_rect(hook.quick_ai));
+        assert!(hook.logo.max.x < hook.usage.min.x && hook.usage.max.x < hook.quick_ai.min.x);
+        assert!(hook.tiles.is_empty() && hook.dots.is_empty(), "dark={dark}: widget cards hidden while typing");
+        assert!(
+            !d.texts.iter().any(|(t, r, _)| t == "Ferrocast" && (r.min.y < lw::HEADER_H || r.min.y >= ui::HEIGHT - ui::FOOTER_H)),
+            "dark={dark}: no wordmark in the header or footer while typing: {:?}",
+            d.texts.iter().map(|(t, r, _)| (t.as_str(), *r)).collect::<Vec<_>>()
+        );
+        assert!(texts.iter().any(|t| t == "3 of 4"), "dark={dark}: localized usage pill: {texts:?}");
+        assert!(texts.iter().any(|t| t == "Quick AI") && texts.iter().any(|t| t == "⌘↵"), "dark={dark}: Quick AI in the row: {texts:?}");
+        assert!(texts.iter().any(|t| t.contains("Timers")), "dark={dark}: results visible: {texts:?}");
+        assert_eq!(rect_fill_and_radius(&d, hook.shell), home_shell_fill, "dark={dark}: shell fill/radius match home");
+        assert_eq!(rect_rim_and_radius(&d, hook.shell), home_shell_rim, "dark={dark}: shell stroke/radius match home");
+        assert_eq!(rect_fill_and_radius(&d, hook.search), home_search_fill, "dark={dark}: search fill/radius match home");
+        assert_eq!(rect_rim_and_radius(&d, hook.search), home_search_rim, "dark={dark}: search stroke/radius match home");
+        assert_eq!(rect_fill_and_radius(&d, hook.usage), home_usage_fill, "dark={dark}: usage fill/radius match home");
+        assert_eq!(rect_rim_and_radius(&d, hook.usage), home_usage_rim, "dark={dark}: usage stroke/radius match home");
+        let (result_rect, result_color) =
+            d.texts.iter().find(|(t, _, _)| t.contains("Timers")).map(|(_, r, c)| (*r, *c)).expect("Timers result text");
+        assert!(result_rect.min.y >= lw::HEADER_H, "dark={dark}: results sit below header: {result_rect:?}");
+        let glass_text = if dark { Color32::from_rgb(243, 244, 247) } else { Color32::from_rgb(23, 24, 28) };
+        assert_eq!(result_color, glass_text, "dark={dark}: results use Obsidian Glass text colour");
+        assert!(app.ctx.memory(|m| m.has_focus(Id::new("search"))), "dark={dark}: search field keeps focus");
+    }
+
+    use ferrocast_core::i18n::{with_language, Lang};
+    with_language(Lang::Es, || {
+        let mut es = compact_app();
+        es.settings.file_search_in_root = false;
+        es.query = "tim".into();
+        let texts = compact_texts(&mut es, vec![]);
+        assert!(has_text(&texts, "3 de 4") && has_text(&texts, "IA rápida"), "Spanish typing header: {texts:?}");
+        assert!(
+            !texts.iter().any(|(t, r)| t == "Ferrocast" && (r.min.y < lw::HEADER_H || r.min.y >= ui::HEIGHT - ui::FOOTER_H)),
+            "no wordmark in Spanish typing header/footer: {texts:?}"
+        );
+    });
 
     let mut expanded = fixture();
     assert!(!expanded.compact_home());
@@ -357,6 +436,75 @@ fn typing_keeps_normal_results_and_expanded_mode_is_unchanged() {
     assert!(lw::hook(&expanded.ctx).is_none(), "expanded mode keeps its own layout");
     assert!(has_text(&texts, "Ferrocast"), "expanded header keeps its title: {texts:?}");
     assert!(!has_text(&texts, "Quick AI"), "the branded compact header is compact-only");
+
+    let mut expanded_typing = fixture();
+    expanded_typing.settings.file_search_in_root = false;
+    expanded_typing.query = "tim".into();
+    let d = compact_details(&mut expanded_typing, vec![]);
+    let texts: Vec<String> = d.texts.iter().map(|(t, _, _)| t.clone()).collect();
+    let shell = Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, ui::HEIGHT));
+    assert!(
+        d.rects.iter().any(|r| r.rect == shell && r.corner_radius == egui::CornerRadius::same(14)),
+        "expanded typing keeps the 14 pt shell radius"
+    );
+    assert!(
+        !d.rects.iter().any(|r| r.rect == shell && r.corner_radius == egui::CornerRadius::same(lw::SHELL_RADIUS as u8)),
+        "expanded typing never uses the compact shell radius"
+    );
+    assert!(!texts.iter().any(|t| t == "Quick AI") && !texts.iter().any(|t| t == "3 of 4"), "no compact header controls");
+    assert!(texts.iter().any(|t| t.contains("Timers")), "expanded search results still listed: {texts:?}");
+    assert!(texts.iter().any(|t| t == "Ferrocast"), "expanded footer keeps its title: {texts:?}");
+}
+
+#[test]
+fn compact_typing_filters_keyboard_navigation_and_escape_returns_home() {
+    let mut app = compact_app();
+    let _ = render_compact(&mut app, vec![Event::Text("s".into())]);
+    frame(&mut app);
+    assert_eq!(app.query, "s", "typing updates the shared search query");
+    let sections = app.sections();
+    let total: usize = sections.iter().map(|s| s.items.len()).sum();
+    assert!(total > 1, "typing filters to a result list: {total}");
+    let first = sections.iter().flat_map(|s| s.items.iter()).next().unwrap().title.clone();
+    let second = sections.iter().flat_map(|s| s.items.iter()).nth(1).unwrap().title.clone();
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(texts.iter().any(|(t, _)| t == &first), "filtered result visible: {texts:?}");
+    assert!(lw::hook(&app.ctx).is_some(), "compact header stays while navigating results");
+    assert_eq!(app.selected, 0);
+    let _ = render_compact(
+        &mut app,
+        vec![Event::Key { key: Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }],
+    );
+    frame(&mut app);
+    assert_eq!(app.selected, 1, "ArrowDown moves result selection");
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(texts.iter().any(|(t, _)| t == &second), "second result visible: {texts:?}");
+    let _ = render_compact(
+        &mut app,
+        vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }],
+    );
+    frame(&mut app);
+    assert!(app.query.is_empty(), "Escape clears the query");
+    assert!(app.compact_home(), "Escape returns to the compact home");
+    assert_eq!(app.window_height(), lw::shell_height(app.settings.launcher_widgets.len()));
+    assert!(!lw::hook(&app.ctx).unwrap().tiles.is_empty(), "widget cards return on the home");
+
+    let mut timers = compact_app();
+    let _ = render_compact(&mut timers, vec![Event::Text("tim".into())]);
+    frame(&mut timers);
+    assert_eq!(timers.query, "tim");
+    let _ = render_compact(
+        &mut timers,
+        vec![Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }],
+    );
+    assert!(matches!(timers.view(), View::Timers), "Enter runs the selected result with the compact header active");
+
+    let mut quick = compact_app();
+    quick.query = "tim".into();
+    frame(&mut quick);
+    let quick_rect = lw::hook(&quick.ctx).unwrap().quick_ai;
+    click_compact(&mut quick, quick_rect.center());
+    assert!(matches!(quick.view(), View::Ai { .. }), "Quick AI stays clickable while typing results");
 }
 
 #[test]
@@ -373,6 +521,18 @@ fn update_badge_survives_in_the_compact_header_without_overlapping_quick_ai() {
     assert!(hook.quick_ai.max.x < badge.min.x, "Quick AI sits left of the badge: {:?} vs {badge:?}", hook.quick_ai);
     let clicked = text_rect(&compact_texts(&mut app, vec![]), "Update to 99.0.0");
     assert!(clicked.max.x <= ui::WIDTH);
+
+    app.query = "tim".into();
+    app.ctx.data_mut(|d| d.remove::<Vec<(String, Id, Rect, bool)>>(Id::new("ctl-hits")));
+    frame(&mut app);
+    let badge = badge_rect(&app).expect("update badge still drawn in the compact typing header");
+    let hook = lw::hook(&app.ctx).expect("compact typing header hook");
+    assert!(hook.search.contains_rect(badge), "badge stays inside the compact search bar: {badge:?} in {:?}", hook.search);
+    assert!(hook.quick_ai.max.x < badge.min.x, "Quick AI sits left of the badge while typing: {:?} vs {badge:?}", hook.quick_ai);
+    assert!(badge.max.x <= hook.search.max.x && badge.max.y <= lw::HEADER_H, "{badge:?}");
+    let texts = compact_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Update to 99.0.0"), "badge label visible while typing: {texts:?}");
+    assert!(!has_text(&texts, "Ferrocast"), "no wordmark while typing with a badge: {texts:?}");
 }
 
 #[test]
@@ -2729,6 +2889,11 @@ fn launcher_widget_shots() {
         let mut edit = rich_widget_app(widgets.clone(), dark);
         edit.widget_runtime.edit = true;
         save_widget_shot(&dir, "launcher-edit", &mut edit, dark, shell_h);
+    }
+    for dark in [true, false] {
+        let mut typing = rich_widget_app(widgets.clone(), dark);
+        typing.query = "tim".into();
+        save_widget_shot(&dir, "launcher-typing", &mut typing, dark, ui::HEIGHT);
     }
     for dark in [true, false] {
         let mut menu = rich_widget_app(widgets.clone(), dark);

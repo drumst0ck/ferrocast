@@ -18,7 +18,7 @@ To choose one yourself, open Settings → General → **Language** and pick Syst
 
 - The launcher hotkey (default <kbd>⌥</kbd> <kbd>Space</kbd>) and per-command hotkeys. A hotkey needs <kbd>⌘</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd> (<kbd>⇧</kbd> alone is not enough, except on F keys), and one already used by another command is refused.
 - Appearance (Settings → General): System, Dark or Light, or your own colours with a live preview, contrast warnings and export/import as a file (see [Custom themes](/docs/launcher/themes/)).
-- Compact mode (Settings → General): keeps the launcher inside a translucent Obsidian Glass shell with a single search bar header and rich local widget cards underneath until you type. The search bar holds the Ferrocast logo, the search field, a usage pill (how many cards are active) and Quick AI. In Settings → General → **Launcher widgets** you can add, remove and reorder up to four cards; the selection and order are saved on this Mac. See [Launcher widgets](#launcher-widgets) below.
+- Compact mode (Settings → General): keeps the launcher inside a translucent Obsidian Glass shell with a single search bar header and rich local widget cards underneath. Typing keeps the same single-bar header and replaces the cards with normal search results below. The search bar holds the Ferrocast logo, the search field, a usage pill (how many cards are active) and Quick AI. In Settings → General → **Launcher widgets** you can add, remove and reorder up to four cards; the selection and order are saved on this Mac. See [Launcher widgets](#launcher-widgets) below.
 - Launch at login through a LaunchAgent; it applies at the next login.
 - The drag-wheel keys and on/off in Settings → General (see [Drag wheel](/docs/files/drag-wheel/)).
 - Settings → General → Notch player turns on the now-playing pill at the notch for any app that reports to macOS Now Playing (off by default; see [Notch player](/docs/launcher/notch-player/)).
@@ -31,7 +31,7 @@ To choose one yourself, open Settings → General → **Language** and pick Syst
 
 ## Launcher widgets
 
-Compact mode shows one to three cards in a single equal-width row, or four cards in a 2×2 grid inside a translucent, rounded **Obsidian Glass** shell. The window grows with the rows, and typing in the search bar still shows normal results. The single-row header is one search bar with the Ferrocast logo inside on the left, the search field and Quick AI, and a usage pill (for example, **2 of 4**); the wordmark and the header pencil are gone.
+Compact mode shows one to three cards in a single equal-width row, or four cards in a 2×2 grid inside a translucent, rounded **Obsidian Glass** shell. The window grows with the rows; when you type, the same single-row header stays and the cards give way to normal search results below. The single-row header is one search bar with the Ferrocast logo inside on the left, the search field and Quick AI, and a usage pill (for example, **2 of 4**); the wordmark and the header pencil are gone.
 
 Each card is a distinct translucent tile with a live preview of your local data. **Up to four widgets** can be selected at once; once four are active, **Add** is disabled until you remove one. Click a card to open its detail sheet with **Back** and <kbd>Esc</kbd>.
 

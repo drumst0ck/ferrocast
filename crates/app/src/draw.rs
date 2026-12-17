@@ -2141,19 +2141,21 @@ impl App {
         // Fade the launcher in when it appears (opacity only; one multiply per shape).
         let appear = ctx.animate_bool_with_time(Id::new("appear"), self.visible && self.shown_at.elapsed() > Duration::ZERO, 0.14);
         ui.set_opacity(appear);
-        // the compact home is sized by its selected widgets even before the native window catches up
+        // the compact shell is sized by its selected widgets even before the native window catches up
         let home_shell = self.compact_home();
+        let compact_chrome = self.compact_chrome();
         let max_rect = ui.max_rect();
-        let full = if home_shell { Rect::from_min_size(max_rect.min, Vec2::new(max_rect.width(), self.window_height())) } else { max_rect };
-        // a window maximised to the screen has square corners; the compact home uses the larger shell radius
+        let full =
+            if compact_chrome { Rect::from_min_size(max_rect.min, Vec2::new(max_rect.width(), self.window_height())) } else { max_rect };
+        // a window maximised to the screen has square corners; the compact shell uses the larger radius
         let radius = if self.win.is_maximised() {
             0.0
-        } else if home_shell {
+        } else if compact_chrome {
             launcher_widgets::SHELL_RADIUS
         } else {
             ui::RADIUS
         };
-        if home_shell {
+        if compact_chrome {
             launcher_widgets::paint_shell(ui, &pal, full, radius, self.dark);
         } else {
             ui.painter().rect_filled(full, radius, pal.bg);
@@ -2205,7 +2207,7 @@ impl App {
             return;
         }
 
-        let compact = self.compact_home();
+        let compact = compact_chrome;
         // the tour is a full-bleed deck: it has no search bar
         let tour_view = matches!(self.view(), View::Welcome);
         // the editor's title bar is slimmer than the launcher's search bar: its height goes to the preview
@@ -2244,20 +2246,19 @@ impl App {
         let bar_right_pad = badge_geo.as_ref().map_or(0.0, |(_, r)| search_rect.max.x - r.min.x);
         let mut quick_ai = false;
         if !own_bar && compact {
-            let h = home_header.expect("home header geometry");
+            let h = home_header.expect("compact header geometry");
             let gd = self.dark;
-            let accent = pal.accent;
-            let text = if gd { Color32::from_rgb(243, 244, 247) } else { Color32::from_rgb(23, 24, 28) };
-            let text2 = if gd { Color32::from_rgb(184, 188, 199) } else { Color32::from_rgb(74, 77, 86) };
-            let text3 = if gd { Color32::from_rgb(144, 150, 164) } else { Color32::from_rgb(104, 108, 118) };
-            let border = if gd { Color32::from_white_alpha(22) } else { Color32::from_black_alpha(22) };
-            let chrome = if gd { Color32::from_white_alpha(20) } else { Color32::from_black_alpha(14) };
-            let accent_text = if gd { Color32::from_rgb(255, 201, 205) } else { Color32::from_rgb(163, 36, 48) };
-            let accent_soft =
-                if gd { Color32::from_rgba_unmultiplied(240, 83, 95, 38) } else { Color32::from_rgba_unmultiplied(240, 83, 95, 30) };
-            let accent_line =
-                if gd { Color32::from_rgba_unmultiplied(240, 83, 95, 98) } else { Color32::from_rgba_unmultiplied(216, 58, 72, 90) };
-            let search_bg = if gd { Color32::from_white_alpha(18) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 205) };
+            let hs = launcher_widgets::header_style(&pal, gd);
+            let accent = hs.accent;
+            let text = hs.text;
+            let text2 = hs.text2;
+            let text3 = hs.text3;
+            let border = hs.border;
+            let chrome = hs.chrome;
+            let accent_text = hs.accent_text;
+            let accent_soft = hs.accent_soft;
+            let accent_line = hs.accent_line;
+            let search_bg = hs.search_bg;
 
             // ---- single search row: brand mark inside the bar, usage pill and Quick AI
             let usage_text = trf(
@@ -2292,12 +2293,7 @@ impl App {
                 let p = ui.painter();
                 p.rect_filled(h.search, 14.0, search_bg);
                 p.rect_stroke(h.search, 14.0, Stroke::new(1.0, border), StrokeKind::Inside);
-                p.rect_stroke(
-                    h.search.shrink(1.0),
-                    13.0,
-                    Stroke::new(1.0, if gd { Color32::from_white_alpha(18) } else { Color32::from_white_alpha(180) }),
-                    StrokeKind::Inside,
-                );
+                p.rect_stroke(h.search.shrink(1.0), 13.0, Stroke::new(1.0, hs.inner_rim), StrokeKind::Inside);
                 if search_focused || badge_geo.is_some() {
                     let width = if badge_geo.is_some() { 1.5 } else { 1.0 };
                     p.rect_stroke(h.search, 14.0, Stroke::new(width, accent.gamma_multiply(0.55)), StrokeKind::Inside);
@@ -2474,7 +2470,7 @@ impl App {
             ctx.request_repaint();
             return;
         }
-        if compact {
+        if home_shell {
             let state = self.home_state();
             let action = launcher_widgets::draw_home(ui, &pal, full, &state);
             if let Some(action) = action {
@@ -2483,10 +2479,13 @@ impl App {
             }
             return;
         }
+        // The compact typing/results state keeps the single-bar glass header and styles the
+        // results list and footer with the same Obsidian Glass palette as the compact home.
+        let pal = if compact { launcher_widgets::results_palette(&pal, self.dark) } else { pal };
         let line = |y: f32| {
             ui.painter().hline(full.min.x..=full.max.x, y, Stroke::new(1.0, pal.sep));
         };
-        if !own_bar {
+        if !own_bar && !compact {
             line(search_rect.max.y);
         }
         line(footer_rect.min.y);
@@ -2708,7 +2707,7 @@ impl App {
                 if settings {
                     p.text(Pos2::new(tx, cy), Align2::LEFT_CENTER, "Ferrocast", FontId::proportional(12.5), fsub);
                     record_text(ui.ctx(), pal, "footer-left", fsub, &[], 1.0);
-                } else {
+                } else if !self.compact_chrome() {
                     p.text(Pos2::new(tx, cy), Align2::LEFT_CENTER, self.view_title(), FontId::proportional(12.5), pal.sub);
                 }
             }
@@ -2719,6 +2718,7 @@ impl App {
         let left_w = match &self.toast {
             Some((t, _)) => p.layout_no_wrap(shown_toast(t, self.toast_user).into_owned(), FontId::proportional(12.5), pal.accent).size().x,
             None if settings => p.layout_no_wrap("Ferrocast".into(), FontId::proportional(12.5), fsub).size().x,
+            None if self.compact_chrome() => 0.0,
             None => p.layout_no_wrap(self.view_title(), FontId::proportional(12.5), pal.sub).size().x,
         };
         let chip_w = |(l, k): &(&str, &str)| {

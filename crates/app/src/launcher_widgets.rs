@@ -532,6 +532,60 @@ fn glass(pal: &Palette, dark: bool) -> Glass {
     }
 }
 
+/// Colours for the compact single search-bar header. Shared by the compact home and the
+/// typing/results state so both draw the exact same Obsidian Glass bar.
+#[derive(Clone, Copy)]
+pub struct HeaderStyle {
+    pub text: Color32,
+    pub text2: Color32,
+    pub text3: Color32,
+    pub accent: Color32,
+    pub accent_text: Color32,
+    pub accent_soft: Color32,
+    pub accent_line: Color32,
+    pub border: Color32,
+    pub chrome: Color32,
+    pub search_bg: Color32,
+    pub inner_rim: Color32,
+}
+
+pub fn header_style(pal: &Palette, dark: bool) -> HeaderStyle {
+    let g = glass(pal, dark);
+    HeaderStyle {
+        text: g.text,
+        text2: g.text2,
+        text3: g.text3,
+        accent: pal.accent,
+        accent_text: g.accent_text,
+        accent_soft: g.accent_soft,
+        accent_line: g.accent_line,
+        border: g.tile_border,
+        chrome: g.chrome,
+        search_bg: if dark { Color32::from_white_alpha(18) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 205) },
+        inner_rim: if dark { Color32::from_white_alpha(18) } else { Color32::from_white_alpha(180) },
+    }
+}
+
+/// Palette for the expanded results list and footer under the compact single-bar header: uses
+/// the same Obsidian Glass tokens as the compact home instead of the old expanded chrome.
+pub fn results_palette(pal: &Palette, dark: bool) -> Palette {
+    let g = glass(pal, dark);
+    let mut p = *pal;
+    p.bg = g.shell_base;
+    p.border = g.rim;
+    p.text = g.text;
+    p.sub = g.text3;
+    p.sub_strong = g.text2;
+    p.accent_text = g.accent_text;
+    p.sel = g.row_hover;
+    p.accent = pal.accent;
+    p.field = g.chrome;
+    p.sep = g.tile_border;
+    p.hover = g.chrome_hover;
+    p.popover = g.panel;
+    p
+}
+
 fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round().clamp(0.0, 255.0) as u8;
     Color32::from_rgba_premultiplied(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()), l(a.a(), b.a()))
