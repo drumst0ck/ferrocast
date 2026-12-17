@@ -2181,13 +2181,14 @@ impl App {
     /// widget rows) or the normal expanded height. A detail panel opens at the usable expanded
     /// height. Used by the window logic every frame.
     pub(crate) fn window_height(&self) -> f32 {
+        let native_widgets = self.settings.launcher_widgets.iter().filter(|w| w.is_native()).count();
         if self.compact_home() {
             if self.widget_runtime.detail.is_some() {
                 ui::HEIGHT
             } else if self.widget_runtime.edit {
-                launcher_widgets::edit_shell_height(self.settings.launcher_widgets.len())
+                launcher_widgets::edit_shell_height(native_widgets)
             } else {
-                launcher_widgets::shell_height(self.settings.launcher_widgets.len())
+                launcher_widgets::shell_height(native_widgets)
             }
         } else {
             ui::HEIGHT
@@ -2228,7 +2229,7 @@ impl App {
             error: self.widget_runtime.markets.error,
         };
         launcher_widgets::HomeState {
-            widgets: self.settings.launcher_widgets.as_slice().to_vec(),
+            widgets: self.settings.launcher_widgets.iter().filter_map(|widget| widget.as_native()).collect(),
             recent_id: recent.as_ref().map(|r| r.id.clone()),
             recent_title: recent.as_ref().map(|r| r.title.clone()),
             recent_last_used: recent.as_ref().map(|r| r.last_used),
@@ -2384,8 +2385,9 @@ impl App {
         if needs_markets {
             self.markets_tick(now);
         }
-        let needs_calendar = self.settings.launcher_widgets.iter().any(|w| matches!(w, Widget::MySchedule | Widget::NextEvent))
-            || matches!(detail, Some(Widget::MySchedule | Widget::NextEvent));
+        let needs_calendar =
+            self.settings.launcher_widgets.iter().any(|w| matches!(w.as_native(), Some(Widget::MySchedule | Widget::NextEvent)))
+                || matches!(detail, Some(Widget::MySchedule | Widget::NextEvent));
         if needs_calendar {
             self.calendar_tick(now);
         }

@@ -1,8 +1,12 @@
 //! Launcher widgets: catalog, persisted selection/order and read-only local data for the cards.
 //!
-//! The persisted preference is [`Widgets`]: at most [`Widgets::MAX`] unique kinds in display order,
-//! defaulting to [`Widget::DEFAULT`] (recent command, activity, now playing) and allowing an explicit
-//! empty list. Legacy persisted `"music"` entries migrate transparently to [`Widget::NowPlaying`].
+//! The persisted preference is [`Widgets`]: at most [`Widgets::MAX`] unique [`WidgetRef`] entries
+//! (native cards and extension widgets) in display order, defaulting to [`Widget::DEFAULT`] (recent
+//! command, activity, now playing) and allowing an explicit empty list. Legacy persisted `"music"`
+//! entries migrate transparently to [`Widget::NowPlaying`]. Extension widgets persist as
+//! `{"extension":"<name>","widget":"<widget-name>"}` and stay selected even when the extension is
+//! not currently discovered. Per-widget width overrides live in the settings map keyed by
+//! [`WidgetRef::key`] and only accept the Raycast 12-unit sizes in [`WIDGET_WIDTHS`].
 //! [`WeatherConfig`] holds the persisted weather setup used by the weather widget and
 //! [`MarketsConfig`] the persisted stocks/crypto setup used by the markets widget. The data APIs
 //! only read the existing stores: [`Frecency`] for the latest usable command and recorded activity
@@ -13,6 +17,7 @@ use crate::models::{Chat, Note};
 use crate::nowplaying::Ctl;
 use crate::ranking::Frecency;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// One card kind in the launcher widget catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -84,11 +89,186 @@ impl Widget {
 /// Maximum number of displayed launcher widgets.
 pub const MAX_WIDGETS: usize = 4;
 
+/// A widget name is a safe, single identifier component (ASCII lowercase letters, digits, `-` or
+/// `_`), matching extension command names and never allowing path separators.
+pub fn safe_widget_id(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+/// A selected launcher card: either a native [`Widget`] or a Raycast-compatible extension widget.
+///
+/// Native references persist as their existing string id; extension references persist as
+/// `{"extension":"<name>","widget":"<widget-name>"}`. The stable [`WidgetRef::key`] is the
+/// native id or `ext:<extension>:<widget>` and is used as the width override map key.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum WidgetRef {
+    Native(Widget),
+    Extension { extension: String, widget: String },
+}
+
+impl WidgetRef {
+    /// Wrap a native widget card.
+    pub const fn native(widget: Widget) -> Self {
+        WidgetRef::Native(widget)
+    }
+
+    /// Build a validated extension widget reference; empty or unsafe names return `None`.
+    pub fn extension(extension: impl AsRef<str>, widget: impl AsRef<str>) -> Option<Self> {
+        let extension = extension.as_ref();
+        let widget = widget.as_ref();
+        (safe_widget_id(extension) && safe_widget_id(widget))
+            .then(|| WidgetRef::Extension { extension: extension.to_string(), widget: widget.to_string() })
+    }
+
+    /// Stable key used for maps and deduplication: a native id or `ext:<extension>:<widget>`.
+    pub fn key(&self) -> String {
+        match self {
+            WidgetRef::Native(widget) => widget.id().to_string(),
+            WidgetRef::Extension { extension, widget } => format!("ext:{extension}:{widget}"),
+        }
+    }
+
+    /// The native widget kind, or `None` for an extension widget.
+    pub fn as_native(&self) -> Option<Widget> {
+        match self {
+            WidgetRef::Native(widget) => Some(*widget),
+            WidgetRef::Extension { .. } => None,
+        }
+    }
+
+    pub fn is_native(&self) -> bool {
+        matches!(self, WidgetRef::Native(_))
+    }
+
+    /// The extension and widget names for an extension entry, or `None` for a native card.
+    pub fn extension_parts(&self) -> Option<(&str, &str)> {
+        match self {
+            WidgetRef::Native(_) => None,
+            WidgetRef::Extension { extension, widget } => Some((extension.as_str(), widget.as_str())),
+        }
+    }
+
+    /// Parse a stable [`WidgetRef::key`]. Native `"music"` resolves to now playing.
+    pub fn from_key(key: &str) -> Option<Self> {
+        if let Some(rest) = key.strip_prefix("ext:") {
+            let (extension, widget) = rest.split_once(':')?;
+            return WidgetRef::extension(extension, widget);
+        }
+        Widget::from_id(key).map(WidgetRef::Native)
+    }
+}
+
+impl From<Widget> for WidgetRef {
+    fn from(widget: Widget) -> Self {
+        WidgetRef::Native(widget)
+    }
+}
+
+impl PartialEq<Widget> for WidgetRef {
+    fn eq(&self, other: &Widget) -> bool {
+        matches!(self, WidgetRef::Native(widget) if widget == other)
+    }
+}
+
+impl PartialEq<WidgetRef> for Widget {
+    fn eq(&self, other: &WidgetRef) -> bool {
+        other == self
+    }
+}
+
+impl Serialize for WidgetRef {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            WidgetRef::Native(widget) => widget.serialize(serializer),
+            WidgetRef::Extension { extension, widget } => {
+                use serde::ser::SerializeStruct;
+                let mut out = serializer.serialize_struct("ExtensionWidgetRef", 2)?;
+                out.serialize_field("extension", extension)?;
+                out.serialize_field("widget", widget)?;
+                out.end()
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for WidgetRef {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        match value {
+            serde_json::Value::String(id) => {
+                Widget::from_id(&id).map(WidgetRef::Native).ok_or_else(|| serde::de::Error::custom("unknown native widget id"))
+            }
+            serde_json::Value::Object(mut map) => {
+                if map.len() != 2 {
+                    return Err(serde::de::Error::custom("expected an extension widget with exactly extension and widget"));
+                }
+                let extension = match map.remove("extension") {
+                    Some(serde_json::Value::String(s)) => s,
+                    _ => return Err(serde::de::Error::custom("extension widget requires a string extension")),
+                };
+                let widget = match map.remove("widget") {
+                    Some(serde_json::Value::String(s)) => s,
+                    _ => return Err(serde::de::Error::custom("extension widget requires a string widget")),
+                };
+                WidgetRef::extension(extension, widget)
+                    .ok_or_else(|| serde::de::Error::custom("extension widget names must be safe non-empty ids"))
+            }
+            _ => Err(serde::de::Error::custom("expected a widget id or extension widget object")),
+        }
+    }
+}
+
+/// The settings key holding the per-widget width override map.
+pub const WIDGET_WIDTHS_FIELD: &str = "launcher_widget_widths";
+
+/// The allowed Raycast 12-unit row widths for a widget card.
+pub const WIDGET_WIDTHS: [u8; 6] = [3, 4, 6, 8, 9, 12];
+
+/// Whether `width` is one of the allowed Raycast 12-unit row sizes.
+pub fn is_valid_widget_width(width: u8) -> bool {
+    WIDGET_WIDTHS.contains(&width)
+}
+
+/// Legacy contextual width default for a row with `widget_count` cards (1→12, 2→6, 3→4, 4→6).
+/// Counts outside 1..=4 fall back to full width.
+pub fn default_widget_width(widget_count: usize) -> u8 {
+    match widget_count {
+        1 => 12,
+        2 => 6,
+        3 => 4,
+        4 => 6,
+        _ => 12,
+    }
+}
+
+/// Drop invalid widths and keys and canonicalize legacy native ids in a width override map.
+pub fn normalize_widget_widths<I>(entries: I) -> HashMap<String, u8>
+where
+    I: IntoIterator<Item = (String, u8)>,
+{
+    let mut entries: Vec<(String, u8)> = entries.into_iter().collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut out = HashMap::new();
+    for (key, width) in entries {
+        if !is_valid_widget_width(width) {
+            continue;
+        }
+        let Some(widget) = WidgetRef::from_key(&key) else { continue };
+        out.insert(widget.key(), width);
+    }
+    out
+}
+
+/// Width for `widget`: its persisted override when valid, else the legacy contextual default.
+pub fn effective_widget_width(widths: &HashMap<String, u8>, widget: &WidgetRef, widget_count: usize) -> u8 {
+    widths.get(&widget.key()).copied().filter(|width| is_valid_widget_width(*width)).unwrap_or_else(|| default_widget_width(widget_count))
+}
+
 /// The selected widgets in display order. The list is unique and holds at most
 /// [`MAX_WIDGETS`] cards; [`Widgets::add`] rejects cards past the cap and [`Widgets::remove`]
 /// allows an explicit empty selection.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Widgets(Vec<Widget>);
+pub struct Widgets(Vec<WidgetRef>);
 
 impl Widgets {
     /// Maximum number of displayed launcher widgets.
@@ -96,7 +276,7 @@ impl Widgets {
 
     /// The default selection: recent command, activity and now playing.
     pub fn all() -> Self {
-        Widgets(Widget::DEFAULT.to_vec())
+        Widgets::new(Widget::DEFAULT)
     }
 
     /// No widgets.
@@ -105,9 +285,14 @@ impl Widgets {
     }
 
     /// De-duplicate while keeping the first occurrence of each widget, capped at [`Widgets::MAX`].
-    pub fn new(items: impl IntoIterator<Item = Widget>) -> Self {
+    pub fn new<I, W>(items: I) -> Self
+    where
+        I: IntoIterator<Item = W>,
+        W: Into<WidgetRef>,
+    {
         let mut out = Vec::new();
         for widget in items {
+            let widget = widget.into();
             if !out.contains(&widget) {
                 out.push(widget);
                 if out.len() == Self::MAX {
@@ -118,11 +303,11 @@ impl Widgets {
         Widgets(out)
     }
 
-    pub fn as_slice(&self) -> &[Widget] {
+    pub fn as_slice(&self) -> &[WidgetRef] {
         &self.0
     }
 
-    pub fn into_vec(self) -> Vec<Widget> {
+    pub fn into_vec(self) -> Vec<WidgetRef> {
         self.0
     }
 
@@ -134,11 +319,12 @@ impl Widgets {
         self.0.is_empty()
     }
 
-    pub fn contains(&self, widget: Widget) -> bool {
+    pub fn contains<W: Into<WidgetRef>>(&self, widget: W) -> bool {
+        let widget = widget.into();
         self.0.contains(&widget)
     }
 
-    pub fn iter(&self) -> std::slice::Iter<'_, Widget> {
+    pub fn iter(&self) -> std::slice::Iter<'_, WidgetRef> {
         self.0.iter()
     }
 
@@ -148,14 +334,16 @@ impl Widgets {
     }
 
     /// Whether [`Widgets::add`] would add `widget`.
-    pub fn can_add(&self, widget: Widget) -> bool {
-        !self.contains(widget) && !self.is_full()
+    pub fn can_add<W: Into<WidgetRef>>(&self, widget: W) -> bool {
+        let widget = widget.into();
+        !self.0.contains(&widget) && !self.is_full()
     }
 
     /// Append a widget at the end if it is not selected yet and the cap allows it.
     /// Returns whether the list changed; a full list rejects new cards without evicting any.
-    pub fn add(&mut self, widget: Widget) -> bool {
-        if !self.can_add(widget) {
+    pub fn add<W: Into<WidgetRef>>(&mut self, widget: W) -> bool {
+        let widget = widget.into();
+        if self.is_full() || self.0.contains(&widget) {
             return false;
         }
         self.0.push(widget);
@@ -163,14 +351,16 @@ impl Widgets {
     }
 
     /// Remove a widget if present. Returns whether the list changed.
-    pub fn remove(&mut self, widget: Widget) -> bool {
+    pub fn remove<W: Into<WidgetRef>>(&mut self, widget: W) -> bool {
+        let widget = widget.into();
         let Some(index) = self.0.iter().position(|w| *w == widget) else { return false };
         self.0.remove(index);
         true
     }
 
     /// Move a selected widget by `delta` positions, clamping at either edge.
-    pub fn move_by(&mut self, widget: Widget, delta: isize) -> bool {
+    pub fn move_by<W: Into<WidgetRef>>(&mut self, widget: W, delta: isize) -> bool {
+        let widget = widget.into();
         let Some(from) = self.0.iter().position(|w| *w == widget) else { return false };
         let to = (from as isize + delta).clamp(0, self.0.len() as isize - 1) as usize;
         self.move_index(from, to)
@@ -201,7 +391,7 @@ impl Default for Widgets {
 }
 
 impl std::ops::Deref for Widgets {
-    type Target = [Widget];
+    type Target = [WidgetRef];
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -209,8 +399,8 @@ impl std::ops::Deref for Widgets {
 }
 
 impl<'a> IntoIterator for &'a Widgets {
-    type Item = &'a Widget;
-    type IntoIter = std::slice::Iter<'a, Widget>;
+    type Item = &'a WidgetRef;
+    type IntoIter = std::slice::Iter<'a, WidgetRef>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.0.iter()
@@ -218,8 +408,8 @@ impl<'a> IntoIterator for &'a Widgets {
 }
 
 impl IntoIterator for Widgets {
-    type Item = Widget;
-    type IntoIter = std::vec::IntoIter<Widget>;
+    type Item = WidgetRef;
+    type IntoIter = std::vec::IntoIter<WidgetRef>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.0.into_iter()
@@ -238,7 +428,7 @@ impl<'de> Deserialize<'de> for Widgets {
         let serde_json::Value::Array(items) = value else {
             return Err(serde::de::Error::custom("expected an array of launcher widgets"));
         };
-        let known = items.into_iter().filter_map(|item| serde_json::from_value::<Widget>(item).ok());
+        let known = items.into_iter().filter_map(|item| serde_json::from_value::<WidgetRef>(item).ok());
         Ok(Widgets::new(known))
     }
 }
@@ -817,6 +1007,138 @@ mod tests {
             r#"["weather","notes","recent_chats","my_schedule"]"#,
             "unknown entries are ignored before the four-card cap and duplicates do not take slots"
         );
+    }
+
+    // ---------------------------------------------------------------- widget refs and width model
+
+    #[test]
+    fn widget_ref_keys_and_serialization_distinguish_native_and_extension() {
+        let native = WidgetRef::native(Widget::Notes);
+        assert_eq!(native.key(), "notes");
+        assert_eq!(native.as_native(), Some(Widget::Notes));
+        assert!(native.is_native());
+        assert_eq!(serde_json::to_string(&native).unwrap(), r#""notes""#);
+
+        let ext = WidgetRef::extension("github-tools", "pull_requests").expect("valid extension widget");
+        assert_eq!(ext.key(), "ext:github-tools:pull_requests");
+        assert_eq!(ext.as_native(), None);
+        assert!(!ext.is_native());
+        assert_eq!(ext.extension_parts(), Some(("github-tools", "pull_requests")));
+        assert_eq!(serde_json::to_string(&ext).unwrap(), r#"{"extension":"github-tools","widget":"pull_requests"}"#);
+        let back: WidgetRef = serde_json::from_str(r#"{"extension":"github-tools","widget":"pull_requests"}"#).unwrap();
+        assert_eq!(back, ext);
+        assert_eq!(WidgetRef::from_key(&ext.key()), Some(ext));
+        assert_eq!(WidgetRef::from_key("music"), Some(WidgetRef::native(Widget::NowPlaying)));
+        assert_eq!(WidgetRef::from_key("future_card"), None);
+    }
+
+    #[test]
+    fn extension_widget_ids_require_safe_non_empty_names() {
+        for bad in ["", "Upper", "has space", "../evil", "a/b", "a\\b", "a.b", "a:b", "á", "x\0y"] {
+            assert!(WidgetRef::extension(bad, "ok").is_none(), "extension {bad:?}");
+            assert!(WidgetRef::extension("ok", bad).is_none(), "widget {bad:?}");
+            assert!(WidgetRef::from_key(&format!("ext:{bad}:ok")).is_none(), "key extension {bad:?}");
+        }
+        for good in ["a", "github-tools", "widget_2", "x-y_z9"] {
+            assert!(WidgetRef::extension(good, good).is_some(), "{good:?} is a safe id");
+        }
+    }
+
+    #[test]
+    fn serde_round_trips_extension_entries_dedupes_and_caps_across_native_and_extension() {
+        let json = r#"[
+            "notes",
+            {"extension":"github-tools","widget":"pull_requests"},
+            {"extension":"unknown-not-discovered","widget":"still_here"},
+            {"extension":"github-tools","widget":"pull_requests"},
+            "music",
+            "future_card",
+            {"extension":"","widget":"bad"},
+            {"extension":"bad/name","widget":"x"},
+            {"extension":"x","widget":"y","extra":true},
+            "weather",
+            "activity"
+        ]"#;
+        let w: Widgets = serde_json::from_str(json).unwrap();
+        assert_eq!(w.len(), 4, "the cap counts native and extension entries together");
+        assert_eq!(
+            w.as_slice(),
+            &[
+                WidgetRef::native(Widget::Notes),
+                WidgetRef::extension("github-tools", "pull_requests").unwrap(),
+                WidgetRef::extension("unknown-not-discovered", "still_here").unwrap(),
+                WidgetRef::native(Widget::NowPlaying),
+            ]
+        );
+        let out = serde_json::to_string(&w).unwrap();
+        assert_eq!(
+            out,
+            r#"["notes",{"extension":"github-tools","widget":"pull_requests"},{"extension":"unknown-not-discovered","widget":"still_here"},"now_playing"]"#
+        );
+        let back: Widgets = serde_json::from_str(&out).unwrap();
+        assert_eq!(back, w, "extension entries survive a round trip even without discovery");
+    }
+
+    #[test]
+    fn extension_widgets_share_add_remove_reorder_and_cap_with_native() {
+        let ext = WidgetRef::extension("acme", "board").unwrap();
+        let mut w = Widgets::new([Widget::RecentCommand, Widget::Activity, Widget::NowPlaying]);
+        assert!(w.can_add(ext.clone()));
+        assert!(w.add(ext.clone()));
+        assert!(w.is_full());
+        assert!(!w.add(Widget::Notes));
+        assert!(w.contains(ext.clone()));
+        assert!(w.contains(Widget::Activity), "native lookups still work among extension entries");
+        assert!(!w.add(ext.clone()), "duplicate extension entry is a no-op");
+        assert!(w.move_by(ext.clone(), -3));
+        assert_eq!(
+            w.as_slice(),
+            &[
+                ext.clone(),
+                WidgetRef::native(Widget::RecentCommand),
+                WidgetRef::native(Widget::Activity),
+                WidgetRef::native(Widget::NowPlaying),
+            ]
+        );
+        assert!(w.remove(ext.clone()));
+        assert!(!w.remove(ext.clone()));
+        assert!(w.add(Widget::Notes));
+        assert_eq!(serde_json::to_string(&w).unwrap(), r#"["recent_command","activity","now_playing","notes"]"#);
+    }
+
+    #[test]
+    fn widget_widths_allow_the_raycast_sizes_and_normalize_maps() {
+        use std::collections::HashMap;
+        assert_eq!(WIDGET_WIDTHS, [3, 4, 6, 8, 9, 12]);
+        for w in WIDGET_WIDTHS {
+            assert!(is_valid_widget_width(w));
+        }
+        for w in [0u8, 1, 2, 5, 7, 10, 11, 13, 16, 255] {
+            assert!(!is_valid_widget_width(w), "{w}");
+        }
+        assert_eq!(default_widget_width(1), 12);
+        assert_eq!(default_widget_width(2), 6);
+        assert_eq!(default_widget_width(3), 4);
+        assert_eq!(default_widget_width(4), 6);
+
+        let mut map = HashMap::new();
+        map.insert("notes".to_string(), 9);
+        map.insert("music".to_string(), 6);
+        map.insert("recent_command".to_string(), 5);
+        map.insert("unknown_native".to_string(), 4);
+        map.insert("../evil".to_string(), 4);
+        map.insert("ext:acme:board".to_string(), 12);
+        map.insert("ext:Bad:board".to_string(), 4);
+        let normalized = normalize_widget_widths(map);
+        assert_eq!(
+            normalized,
+            HashMap::from([("notes".to_string(), 9), ("now_playing".to_string(), 6), ("ext:acme:board".to_string(), 12),])
+        );
+        let ext = WidgetRef::extension("acme", "board").unwrap();
+        assert_eq!(effective_widget_width(&normalized, &WidgetRef::native(Widget::Notes), 3), 9);
+        assert_eq!(effective_widget_width(&normalized, &WidgetRef::native(Widget::Weather), 3), 4);
+        assert_eq!(effective_widget_width(&normalized, &ext, 1), 12);
+        assert_eq!(effective_widget_width(&HashMap::new(), &WidgetRef::native(Widget::Activity), 2), 6);
     }
 
     // ---------------------------------------------------------------- recent command data

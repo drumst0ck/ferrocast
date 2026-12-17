@@ -7996,7 +7996,7 @@ impl App {
                                 );
                             }
                             for widget in launcher_widget_rows(&s.launcher_widgets) {
-                                let selected = s.launcher_widgets.iter().position(|w| *w == widget);
+                                let selected = s.launcher_widgets.iter().position(|w| w.as_native() == Some(widget));
                                 match selected {
                                     Some(pos) => {
                                         let count = s.launcher_widgets.len();
@@ -9386,9 +9386,10 @@ impl App {
     }
 }
 
-/// Selected launcher widgets in display order, then the remaining cards so every widget can be added.
+/// Selected native launcher widgets in display order, then the remaining cards so every native
+/// widget can be added. Extension entries stay persisted but are not managed here yet.
 fn launcher_widget_rows(widgets: &ferrocast_core::widgets::Widgets) -> Vec<ferrocast_core::widgets::Widget> {
-    let mut rows = widgets.as_slice().to_vec();
+    let mut rows: Vec<ferrocast_core::widgets::Widget> = widgets.iter().filter_map(|widget| widget.as_native()).collect();
     for widget in ferrocast_core::widgets::Widget::ALL {
         if !rows.contains(&widget) {
             rows.push(widget);

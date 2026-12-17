@@ -1571,6 +1571,11 @@ fn flatten_settings(v: &Value) -> Vec<(String, Value)> {
             _ => out.push((k.clone(), val.clone())),
         }
     }
+    // The width map is omitted from legacy settings JSON when empty; publish it explicitly so
+    // clearing overrides propagates through settings sync like any other shared field.
+    if !out.iter().any(|(k, _)| k == crate::widgets::WIDGET_WIDTHS_FIELD) {
+        out.push((crate::widgets::WIDGET_WIDTHS_FIELD.to_string(), Value::Object(serde_json::Map::new())));
+    }
     out
 }
 
@@ -1822,6 +1827,44 @@ mod tests {
             &[crate::widgets::Widget::NowPlaying, crate::widgets::Widget::Activity],
             "a value this build cannot read keeps the local selection"
         );
+    }
+
+    #[test]
+    fn launcher_widget_widths_sync_as_settings_and_empty_map_clears() {
+        let local = Settings::default();
+        let mut configured = Settings::default();
+        configured.launcher_widget_widths.insert("notes".into(), 9);
+        configured.launcher_widget_widths.insert("ext:acme:board".into(), 12);
+        let items = settings_items(&configured);
+        assert!(
+            items.iter().any(|(k, v)| k == "launcher_widget_widths" && v == &json!({"notes":9,"ext:acme:board":12})),
+            "widths are a shared settings item"
+        );
+        let merged = settings_from_items(&items, &local).unwrap();
+        assert_eq!(merged.launcher_widget_widths, configured.launcher_widget_widths);
+
+        let defaults = settings_items(&Settings::default());
+        assert!(
+            defaults.iter().any(|(k, v)| k == "launcher_widget_widths" && v == &json!({})),
+            "empty widths are published so clearing syncs"
+        );
+        let mut clearing = settings_items(&configured);
+        clearing.retain(|(k, _)| k != "launcher_widget_widths");
+        clearing.push(("launcher_widget_widths".into(), json!({})));
+        let cleared = settings_from_items(&clearing, &configured).unwrap();
+        assert!(cleared.launcher_widget_widths.is_empty(), "an empty remote width map clears local overrides");
+
+        let mut bad = settings_items(&local);
+        bad.retain(|(k, _)| k != "launcher_widget_widths");
+        bad.push(("launcher_widget_widths".into(), json!({"notes":5,"ext:ok:widget":4})));
+        let merged = settings_from_items(&bad, &configured).unwrap();
+        assert_eq!(
+            merged.launcher_widget_widths,
+            std::collections::HashMap::from([("ext:ok:widget".to_string(), 4)]),
+            "invalid remote widths are dropped on merge"
+        );
+
+        assert!(!LOCAL_ONLY.contains(&"launcher_widget_widths"), "widths are ordinary shared settings");
     }
 
     #[test]

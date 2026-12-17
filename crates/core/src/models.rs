@@ -325,6 +325,11 @@ pub struct Settings {
     /// Launcher widget cards in display order: recent command, activity and now playing by default,
     /// at most four, an explicit empty list allowed.
     pub launcher_widgets: crate::widgets::Widgets,
+    /// Per-widget width overrides keyed by [`crate::widgets::WidgetRef::key`]; only the Raycast
+    /// 12-unit sizes in [`crate::widgets::WIDGET_WIDTHS`] are kept, and a missing entry uses the
+    /// legacy contextual default. Empty maps are omitted so legacy settings JSON stays unchanged.
+    #[serde(default, deserialize_with = "deserialize_widget_widths", skip_serializing_if = "width_overrides_empty")]
+    pub launcher_widget_widths: HashMap<String, u8>,
     /// Launcher weather widget configuration: manual city, resolved location and temperature unit.
     pub weather: crate::widgets::WeatherConfig,
     /// Launcher markets widget configuration: stock symbols and crypto ids with defaults.
@@ -452,6 +457,21 @@ pub(crate) fn lenient_fields<'de, T, D: serde::Deserializer<'de>>(
     strict(serde_json::Value::Object(map)).map_err(serde::de::Error::custom)
 }
 
+fn width_overrides_empty(map: &HashMap<String, u8>) -> bool {
+    map.is_empty()
+}
+
+/// Reads the per-widget width override map leniently: invalid widths and unsafe/unknown keys are
+/// dropped and legacy native ids are canonicalized instead of failing the whole settings field.
+fn deserialize_widget_widths<'de, D: serde::Deserializer<'de>>(d: D) -> Result<HashMap<String, u8>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let serde_json::Value::Object(map) = v else {
+        return Err(serde::de::Error::custom("expected a JSON object of widget widths"));
+    };
+    let entries = map.into_iter().filter_map(|(key, value)| serde_json::from_value::<u8>(value).ok().map(|width| (key, width)));
+    Ok(crate::widgets::normalize_widget_widths(entries))
+}
+
 /// A map whose unreadable entries are dropped one by one instead of failing the whole map.
 fn lenient_map<'de, D: serde::Deserializer<'de>, V: serde::de::DeserializeOwned>(d: D) -> Result<HashMap<String, V>, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
@@ -528,6 +548,7 @@ impl Default for Settings {
             fallback_search_url: "https://www.google.com/search?q={argument name=\"query\"}".into(),
             favorites: vec![],
             launcher_widgets: crate::widgets::Widgets::all(),
+            launcher_widget_widths: HashMap::new(),
             weather: crate::widgets::WeatherConfig::default(),
             markets: crate::widgets::MarketsConfig::default(),
             commands: HashMap::new(),
@@ -969,6 +990,50 @@ mod tests {
     fn note_title() {
         let n = Note { id: "1".into(), text: "\n# Groceries\n- milk".into(), created: 0, modified: 0, pinned_at: None, deleted_at: None };
         assert_eq!(n.title(), "Groceries");
+    }
+
+    #[test]
+    fn launcher_widget_widths_default_empty_drop_invalid_values_and_round_trip() {
+        let d = Settings::default();
+        assert!(d.launcher_widget_widths.is_empty());
+        let old: Settings = serde_json::from_str(r#"{"launcher_hotkey":"Alt+Space","compact_mode":true}"#).unwrap();
+        assert!(old.launcher_widget_widths.is_empty(), "old settings without widths default to empty");
+
+        let parsed: Settings = serde_json::from_str(
+            r#"{"launcher_widget_widths":{"notes":9,"music":6,"weather":0,"activity":5,"recent_command":"6","ext:acme:board":12,"ext:Bad:board":4,"../evil":4},"compact_mode":true}"#,
+        )
+        .unwrap();
+        assert!(parsed.compact_mode);
+        assert_eq!(
+            parsed.launcher_widget_widths,
+            HashMap::from([("notes".to_string(), 9), ("now_playing".to_string(), 6), ("ext:acme:board".to_string(), 12),]),
+            "invalid widths and unsafe/unknown keys are dropped; legacy music key canonicalizes"
+        );
+        let json = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(json["launcher_widget_widths"], serde_json::json!({"notes":9,"now_playing":6,"ext:acme:board":12}));
+        let round: Settings = serde_json::from_str(&serde_json::to_string(&parsed).unwrap()).unwrap();
+        assert_eq!(round.launcher_widget_widths, parsed.launcher_widget_widths);
+
+        let wrong: Settings = serde_json::from_str(r#"{"launcher_widget_widths":"notes","compact_mode":true}"#).unwrap();
+        assert!(wrong.compact_mode, "a wrong type resets only the width field");
+        assert!(wrong.launcher_widget_widths.is_empty());
+    }
+
+    #[test]
+    fn legacy_settings_json_serialization_is_unchanged_when_no_widths_are_set() {
+        let legacy = r#"{"theme":"Dark","launcher_hotkey":"Ctrl+Space","compact_mode":true,"launcher_widgets":["music","notes"],"weather":{"city":"Madrid","location":null,"unit":"fahrenheit"},"markets":{"stocks":["TSLA"],"crypto":["bitcoin"]}}"#;
+        let s: Settings = serde_json::from_str(legacy).unwrap();
+        let out = serde_json::to_value(&s).unwrap();
+        let obj = out.as_object().unwrap();
+        assert!(!obj.contains_key("launcher_widget_widths"), "the default empty width map does not add a key to legacy JSON");
+        assert_eq!(out["launcher_widgets"], serde_json::json!(["now_playing", "notes"]));
+        assert_eq!(out["weather"], serde_json::json!({"city":"Madrid","location":null,"unit":"fahrenheit"}));
+        assert_eq!(out["markets"], serde_json::json!({"stocks":["TSLA"],"crypto":["bitcoin"]}));
+        let plain: Settings = serde_json::from_str(r#"{"launcher_hotkey":"Alt+Space","compact_mode":true}"#).unwrap();
+        assert!(!serde_json::to_value(&plain).unwrap().as_object().unwrap().contains_key("launcher_widget_widths"));
+        let with = Settings { launcher_widget_widths: HashMap::from([("notes".to_string(), 6)]), ..plain };
+        let json = serde_json::to_value(&with).unwrap();
+        assert_eq!(json["launcher_widget_widths"], serde_json::json!({"notes":6}));
     }
 
     #[test]

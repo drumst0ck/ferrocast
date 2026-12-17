@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::launcher_widgets as lw;
 use ferrocast_core::nowplaying::{PlayState, Snapshot};
-use ferrocast_core::widgets::{MarketsConfig, MarketsError, Widget, Widgets};
+use ferrocast_core::widgets::{MarketsConfig, MarketsError, Widget, WidgetRef, Widgets};
 
 fn render_compact(app: &mut App, events: Vec<Event>) -> (Vec<(String, Rect)>, f32) {
     let h = app.window_height();
@@ -296,6 +296,19 @@ fn layout_follows_custom_order_and_count() {
     assert!((one.tiles[0].rect.max.x - (ui::WIDTH - lw::INSET)).abs() < 0.01);
 
     assert!(lw::layout(shell, &[]).tiles.is_empty());
+}
+
+#[test]
+fn extension_widget_entries_are_preserved_but_ignored_by_native_home_layout() {
+    let ext = WidgetRef::extension("acme", "board").unwrap();
+    let mut app = widget_app(Widgets::new([WidgetRef::native(Widget::RecentCommand), ext.clone(), WidgetRef::native(Widget::Notes)]));
+    let _ = render_compact(&mut app, vec![]);
+    let hook = lw::hook(&app.ctx).expect("compact home hook");
+    assert_eq!(hook.tiles.iter().map(|(w, _)| *w).collect::<Vec<_>>(), vec![Widget::RecentCommand, Widget::Notes]);
+    assert_eq!(app.window_height(), lw::shell_height(2), "ignored extension entries do not reserve an empty tile row");
+    app.settings.launcher_widgets.remove(Widget::RecentCommand);
+    assert!(app.settings.launcher_widgets.contains(ext.clone()), "managing native cards keeps persisted extension entries");
+    assert_eq!(app.settings.launcher_widgets.as_slice(), &[ext, WidgetRef::native(Widget::Notes)]);
 }
 
 #[test]
