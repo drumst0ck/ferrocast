@@ -17,7 +17,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub const SHELL_RADIUS: f32 = 24.0;
-pub const HEADER_H: f32 = 96.0;
+pub const TOP_PAD: f32 = 14.0;
+pub const SEARCH_H: f32 = 44.0;
+pub const HEADER_H: f32 = TOP_PAD * 2.0 + SEARCH_H;
 pub const TILE_H: f32 = 160.0;
 pub const GAP: f32 = 12.0;
 pub const INSET: f32 = 18.0;
@@ -25,10 +27,6 @@ pub const BOTTOM_INSET: f32 = 13.0;
 pub const TILE_RADIUS: f32 = 16.0;
 pub const HINT_GAP: f32 = 9.0;
 pub const HINT_H: f32 = 16.0;
-pub const TOP_PAD: f32 = 14.0;
-pub const UTILITY_H: f32 = 28.0;
-pub const SEARCH_GAP: f32 = 10.0;
-pub const SEARCH_H: f32 = 44.0;
 const DOTS_SIZE: f32 = 26.0;
 const DRAG_THRESHOLD: f32 = 4.0;
 const MENU_W: f32 = 236.0;
@@ -47,27 +45,21 @@ const CONTENT_BOTTOM_PAD: f32 = 11.0;
 const WORK_START_HOUR: u32 = 9;
 const WORK_END_HOUR: u32 = 18;
 
-/// Utility row, vector mark and search box of the compact two-row header.
+/// Single search row and the brand mark inside it in the compact header.
 #[derive(Clone, Copy, Debug)]
 pub struct HeaderLayout {
-    pub utility: Rect,
     pub mark: Rect,
     pub search: Rect,
 }
 
-/// Header geometry inside `shell`: a utility row (mark, wordmark, usage, edit toggle) above a
-/// search row.
+/// Header geometry inside `shell`: one search bar row with the brand mark on its left.
 pub fn header_layout(shell: Rect) -> HeaderLayout {
-    let utility = Rect::from_min_size(
-        Pos2::new(shell.min.x + INSET, shell.min.y + TOP_PAD),
-        Vec2::new((shell.width() - 2.0 * INSET).max(0.0), UTILITY_H),
-    );
-    let mark = Rect::from_center_size(Pos2::new(utility.min.x + 13.0, utility.center().y), Vec2::splat(26.0));
     let search = Rect::from_min_size(
-        Pos2::new(shell.min.x + INSET, shell.min.y + TOP_PAD + UTILITY_H + SEARCH_GAP),
+        Pos2::new(shell.min.x + INSET, shell.min.y + TOP_PAD),
         Vec2::new((shell.width() - 2.0 * INSET).max(0.0), SEARCH_H),
     );
-    HeaderLayout { utility, mark, search }
+    let mark = Rect::from_center_size(Pos2::new(search.min.x + 12.0 + 13.0, search.center().y), Vec2::splat(26.0));
+    HeaderLayout { mark, search }
 }
 
 #[derive(Clone, Debug)]
@@ -329,7 +321,7 @@ pub fn row_count(widget_count: usize) -> usize {
     }
 }
 
-/// Height of the compact shell: the two-row header, the tile rows, the footer hint and insets.
+/// Height of the compact shell: the single search row header, the tile rows, the footer hint and insets.
 pub fn shell_height(widget_count: usize) -> f32 {
     let rows = row_count(widget_count);
     if rows == 0 {
@@ -378,9 +370,7 @@ pub struct ChromeRects {
     pub logo: Rect,
     pub quick_ai: Rect,
     pub search: Rect,
-    pub search_icon: Rect,
     pub usage: Rect,
-    pub edit_toggle: Rect,
 }
 
 /// Obsidian Glass colours derived for the compact home only (Settings and other chrome keep the
@@ -1052,6 +1042,9 @@ fn draw_widget_menu(
         );
         p.rect_stroke(menu_rect, 14.0, Stroke::new(1.0, g.panel_border), StrokeKind::Inside);
     }
+    // The menu sits over the single-row header: its surface claims clicks that miss an enabled
+    // row too, so a disabled row never falls through to the search field or Quick AI behind it.
+    ui.interact(menu_rect, Id::new(("widget-menu-surface", open_widget)), Sense::click());
     let mut chosen = None;
     let mut y = menu_rect.min.y + MENU_PAD;
     let focus_pending = ui.ctx().data(|d| d.get_temp::<bool>(menu_focus_pending_id())).unwrap_or(false);
@@ -1283,9 +1276,7 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
             logo: Rect::NOTHING,
             quick_ai: Rect::NOTHING,
             search: Rect::NOTHING,
-            search_icon: Rect::NOTHING,
             usage: Rect::NOTHING,
-            edit_toggle: Rect::NOTHING,
             hint: None,
             tiles: vec![],
             dots: vec![],
@@ -1390,9 +1381,9 @@ fn draw_hint(ui: &Ui, g: &Glass, shell: Rect, layout: &HomeLayout, state: &HomeS
     }
     let rect = Rect::from_min_size(Pos2::new(shell.min.x, bottom + HINT_GAP), Vec2::new(shell.width(), HINT_H));
     let text = if state.edit {
-        tr("Edit mode · drag a tile or use its move buttons to reorder")
+        tr("Edit mode · drag a tile or use its move buttons to reorder · Esc exits")
     } else {
-        tr("Use … for options and Edit widgets to reorder")
+        tr("Use … for options · Edit widgets in Settings")
     };
     let color = if state.edit { g.text2 } else { g.text3 };
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, text.as_ref(), FontId::proportional(10.5), color);
@@ -3817,9 +3808,7 @@ pub fn record_chrome(ctx: &Context, chrome: ChromeRects) {
                 logo: chrome.logo,
                 quick_ai: chrome.quick_ai,
                 search: chrome.search,
-                search_icon: chrome.search_icon,
                 usage: chrome.usage,
-                edit_toggle: chrome.edit_toggle,
                 hint: None,
                 tiles: vec![],
                 dots: vec![],
@@ -3871,9 +3860,7 @@ pub struct HomeHook {
     pub logo: Rect,
     pub quick_ai: Rect,
     pub search: Rect,
-    pub search_icon: Rect,
     pub usage: Rect,
-    pub edit_toggle: Rect,
     pub hint: Option<Rect>,
     pub tiles: Vec<(Widget, Rect)>,
     pub dots: Vec<(Widget, Rect)>,

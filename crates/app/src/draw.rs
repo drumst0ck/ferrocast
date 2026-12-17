@@ -2192,9 +2192,7 @@ impl App {
             let text2 = if gd { Color32::from_rgb(184, 188, 199) } else { Color32::from_rgb(74, 77, 86) };
             let text3 = if gd { Color32::from_rgb(144, 150, 164) } else { Color32::from_rgb(104, 108, 118) };
             let border = if gd { Color32::from_white_alpha(22) } else { Color32::from_black_alpha(22) };
-            let border_hot = if gd { Color32::from_white_alpha(48) } else { Color32::from_black_alpha(48) };
             let chrome = if gd { Color32::from_white_alpha(20) } else { Color32::from_black_alpha(14) };
-            let chrome_hot = if gd { Color32::from_white_alpha(34) } else { Color32::from_black_alpha(24) };
             let accent_text = if gd { Color32::from_rgb(255, 201, 205) } else { Color32::from_rgb(163, 36, 48) };
             let accent_soft =
                 if gd { Color32::from_rgba_unmultiplied(240, 83, 95, 38) } else { Color32::from_rgba_unmultiplied(240, 83, 95, 30) };
@@ -2202,27 +2200,7 @@ impl App {
                 if gd { Color32::from_rgba_unmultiplied(240, 83, 95, 98) } else { Color32::from_rgba_unmultiplied(216, 58, 72, 90) };
             let search_bg = if gd { Color32::from_white_alpha(18) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 205) };
 
-            // ---- utility row: vector mark + wordmark, usage pill and edit toggle
-            let no_widgets = self.settings.launcher_widgets.is_empty();
-            let edit_on = self.widget_runtime.edit && !no_widgets;
-            let edit_label = if no_widgets {
-                tr("Manage widgets…").into_owned()
-            } else if edit_on {
-                tr("Done").into_owned()
-            } else {
-                tr("Edit widgets").into_owned()
-            };
-            let edit_font = FontId::proportional(12.0);
-            let edit_rect = if no_widgets {
-                let edit_label_w = ui.painter().layout_no_wrap(edit_label.clone(), edit_font.clone(), text).size().x;
-                let edit_w = 10.0 + 13.0 + 6.0 + edit_label_w + 10.0;
-                Rect::from_min_max(
-                    Pos2::new(h.utility.max.x - edit_w, h.utility.center().y - 14.0),
-                    Pos2::new(h.utility.max.x, h.utility.center().y + 14.0),
-                )
-            } else {
-                Rect::from_min_size(Pos2::new(h.utility.max.x - 28.0, h.utility.center().y - 14.0), Vec2::splat(28.0))
-            };
+            // ---- single search row: brand mark inside the bar, usage pill and Quick AI
             let usage_text = trf(
                 "{count} of {max}",
                 &[
@@ -2233,73 +2211,6 @@ impl App {
             let usage_font = FontId::proportional(11.0);
             let usage_text_w = ui.painter().layout_no_wrap(usage_text.clone(), usage_font.clone(), text3).size().x;
             let usage_w = usage_text_w + 16.0;
-            let usage_rect =
-                Rect::from_min_size(Pos2::new(edit_rect.min.x - 10.0 - usage_w, h.utility.center().y - 11.0), Vec2::new(usage_w, 22.0));
-            let edit_resp =
-                ui.interact(edit_rect, Id::new("widget-edit-toggle"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-            edit_resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, edit_label.as_str()));
-            let edit_resp = edit_resp.on_hover_text(edit_label.as_str());
-            record_ctl(&ctx, "widget-edit-toggle", edit_resp.id, edit_rect, true);
-            {
-                let p = ui.painter();
-                paint_ferrocast_mark(p, h.mark);
-                p.text(
-                    Pos2::new(h.mark.max.x + 8.0, h.utility.center().y),
-                    Align2::LEFT_CENTER,
-                    "Ferrocast",
-                    FontId::proportional(14.0),
-                    text,
-                );
-                p.rect_filled(usage_rect, 11.0, chrome);
-                p.rect_stroke(usage_rect, 11.0, Stroke::new(1.0, border), StrokeKind::Inside);
-                p.text(usage_rect.center(), Align2::CENTER_CENTER, usage_text.as_str(), usage_font.clone(), text3);
-                let hot = edit_resp.hovered() || edit_resp.is_pointer_button_down_on();
-                if edit_on {
-                    p.rect_filled(edit_rect, 9.0, accent);
-                    p.rect_stroke(edit_rect, 9.0, Stroke::new(1.0, Color32::from_white_alpha(40)), StrokeKind::Inside);
-                } else {
-                    p.rect_filled(edit_rect, 9.0, if hot { chrome_hot } else { chrome });
-                    p.rect_stroke(edit_rect, 9.0, Stroke::new(1.0, if hot { border_hot } else { border }), StrokeKind::Inside);
-                }
-                let ink = if edit_on { Color32::from_rgb(24, 6, 9) } else { text };
-                if no_widgets {
-                    let c = Pos2::new(edit_rect.min.x + 10.0 + 6.5, edit_rect.center().y);
-                    for dx in [-3.2f32, 1.6] {
-                        for dy in [-3.2f32, 1.6] {
-                            p.rect_stroke(
-                                Rect::from_min_size(Pos2::new(c.x + dx - 1.5, c.y + dy - 1.5), Vec2::splat(3.0)),
-                                0.8,
-                                Stroke::new(1.1, ink),
-                                StrokeKind::Inside,
-                            );
-                        }
-                    }
-                    p.text(
-                        Pos2::new(edit_rect.min.x + 10.0 + 13.0 + 6.0, edit_rect.center().y),
-                        Align2::LEFT_CENTER,
-                        edit_label.as_str(),
-                        edit_font,
-                        ink,
-                    );
-                } else if edit_on {
-                    paint_check_mark(p, edit_rect.center(), 13.0, ink);
-                } else {
-                    paint_pencil(p, edit_rect.center(), 13.0, ink);
-                }
-            }
-            if edit_resp.clicked() {
-                if no_widgets {
-                    launcher_widgets::clear_widget_interaction(&ctx);
-                    self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 0usize));
-                    self.push(View::Settings);
-                } else {
-                    self.widget_runtime.edit = !self.widget_runtime.edit;
-                    launcher_widgets::clear_widget_interaction(&ctx);
-                }
-                ctx.request_repaint();
-            }
-
-            // ---- search row: icon, existing focused search TextEdit, accent-tinted Quick AI
             let quick_label = tr("Quick AI").into_owned();
             let key_label = "⌘↵";
             let quick_font = FontId::proportional(11.5);
@@ -2311,10 +2222,11 @@ impl App {
             };
             let right_edge = badge_geo.as_ref().map_or(h.search.max.x - 7.0, |(_, r)| r.min.x - 8.0);
             let quick_rect = Rect::from_min_size(Pos2::new(right_edge - quick_w, h.search.center().y - 15.0), Vec2::new(quick_w, 30.0));
-            let search_icon_rect = Rect::from_center_size(Pos2::new(h.search.min.x + 13.0 + 8.0, h.search.center().y), Vec2::splat(16.0));
+            let usage_rect =
+                Rect::from_min_size(Pos2::new(quick_rect.min.x - 8.0 - usage_w, h.search.center().y - 11.0), Vec2::new(usage_w, 22.0));
             let input_rect = Rect::from_min_max(
-                Pos2::new(search_icon_rect.max.x + 9.0, h.search.min.y + 8.0),
-                Pos2::new((quick_rect.min.x - 8.0).max(search_icon_rect.max.x + 60.0), h.search.max.y - 8.0),
+                Pos2::new(h.mark.max.x + 10.0, h.search.min.y + 8.0),
+                Pos2::new((usage_rect.min.x - 8.0).max(h.mark.max.x + 60.0), h.search.max.y - 8.0),
             );
             let search_focused = ctx.memory(|m| m.has_focus(Id::new("search")));
             {
@@ -2331,7 +2243,10 @@ impl App {
                     let width = if badge_geo.is_some() { 1.5 } else { 1.0 };
                     p.rect_stroke(h.search, 14.0, Stroke::new(width, accent.gamma_multiply(0.55)), StrokeKind::Inside);
                 }
-                paint_magnifier(p, search_icon_rect.center(), text3);
+                paint_ferrocast_mark(p, h.mark);
+                p.rect_filled(usage_rect, 11.0, chrome);
+                p.rect_stroke(usage_rect, 11.0, Stroke::new(1.0, border), StrokeKind::Inside);
+                p.text(usage_rect.center(), Align2::CENTER_CENTER, usage_text.as_str(), usage_font.clone(), text3);
             }
             ui.scope_builder(UiBuilder::new().max_rect(input_rect), |ui| {
                 // egui paints TextEdit hints with weak_text_color: make the compact hint readable
@@ -2394,9 +2309,7 @@ impl App {
                     logo: h.mark,
                     quick_ai: quick_rect,
                     search: h.search,
-                    search_icon: search_icon_rect,
                     usage: usage_rect,
-                    edit_toggle: edit_rect,
                 },
             );
         } else if !own_bar {
@@ -7469,6 +7382,8 @@ impl App {
         }
         let mut weather_city_changed = false;
         let mut weather_save = false;
+        let mut edit_widgets_act = false;
+        let edit_mode_active = self.widget_runtime.edit;
         let mut reset_req: Option<usize> = None;
         let themes_all = self.custom_themes.clone();
         let active_theme = self.active_theme().cloned();
@@ -7904,6 +7819,19 @@ impl App {
                         ui.add_space(14.0);
                         section(ui, pal, "Launcher widgets");
                         group(ui, pal, |ui| {
+                            if !s.launcher_widgets.is_empty() {
+                                row(
+                                    ui,
+                                    pal,
+                                    "Widget order",
+                                    "Drag widgets to reorder them, or use the move buttons. Esc leaves edit mode.",
+                                    |ui| {
+                                        if edit_widgets_btn(ui, pal, edit_mode_active) {
+                                            edit_widgets_act = true;
+                                        }
+                                    },
+                                );
+                            }
                             for widget in launcher_widget_rows(&s.launcher_widgets) {
                                 let selected = s.launcher_widgets.iter().position(|w| *w == widget);
                                 match selected {
@@ -7935,7 +7863,7 @@ impl App {
                             }
                         });
                         ui.add_space(10.0);
-                        note(ui, pal, "Shown under the search bar while Compact mode is on. Add, remove or reorder the cards here. Use Edit widgets to drag tiles or move them with the move buttons; each tile's … menu holds its options. Up to four widgets are shown at once.");
+                        note(ui, pal, "Shown under the search bar while Compact mode is on. Add, remove or reorder the cards here. Use Edit widgets to drag tiles or move them with the move buttons; each tile's … menu holds its options. Press Esc in the launcher to leave edit mode. Up to four widgets are shown at once.");
                         ui.add_space(14.0);
                         section(ui, pal, "Weather");
                         {
@@ -9227,7 +9155,20 @@ impl App {
         if s.ai_provider != self.settings.ai_provider {
             ctx.data_mut(|d| d.remove::<bool>(Id::new("ai_has_key")));
         }
+        if edit_widgets_act && !edit_mode_active {
+            // widgets only show in the compact launcher: entering edit mode brings it back at once
+            s.compact_mode = true;
+        }
         self.commit_settings_debounced(s);
+        if edit_widgets_act {
+            self.widget_runtime.edit = !edit_mode_active;
+            launcher_widgets::clear_widget_interaction(&ctx);
+            self.reset_to_root();
+            ctx.request_repaint();
+        } else if self.widget_runtime.edit && self.settings.launcher_widgets.is_empty() {
+            self.widget_runtime.edit = false;
+            launcher_widgets::clear_widget_interaction(&ctx);
+        }
         if weather_city_changed || weather_save {
             self.widget_runtime.city_draft = Some(weather_city.clone());
         }
@@ -10177,15 +10118,6 @@ fn paint_ferrocast_mark(p: &egui::Painter, rect: Rect) {
     p.circle_filled(Pos2::new(rect.min.x + 19.4 * scale, rect.min.y + 19.1 * scale), 1.5 * scale, Color32::from_white_alpha(230));
 }
 
-fn paint_magnifier(p: &egui::Painter, center: Pos2, color: Color32) {
-    let s = 16.0 / 20.0;
-    p.circle_stroke(Pos2::new(center.x - 1.4 * s, center.y - 1.4 * s), 5.4 * s, Stroke::new(1.6, color));
-    p.line_segment(
-        [Pos2::new(center.x + 2.7 * s, center.y + 2.7 * s), Pos2::new(center.x + 7.0 * s, center.y + 7.0 * s)],
-        Stroke::new(1.6, color),
-    );
-}
-
 fn paint_sparkle(p: &egui::Painter, center: Pos2, size: f32, color: Color32) {
     let r = size / 2.0;
     let star = |cx: f32, cy: f32, radius: f32| {
@@ -10382,6 +10314,40 @@ fn devices_chip(state: &crate::record_ctl::DevicesState) -> (StatusKind, String)
             (StatusKind::Ok, format!("{} · {}", plural(d.cameras.len(), "camera"), plural(d.microphones.len(), "microphone")))
         }
     }
+}
+
+/// Settings control for widget edit mode: a pencil with the localized Edit widgets label, or an
+/// accent check mark with Done while edit mode is active. Returns true when clicked.
+fn edit_widgets_btn(ui: &mut Ui, pal: &Palette, editing: bool) -> bool {
+    let label = if editing { tr("Done") } else { tr("Edit widgets") }.into_owned();
+    let font = FontId::proportional(12.5);
+    let g = ui.painter().layout_no_wrap(label.clone(), font.clone(), pal.text);
+    let w = 12.0 + 14.0 + 6.0 + g.size().x + 12.0;
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label.as_str()));
+    let resp = resp.on_hover_text(label.as_str());
+    record_ctl(ui.ctx(), "settings-edit-widgets", resp.id, r, ui.is_enabled());
+    focus_ring(ui, pal, &resp, r);
+    record_text(ui.ctx(), pal, "button", pal.text, &[pal.field, pal.lift(1.6)], ui.opacity());
+    let p = ui.painter();
+    let (fill, ink) = if editing {
+        (pal.accent, pal.on_accent)
+    } else if resp.hovered() {
+        (pal.sel, pal.text)
+    } else {
+        (pal.lift(1.6), pal.text)
+    };
+    p.rect_filled(r, 7.0, fill);
+    p.rect_stroke(r, 7.0, Stroke::new(1.0, if editing { pal.accent } else { pal.border }), StrokeKind::Inside);
+    let icon_c = Pos2::new(r.min.x + 12.0 + 7.0, r.center().y);
+    if editing {
+        paint_check_mark(p, icon_c, 13.0, ink);
+    } else {
+        paint_pencil(p, icon_c, 13.0, ink);
+    }
+    p.text(Pos2::new(r.min.x + 12.0 + 14.0 + 6.0, r.center().y), Align2::LEFT_CENTER, label.as_str(), font, ink);
+    resp.clicked()
 }
 
 fn small_btn(ui: &mut Ui, pal: &Palette, label: &str) -> bool {

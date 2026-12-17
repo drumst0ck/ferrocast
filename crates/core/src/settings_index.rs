@@ -32,6 +32,7 @@ pub const ENTRIES: &[Entry] = &[
         &["theme", "colours", "colors", "accent", "background", "import", "export", "duplicate", "editor", "contrast", "palette"],
     ),
     e(0, "Compact mode", &["minimal", "search bar", "small", "collapse", "widgets", "cards"]),
+    e(0, "Widget order", &["widget", "widgets", "launcher widgets", "edit widgets", "edit", "pencil", "drag", "reorder", "move", "cards"]),
     e(
         0,
         "Recent command",
