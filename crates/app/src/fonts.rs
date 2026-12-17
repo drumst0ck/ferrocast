@@ -82,7 +82,9 @@ pub(crate) fn faces(ctx: &Context) -> FacesState {
 /// The last failure loading this saved face, if any.
 pub(crate) fn load_error(ctx: &Context, preference: &str) -> Option<String> {
     let id = face_id(preference);
-    ctx.data(|d| d.get_temp::<(String, String)>(Id::new(LOAD_ERROR_KEY)).filter(|(failed, _)| failed == id).map(|(_, message)| message))
+    ctx.data_mut(|d| {
+        d.get_persisted::<(String, String)>(Id::new(LOAD_ERROR_KEY)).filter(|(failed, _)| failed == id).map(|(_, message)| message)
+    })
 }
 
 fn read_face(id: &str) -> Result<FontData, String> {
@@ -173,8 +175,8 @@ pub(crate) fn load(ctx: &Context, wide: bool, face: &str) {
     ensure_initialized(ctx);
     let id = face_id(face).to_string();
     let request = ctx.data_mut(|d| {
-        let next = d.get_temp::<u64>(Id::new(LOAD_REQUEST_KEY)).unwrap_or(0) + 1;
-        d.insert_temp(Id::new(LOAD_REQUEST_KEY), next);
+        let next = d.get_persisted::<u64>(Id::new(LOAD_REQUEST_KEY)).unwrap_or(0) + 1;
+        d.insert_persisted(Id::new(LOAD_REQUEST_KEY), next);
         d.remove_temp::<Vec<LoadedFonts>>(Id::new(LOAD_RESULT_KEY));
         next
     });
@@ -210,18 +212,18 @@ pub(crate) fn ensure_initialized(ctx: &Context) {
 pub(crate) fn apply_pending(ctx: &Context) {
     let results = ctx.data_mut(|d| d.remove_temp::<Vec<LoadedFonts>>(Id::new(LOAD_RESULT_KEY)));
     let Some(results) = results else { return };
-    let latest = ctx.data(|d| d.get_temp::<u64>(Id::new(LOAD_REQUEST_KEY))).unwrap_or(0);
+    let latest = ctx.data_mut(|d| d.get_persisted::<u64>(Id::new(LOAD_REQUEST_KEY))).unwrap_or(0);
     let Some(pending) = results.into_iter().filter(|r| r.request == latest).max_by_key(|r| r.request) else { return };
-    let applied = ctx.data(|d| d.get_temp::<u64>(Id::new(LOAD_APPLIED_KEY))).unwrap_or(0);
+    let applied = ctx.data_mut(|d| d.get_persisted::<u64>(Id::new(LOAD_APPLIED_KEY))).unwrap_or(0);
     if pending.request <= applied {
         return;
     }
     ctx.data_mut(|d| {
-        d.insert_temp(Id::new(LOAD_APPLIED_KEY), pending.request);
+        d.insert_persisted(Id::new(LOAD_APPLIED_KEY), pending.request);
         if let Some(error) = pending.error {
-            d.insert_temp(Id::new(LOAD_ERROR_KEY), (pending.id, error));
+            d.insert_persisted(Id::new(LOAD_ERROR_KEY), (pending.id, error));
         } else {
-            d.remove_temp::<(String, String)>(Id::new(LOAD_ERROR_KEY));
+            d.remove::<(String, String)>(Id::new(LOAD_ERROR_KEY));
         }
     });
     ctx.set_fonts(pending.definitions);
@@ -229,10 +231,10 @@ pub(crate) fn apply_pending(ctx: &Context) {
 
 #[cfg(test)]
 pub(crate) fn settled(ctx: &Context) -> bool {
-    let Some(latest) = ctx.data(|d| d.get_temp::<u64>(Id::new(LOAD_REQUEST_KEY))) else {
+    let Some(latest) = ctx.data_mut(|d| d.get_persisted::<u64>(Id::new(LOAD_REQUEST_KEY))) else {
         return true;
     };
-    let applied = ctx.data(|d| d.get_temp::<u64>(Id::new(LOAD_APPLIED_KEY))).unwrap_or(0);
+    let applied = ctx.data_mut(|d| d.get_persisted::<u64>(Id::new(LOAD_APPLIED_KEY))).unwrap_or(0);
     let pending = ctx.data(|d| d.get_temp::<Vec<LoadedFonts>>(Id::new(LOAD_RESULT_KEY)).is_some());
     applied >= latest && !pending
 }
@@ -313,6 +315,23 @@ mod tests {
         }
         assert!(settled(&ctx));
         assert!(load_error(&ctx, "Ferrocast-Test-Nonexistent-Font").is_none(), "a successful load clears the stale failure");
+    }
+
+    #[test]
+    fn font_load_request_survives_egui_frame_garbage_collection() {
+        let ctx = Context::default();
+        let missing = "Ferrocast-Test-Nonexistent-Font";
+        load(&ctx, false, missing);
+        for _ in 0..200 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |_ui| {});
+            out.textures_delta.clear();
+            apply_pending(&ctx);
+            if load_error(&ctx, missing).is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(load_error(&ctx, missing).is_some(), "worker failure is delivered despite egui frame GC");
     }
 
     #[test]
