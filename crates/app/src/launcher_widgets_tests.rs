@@ -3622,3 +3622,244 @@ fn markets_settings_search_and_all_seven_languages_render_localized_strings() {
         }
     });
 }
+
+// ---- T2: Markets background fetch runtime and bus integration
+
+thread_local! {
+    static MARKETS_FETCH_LOG: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn recording_markets_fetch(_bus: &crate::services::Bus, request: u64, config: MarketsConfig, _now: i64) {
+    MARKETS_FETCH_LOG.with(|l| {
+        l.borrow_mut().push(format!("markets fetch {request} {} {}", config.stocks.join(","), config.crypto.join(",")));
+    });
+}
+
+fn install_markets_fetch(app: &mut App) {
+    app.widget_runtime.markets.markets_fetch = Some(recording_markets_fetch);
+    MARKETS_FETCH_LOG.with(|l| l.borrow_mut().clear());
+}
+
+fn markets_fetch_log() -> Vec<String> {
+    MARKETS_FETCH_LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
+#[test]
+fn markets_tick_fetches_only_when_selected_or_detail_open() {
+    // Inactive: neither selected nor detail open never fetches.
+    let mut inactive = widget_app(Widgets::new([Widget::Notes]));
+    install_markets_fetch(&mut inactive);
+    inactive.widget_tick(Instant::now());
+    assert!(markets_fetch_log().is_empty(), "inactive Markets widget must not fetch");
+    assert_eq!(inactive.widget_runtime.markets.request, 0);
+    assert!(inactive.widget_runtime.markets.last_attempt.is_none());
+
+    // Detail open without the tile selected still fetches.
+    let mut detail = widget_app(Widgets::new([Widget::Notes]));
+    install_markets_fetch(&mut detail);
+    detail.widget_runtime.detail = Some(Widget::Markets);
+    detail.widget_tick(Instant::now());
+    assert_eq!(markets_fetch_log(), vec!["markets fetch 1 AAPL,MSFT,NVDA bitcoin,ethereum,solana".to_string()]);
+    assert_eq!(detail.widget_runtime.markets.request, 1);
+    assert!(detail.widget_runtime.markets.loading());
+
+    // Selected tile fetches on the first tick.
+    let mut selected = widget_app(Widgets::new([Widget::Markets]));
+    install_markets_fetch(&mut selected);
+    selected.widget_tick(Instant::now());
+    assert_eq!(markets_fetch_log(), vec!["markets fetch 1 AAPL,MSFT,NVDA bitcoin,ethereum,solana".to_string()]);
+    assert_eq!(selected.widget_runtime.markets.request, 1);
+    assert!(selected.widget_runtime.markets.loading());
+    assert!(selected.widget_runtime.markets.last_attempt.is_some());
+}
+
+#[test]
+fn markets_success_snapshot_renders_tile_and_detail() {
+    let now = 1_700_000_000;
+    let mut app = widget_app(Widgets::new([Widget::Markets]));
+    install_markets_fetch(&mut app);
+    freeze_home_now(&mut app, now);
+    app.widget_tick(Instant::now());
+    let request = app.widget_runtime.markets.request;
+    assert_eq!(markets_fetch_log().len(), 1);
+    app.bus.send(Msg::MarketsLoaded { request, result: Ok(markets_snapshot(now)) });
+    app.drain();
+    assert!(app.widget_runtime.markets.snapshot.is_some());
+    assert_eq!(app.widget_runtime.markets.error, None);
+    assert!(!app.widget_runtime.markets.loading());
+
+    let texts = compact_texts(&mut app, vec![]);
+    for want in ["Markets", "AAPL", "$190.25", "BTC", "$65,000.50"] {
+        assert!(has_text(&texts, want), "Markets tile missing `{want}`: {texts:?}");
+    }
+    open_detail(&mut app, Widget::Markets);
+    let texts = compact_texts(&mut app, vec![]);
+    for want in ["Stocks", "Crypto", "Apple Inc.", "Bitcoin", "$190.25", "$65,000.50"] {
+        assert!(has_text(&texts, want), "Markets detail missing `{want}`: {texts:?}");
+    }
+}
+
+#[test]
+fn markets_error_sets_state_and_retries_after_sixty_seconds() {
+    let mut app = widget_app(Widgets::new([Widget::Markets]));
+    install_markets_fetch(&mut app);
+    app.widget_tick(Instant::now());
+    let first_request = app.widget_runtime.markets.request;
+    let first_attempt = app.widget_runtime.markets.last_attempt.expect("attempt tracked");
+    assert_eq!(markets_fetch_log().len(), 1);
+
+    app.bus.send(Msg::MarketsLoaded { request: first_request, result: Err(MarketsError::Offline) });
+    app.drain();
+    assert_eq!(app.widget_runtime.markets.snapshot, None);
+    assert_eq!(app.widget_runtime.markets.error, Some(MarketsError::Offline));
+    assert!(!app.widget_runtime.markets.loading(), "error state is not loading");
+
+    app.widget_tick(first_attempt + Duration::from_secs(59));
+    assert!(markets_fetch_log().is_empty(), "no retry before the 60s error delay");
+    assert_eq!(app.widget_runtime.markets.request, first_request);
+
+    app.widget_tick(first_attempt + Duration::from_secs(60));
+    let log = markets_fetch_log();
+    assert_eq!(log.len(), 1, "retry starts after the 60s error delay: {log:?}");
+    assert_eq!(app.widget_runtime.markets.request, first_request + 1);
+    assert_eq!(app.widget_runtime.markets.error, None);
+    assert!(app.widget_runtime.markets.loading());
+}
+
+#[test]
+fn markets_snapshot_refreshes_after_five_minute_ttl() {
+    let now = 1_700_000_000;
+    let mut app = widget_app(Widgets::new([Widget::Markets]));
+    install_markets_fetch(&mut app);
+    freeze_home_now(&mut app, now);
+    app.widget_tick(Instant::now());
+    let first_request = app.widget_runtime.markets.request;
+    app.bus.send(Msg::MarketsLoaded { request: first_request, result: Ok(markets_snapshot(now)) });
+    app.drain();
+    let first_attempt = app.widget_runtime.markets.last_attempt.expect("attempt tracked");
+    assert!(app.widget_runtime.markets.snapshot.is_some());
+    let _ = markets_fetch_log();
+
+    app.widget_tick(first_attempt + Duration::from_secs(4 * 60 + 59));
+    assert!(markets_fetch_log().is_empty(), "cached snapshot is reused inside the 5m TTL");
+    assert_eq!(app.widget_runtime.markets.request, first_request);
+
+    app.widget_tick(first_attempt + Duration::from_secs(5 * 60));
+    let log = markets_fetch_log();
+    assert_eq!(log, vec!["markets fetch 2 AAPL,MSFT,NVDA bitcoin,ethereum,solana".to_string()]);
+    assert_eq!(app.widget_runtime.markets.request, first_request + 1);
+    assert!(app.widget_runtime.markets.snapshot.is_some(), "cached snapshot stays visible while refreshing");
+    assert_eq!(app.widget_runtime.markets.error, None);
+}
+
+#[test]
+fn markets_config_change_invalidates_and_ignores_stale_result() {
+    let now = 1_700_000_000;
+    let mut app = widget_app(Widgets::new([Widget::Markets]));
+    install_markets_fetch(&mut app);
+    freeze_home_now(&mut app, now);
+    app.widget_tick(Instant::now());
+    let old_request = app.widget_runtime.markets.request;
+    assert_eq!(markets_fetch_log().len(), 1);
+
+    assert!(app.markets_save_config("TSLA", "btc"));
+    assert!(markets_fetch_log().is_empty(), "saving only invalidates until the next tick");
+    assert_eq!(app.widget_runtime.markets.config_seen, None);
+    app.widget_tick(Instant::now());
+    let new_request = app.widget_runtime.markets.request;
+    assert!(new_request > old_request, "config change bumps the request id");
+    assert_eq!(markets_fetch_log(), vec![format!("markets fetch {new_request} TSLA bitcoin")], "next tick refetches with the saved config");
+
+    app.bus.send(Msg::MarketsLoaded { request: old_request, result: Ok(markets_snapshot(now)) });
+    app.drain();
+    assert!(app.widget_runtime.markets.snapshot.is_none(), "late response for old config is ignored");
+    assert!(app.widget_runtime.markets.loading(), "fresh request is still pending");
+
+    app.bus.send(Msg::MarketsLoaded { request: new_request, result: Ok(markets_snapshot(now + 60)) });
+    app.drain();
+    assert_eq!(app.widget_runtime.markets.snapshot.as_ref().map(|s| s.fetched_at), Some(now + 60));
+    assert_eq!(app.widget_runtime.markets.error, None);
+    assert!(!app.widget_runtime.markets.loading());
+}
+
+#[test]
+fn markets_manual_retry_bumps_request_and_ignores_stale_result() {
+    let now = 1_700_000_000;
+    let mut app = widget_app(Widgets::new([Widget::Markets]));
+    install_markets_fetch(&mut app);
+    freeze_home_now(&mut app, now);
+    app.widget_tick(Instant::now());
+    let old_request = app.widget_runtime.markets.request;
+    app.bus.send(Msg::MarketsLoaded { request: old_request, result: Err(MarketsError::RateLimited) });
+    app.drain();
+    assert_eq!(app.widget_runtime.markets.error, Some(MarketsError::RateLimited));
+    let _ = markets_fetch_log();
+
+    app.apply_home_action(lw::HomeAction::RetryMarkets);
+    assert_eq!(app.widget_runtime.markets.error, None);
+    assert_eq!(app.widget_runtime.markets.last_attempt, None);
+    assert!(app.widget_runtime.markets.request > old_request, "manual retry bumps the request id");
+    assert!(markets_fetch_log().is_empty(), "retry waits for the tick to start the fetch");
+
+    app.bus.send(Msg::MarketsLoaded { request: old_request, result: Ok(markets_snapshot(now)) });
+    app.drain();
+    assert!(app.widget_runtime.markets.snapshot.is_none(), "stale response after retry is ignored");
+
+    app.widget_tick(Instant::now());
+    let retry_request = app.widget_runtime.markets.request;
+    assert!(retry_request > old_request);
+    assert_eq!(
+        markets_fetch_log(),
+        vec![format!("markets fetch {retry_request} AAPL,MSFT,NVDA bitcoin,ethereum,solana")],
+        "manual retry refetches on the tick"
+    );
+    assert!(app.widget_runtime.markets.loading());
+    app.bus.send(Msg::MarketsLoaded { request: retry_request, result: Ok(markets_snapshot(now + 120)) });
+    app.drain();
+    assert_eq!(app.widget_runtime.markets.snapshot.as_ref().map(|s| s.fetched_at), Some(now + 120));
+    assert_eq!(app.widget_runtime.markets.error, None);
+}
+
+#[test]
+fn markets_save_and_reset_trigger_refetch() {
+    let now = 1_700_000_000;
+    let mut app = widget_app(Widgets::new([Widget::Markets]));
+    install_markets_fetch(&mut app);
+    freeze_home_now(&mut app, now);
+    app.widget_tick(Instant::now());
+    let first_request = app.widget_runtime.markets.request;
+    app.bus.send(Msg::MarketsLoaded { request: first_request, result: Ok(markets_snapshot(now)) });
+    app.drain();
+    let _ = markets_fetch_log();
+
+    // Saving a new configuration invalidates the cached snapshot and refetches on the next tick.
+    assert!(app.markets_save_config("tsla,nvda", "eth"));
+    assert_eq!(app.widget_runtime.markets.snapshot, None);
+    assert_eq!(app.widget_runtime.markets.error, None);
+    assert_eq!(app.widget_runtime.markets.last_attempt, None);
+    app.widget_tick(Instant::now());
+    let saved_request = app.widget_runtime.markets.request;
+    assert!(saved_request > first_request);
+    assert_eq!(markets_fetch_log(), vec![format!("markets fetch {saved_request} TSLA,NVDA ethereum")], "saved config is fetched");
+    app.flush_saves_now();
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.markets, MarketsConfig { stocks: vec!["TSLA".into(), "NVDA".into()], crypto: vec!["ethereum".into()] });
+
+    // Reset defaults invalidates and refetches with the default symbols.
+    app.markets_reset_defaults();
+    assert_eq!(app.widget_runtime.markets.config_seen, None);
+    assert_eq!(app.widget_runtime.markets.snapshot, None);
+    assert_eq!(app.widget_runtime.markets.last_attempt, None);
+    app.widget_tick(Instant::now());
+    let reset_request = app.widget_runtime.markets.request;
+    assert!(reset_request > saved_request);
+    assert_eq!(
+        markets_fetch_log(),
+        vec![format!("markets fetch {reset_request} AAPL,MSFT,NVDA bitcoin,ethereum,solana")],
+        "reset defaults refetches"
+    );
+    app.flush_saves_now();
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.markets, MarketsConfig::default());
+    assert_eq!(app.settings.markets, MarketsConfig::default());
+}

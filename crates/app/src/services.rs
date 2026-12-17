@@ -261,6 +261,11 @@ pub enum Msg {
         request: u64,
         result: Result<ferrocast_core::weather::Weather, ferrocast_core::weather::WeatherError>,
     },
+    /// Combined stocks and crypto snapshot fetched in the background (`request` drops stale answers).
+    MarketsLoaded {
+        request: u64,
+        result: Result<ferrocast_core::widgets::MarketsSnapshot, ferrocast_core::widgets::MarketsError>,
+    },
     /// Manual city resolved through Open-Meteo geocoding (`request` drops stale answers).
     WeatherResolved {
         request: u64,
@@ -1526,6 +1531,15 @@ pub fn spawn_weather_fetch(bus: Bus, request: u64, config: ferrocast_core::widge
     std::thread::spawn(move || {
         let result = ferrocast_core::weather::fetch_weather(&ferrocast_core::weather::CurlTransport, &config, now);
         bus.send(Msg::WeatherLoaded { request, result });
+    });
+}
+
+/// Fetch a combined markets snapshot for a saved configuration off the UI thread. Errors arrive as
+/// a typed result.
+pub fn spawn_markets_fetch(bus: Bus, request: u64, config: ferrocast_core::widgets::MarketsConfig, now: i64) {
+    std::thread::spawn(move || {
+        let result = ferrocast_core::markets::fetch_markets(&ferrocast_core::markets::CurlTransport, &config, now);
+        bus.send(Msg::MarketsLoaded { request, result });
     });
 }
 

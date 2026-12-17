@@ -117,6 +117,12 @@ pub struct MarketsRuntime {
     pub last_attempt: Option<Instant>,
     pub snapshot: Option<MarketsSnapshot>,
     pub error: Option<MarketsError>,
+    /// True while a fetch for `request` is in flight; ignored by the public `loading()` state.
+    pub(crate) in_flight: bool,
+    /// Set by an explicit retry so the next tick refetches immediately.
+    pub(crate) trigger: bool,
+    /// Injectable background fetch hook; None uses the real services thread.
+    pub(crate) markets_fetch: Option<fn(&crate::services::Bus, u64, MarketsConfig, i64)>,
 }
 
 impl MarketsRuntime {

@@ -2302,8 +2302,12 @@ impl App {
                 self.widget_tick(Instant::now());
             }
             HomeAction::RetryMarkets => {
-                self.widget_runtime.markets.last_attempt = None;
-                self.widget_runtime.markets.error = None;
+                let m = &mut self.widget_runtime.markets;
+                m.last_attempt = None;
+                m.error = None;
+                m.trigger = true;
+                m.in_flight = false;
+                m.request = m.request.wrapping_add(1);
             }
             HomeAction::ConnectCalendar => {
                 // Explicit connect: the helper may show the EventKit permission prompt here.
@@ -2380,6 +2384,10 @@ impl App {
         if needs_weather {
             self.weather_tick(now);
         }
+        let needs_markets = self.settings.launcher_widgets.contains(Widget::Markets) || detail == Some(Widget::Markets);
+        if needs_markets {
+            self.markets_tick(now);
+        }
         let needs_calendar = self.settings.launcher_widgets.iter().any(|w| matches!(w, Widget::MySchedule | Widget::NextEvent))
             || matches!(detail, Some(Widget::MySchedule | Widget::NextEvent));
         if needs_calendar {
@@ -2389,6 +2397,8 @@ impl App {
 
     const WEATHER_TTL: Duration = Duration::from_secs(30 * 60);
     const WEATHER_ERROR_RETRY: Duration = Duration::from_secs(60);
+    const MARKETS_TTL: Duration = Duration::from_secs(5 * 60);
+    const MARKETS_ERROR_RETRY: Duration = Duration::from_secs(60);
     const CALENDAR_TTL: Duration = Duration::from_secs(5 * 60);
     const CALENDAR_ERROR_RETRY: Duration = Duration::from_secs(60);
 
@@ -2431,6 +2441,49 @@ impl App {
         self.widget_runtime.weather.last_attempt = Some(Instant::now());
         let config = self.settings.weather.clone();
         (self.fx.weather_fetch)(&self.bus, request, config, now_secs());
+    }
+
+    fn markets_tick(&mut self, now: Instant) {
+        let cfg = self.settings.markets.clone();
+        if self.widget_runtime.markets.config_seen.as_ref() != Some(&cfg) {
+            self.widget_runtime.markets.config_seen = Some(cfg);
+            let m = &mut self.widget_runtime.markets;
+            m.in_flight = false;
+            m.error = None;
+            m.snapshot = None;
+            m.last_attempt = None;
+            m.trigger = false;
+        }
+        let m = &self.widget_runtime.markets;
+        if m.in_flight {
+            return;
+        }
+        let due = m.trigger
+            || match (m.last_attempt, m.error.is_some(), m.snapshot.is_some()) {
+                (None, _, _) => true,
+                (Some(t), true, _) => now.saturating_duration_since(t) >= Self::MARKETS_ERROR_RETRY,
+                (Some(t), false, true) => now.saturating_duration_since(t) >= Self::MARKETS_TTL,
+                (Some(t), false, false) => now.saturating_duration_since(t) >= Self::MARKETS_TTL,
+            };
+        if due {
+            self.start_markets_fetch();
+        }
+    }
+
+    fn start_markets_fetch(&mut self) {
+        let fetch = self.widget_runtime.markets.markets_fetch;
+        let m = &mut self.widget_runtime.markets;
+        m.request = m.request.wrapping_add(1);
+        let request = m.request;
+        m.in_flight = true;
+        m.trigger = false;
+        m.error = None;
+        m.last_attempt = Some(Instant::now());
+        let config = self.settings.markets.clone();
+        match fetch {
+            Some(fetch) => fetch(&self.bus, request, config, now_secs()),
+            None => services::spawn_markets_fetch(self.bus.clone(), request, config, now_secs()),
+        }
     }
 
     fn calendar_tick(&mut self, now: Instant) {
@@ -2516,6 +2569,8 @@ impl App {
         m.snapshot = None;
         m.error = None;
         m.last_attempt = None;
+        m.in_flight = false;
+        m.trigger = false;
         self.widget_runtime.markets_stocks_draft = None;
         self.widget_runtime.markets_crypto_draft = None;
     }
@@ -4829,6 +4884,20 @@ impl App {
                                 self.widget_runtime.weather.error = None;
                             }
                             Err(e) => self.widget_runtime.weather.error = Some(e),
+                        }
+                    }
+                }
+                Msg::MarketsLoaded { request, result } => {
+                    let current_config = self.settings.markets.clone();
+                    let m = &mut self.widget_runtime.markets;
+                    if request == m.request && m.config_seen.as_ref() == Some(&current_config) {
+                        m.in_flight = false;
+                        match result {
+                            Ok(snapshot) => {
+                                m.snapshot = Some(snapshot);
+                                m.error = None;
+                            }
+                            Err(e) => m.error = Some(e),
                         }
                     }
                 }
