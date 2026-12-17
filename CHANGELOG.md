@@ -6,6 +6,9 @@ Each entry is one bullet under a `###` category (`Added`, `Changed`, `Fixed`, `R
 
 ## [Unreleased]
 
+### Added
+- **Launcher fonts and text size**: choose an installed macOS font or adjust launcher text size from 80% to 150% in Settings → General. Search fields and result rows make room for taller fonts. (docs: /docs/launcher/settings/#launcher-text) #launcher #settings
+
 ## [0.11.0] - 2026-12-17
 
 ### Added

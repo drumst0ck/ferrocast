@@ -325,6 +325,51 @@ fn compact_home_condition_and_sizing_are_shared() {
 }
 
 #[test]
+fn compact_results_expand_the_search_bar_without_changing_the_shell() {
+    let mut app = compact_app();
+    app.settings.file_search_in_root = false;
+    app.frecency.record("builtin:timers", "", now_secs());
+    app.query = "tim".into();
+    assert_eq!(app.window_height(), ui::HEIGHT, "typing keeps the expanded window height");
+    let _ = compact_texts(&mut app, vec![]);
+    let base = lw::hook(&app.ctx).expect("compact typing header hook");
+    assert_eq!(base.search.height(), lw::SEARCH_H);
+    assert_eq!(base.header.height(), lw::HEADER_H);
+    let Some(face) = tall_installed_face() else {
+        eprintln!("no tall optional font installed: skipped compact expansion");
+        return;
+    };
+    let settings = Settings { launcher_font: face, launcher_text_percent: 150, ..app.settings.clone() };
+    app.commit_settings(settings);
+    let start = Instant::now();
+    loop {
+        let _ = compact_texts(&mut app, vec![]);
+        if crate::fonts::settled(&app.ctx) || start.elapsed() > Duration::from_secs(5) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let _ = compact_texts(&mut app, vec![]);
+    assert_eq!(app.window_height(), ui::HEIGHT, "compact typing shell height stays independent of the search bar");
+    let hook = lw::hook(&app.ctx).expect("compact typing header hook");
+    assert!(hook.search.height() > lw::SEARCH_H, "tall font expands the compact search bar: {:?}", hook.search);
+    assert_eq!(hook.header.height(), lw::TOP_PAD * 2.0 + hook.search.height());
+    assert!(hook.search.contains_rect(hook.logo), "brand mark stays inside the expanded bar");
+    assert!(hook.search.contains_rect(hook.usage), "usage pill stays inside the expanded bar");
+    assert!(hook.search.contains_rect(hook.quick_ai), "Quick AI stays inside the expanded bar");
+
+    // the widget home shell height is driven by its cards, never by the taller search bar
+    app.query.clear();
+    let _ = compact_texts(&mut app, vec![]);
+    let home = lw::hook(&app.ctx).expect("compact home hook");
+    assert_eq!(home.shell.height(), lw::shell_height(app.settings.launcher_widgets.len()));
+    assert_eq!(app.window_height(), lw::shell_height(app.settings.launcher_widgets.len()));
+    assert!(home.search.height() > lw::SEARCH_H, "compact home search bar also expands: {:?}", home.search);
+    assert!(home.search.height() <= lw::HEADER_H - lw::TOP_PAD, "compact home expansion stays inside the fixed header: {:?}", home.search);
+    assert!(home.search.contains_rect(home.logo) && home.search.contains_rect(home.usage) && home.search.contains_rect(home.quick_ai));
+}
+
+#[test]
 fn compact_home_renders_branded_header_focus_and_tiles() {
     let mut app = compact_app();
     app.frecency.record("builtin:timers", "", now_secs());
@@ -2962,7 +3007,7 @@ fn menu_and_drag_copy_is_translated_in_every_language() {
 fn save_widget_shot(dir: &std::path::Path, name: &str, app: &mut App, dark: bool, height: f32) {
     app.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
     app.ctx.set_pixels_per_point(2.0);
-    crate::app::load_fonts(&app.ctx, false);
+    crate::fonts::load_blocking(&app.ctx, false, crate::fonts::SYSTEM_FONT);
     let mut shot = super::shots::Shot::new();
     let size = Vec2::new(ui::WIDTH, height);
     let bg = if dark { Color32::from_gray(40) } else { Color32::from_gray(222) };
@@ -4136,4 +4181,26 @@ fn markets_save_and_reset_trigger_refetch() {
     let saved: Settings = app.store.load("settings.json");
     assert_eq!(saved.markets, MarketsConfig::default());
     assert_eq!(app.settings.markets, MarketsConfig::default());
+}
+
+#[test]
+fn compact_search_bar_expands_for_large_system_text_without_resizing_shell() {
+    let mut app = compact_app();
+    app.settings.file_search_in_root = false;
+    app.frecency.record("builtin:timers", "", now_secs());
+    app.query = "tim".into();
+    app.commit_settings(Settings { launcher_font: crate::fonts::SYSTEM_FONT.into(), launcher_text_percent: 150, ..app.settings.clone() });
+    let _ = compact_texts(&mut app, vec![]);
+    assert_eq!(app.window_height(), ui::HEIGHT);
+    let hook = lw::hook(&app.ctx).expect("compact typing header hook");
+    assert!(hook.search.height() > lw::SEARCH_H);
+    assert_eq!(hook.header.height(), lw::TOP_PAD * 2.0 + hook.search.height());
+    assert!(hook.search.contains_rect(hook.logo) && hook.search.contains_rect(hook.usage) && hook.search.contains_rect(hook.quick_ai));
+    app.query.clear();
+    let _ = compact_texts(&mut app, vec![]);
+    let home = lw::hook(&app.ctx).expect("compact home hook");
+    assert_eq!(home.shell.height(), lw::shell_height(app.settings.launcher_widgets.len()));
+    assert_eq!(app.window_height(), lw::shell_height(app.settings.launcher_widgets.len()));
+    assert!(home.search.height() > lw::SEARCH_H);
+    assert!(home.search.height() <= lw::HEADER_H - lw::TOP_PAD);
 }

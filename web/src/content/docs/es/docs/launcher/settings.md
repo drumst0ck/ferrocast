@@ -14,6 +14,12 @@ Ferrocast habla inglés, español, alemán, francés, portugués de Brasil, japo
 
 Para elegirlo tú, abre Ajustes → General → **Idioma** y selecciona Sistema o uno de los siete idiomas. Se aplica al instante, sin reiniciar, al lanzador, los Ajustes, el tour, el menú de la barra de menús y las notificaciones; la ventana de Notas cambia al reiniciar Ferrocast. La elección se guarda solo en este Mac: no se sincroniza con iCloud. Un texto sin traducir aparece en inglés. Los nombres que escribes (fragmentos, enlaces rápidos, notas, scripts) y los títulos de las extensiones de Raycast nunca se traducen.
 
+## Texto del lanzador
+
+En Ajustes → General, abre **Tipo de letra del lanzador** para buscar las fuentes instaladas en tu Mac. La lista incluye estilos individuales, como Negrita y Cursiva. Elige **Sistema** para la fuente predeterminada. Si una fuente guardada ya no está instalada o no se puede cargar, el selector la marca como no disponible y el lanzador usa la fuente del sistema hasta que elijas otra fuente o **Sistema**.
+
+**Tamaño del texto del lanzador** escala el texto del campo de búsqueda y de los resultados del 80 % al 150 %. El valor predeterminado es el 100 %. La barra de búsqueda y las filas de resultados se amplían para texto más alto.
+
 ## Qué puedes configurar
 
 - El atajo del lanzador (por defecto <kbd>⌥</kbd> <kbd>Space</kbd>) y atajos por comando. Un atajo necesita <kbd>⌘</kbd>, <kbd>⌥</kbd> o <kbd>⌃</kbd> (<kbd>⇧</kbd> solo no basta, salvo en las teclas F), y se rechaza el que ya usa otro comando.

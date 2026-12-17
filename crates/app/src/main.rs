@@ -5,6 +5,7 @@ mod clipboard_policy;
 mod editor_ctl;
 mod editor_export;
 mod editor_panels;
+mod fonts;
 #[cfg(test)]
 mod i18n_scan_tests;
 mod instance;

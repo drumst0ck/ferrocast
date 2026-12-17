@@ -285,6 +285,8 @@ pub struct Settings {
     /// Interface language: `"system"` (follow macOS) or a `crate::i18n::Lang` code. Local to this Mac.
     pub language: String,
     pub launcher_hotkey: String,
+    pub launcher_font: String,
+    pub launcher_text_percent: u16,
     pub theme: Theme,
     /// Name of the selected custom theme (see `themes.json`); `None` follows `theme`.
     pub custom_theme: Option<String>,
@@ -495,6 +497,8 @@ impl Default for Settings {
         Settings {
             language: "system".into(),
             launcher_hotkey: "Alt+Space".into(),
+            launcher_font: "System".into(),
+            launcher_text_percent: 100,
             theme: Theme::System,
             custom_theme: None,
             compact_mode: false,
@@ -965,6 +969,16 @@ mod tests {
     fn note_title() {
         let n = Note { id: "1".into(), text: "\n# Groceries\n- milk".into(), created: 0, modified: 0, pinned_at: None, deleted_at: None };
         assert_eq!(n.title(), "Groceries");
+    }
+
+    #[test]
+    fn launcher_typography_settings_default_and_round_trip() {
+        let old: Settings = serde_json::from_str(r#"{"launcher_hotkey":"Alt+Space"}"#).unwrap();
+        assert_eq!(old.launcher_font, "System");
+        assert_eq!(old.launcher_text_percent, 100);
+        let custom = Settings { launcher_font: "Menlo-Bold".into(), launcher_text_percent: 150, ..Settings::default() };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&custom).unwrap()).unwrap();
+        assert_eq!((back.launcher_font.as_str(), back.launcher_text_percent), ("Menlo-Bold", 150));
     }
 }
 

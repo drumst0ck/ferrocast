@@ -170,6 +170,7 @@ fn fixture() -> App {
         apple_langs: Default::default(),
         web_pending: None,
     };
+    crate::fonts::ensure_initialized(&app.ctx);
     app.rebuild();
     app
 }
@@ -1048,6 +1049,202 @@ fn render_mods(app: &mut App, mut events: Vec<Event>, modifiers: Modifiers) {
 
 fn key_event(key: Key) -> Event {
     Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }
+}
+
+/// Rendered text shapes with their painted rectangles.
+fn output_texts(output: &egui::FullOutput) -> Vec<(String, Rect)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+        match shape {
+            egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2()))),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    for s in &output.shapes {
+        walk(&s.shape, &mut out);
+    }
+    out
+}
+
+/// Top horizontal separator of the expanded launcher chrome (where the content starts).
+fn top_separator_y(output: &egui::FullOutput, width: f32) -> Option<f32> {
+    fn walk(shape: &egui::Shape, width: f32) -> Option<f32> {
+        match shape {
+            egui::Shape::LineSegment { points, .. }
+                if (points[0].y - points[1].y).abs() < 0.01
+                    && points[0].y > 1.0
+                    && points[0].y < ui::HEIGHT - ui::FOOTER_H - 1.0
+                    && points[0].x <= 1.0
+                    && points[1].x >= width - 1.0 =>
+            {
+                Some(points[0].y)
+            }
+            egui::Shape::Vec(v) => v.iter().find_map(|s| walk(s, width)),
+            _ => None,
+        }
+    }
+    output.shapes.iter().find_map(|s| walk(&s.shape, width))
+}
+
+fn render_sized(app: &mut App, width: f32, events: Vec<Event>) -> egui::FullOutput {
+    let input =
+        egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, ui::HEIGHT))), events, ..Default::default() };
+    let ctx = app.ctx.clone();
+    let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+    output.textures_delta.clear();
+    output
+}
+
+/// Render until background font work has delivered and activated its definitions before checking
+/// typography (`ctx.set_fonts` becomes active on the pass after it is called).
+fn settle_typography(app: &mut App, width: f32) -> egui::FullOutput {
+    let start = Instant::now();
+    loop {
+        render_sized(app, width, vec![]);
+        if crate::fonts::settled(&app.ctx) || start.elapsed() > Duration::from_secs(5) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    render_sized(app, width, vec![])
+}
+
+/// An installed optional face that is tall enough to expand the launcher rows and search bar.
+fn tall_installed_face() -> Option<String> {
+    let faces = ferrocast_macos::fonts::available_faces();
+    let candidates = [
+        "Zapfino",
+        "Apple Chancery",
+        "Papyrus",
+        "Noteworthy",
+        "Snell Roundhand",
+        "Bradley Hand",
+        "Trattatello",
+        "Marker Felt",
+        "Chalkduster",
+        "Savoye LET",
+    ];
+    for name in candidates {
+        if let Some(face) = faces.iter().find(|f| f.label.eq_ignore_ascii_case(name) || f.id.eq_ignore_ascii_case(name)) {
+            return Some(face.id.clone());
+        }
+    }
+    None
+}
+
+#[test]
+fn launcher_typography_fits_the_search_field_and_results() {
+    let mut app = fixture();
+    app.quicklinks.push(Quicklink::new("Type specimen", "https://example.invalid"));
+    app.quicklinks.push(Quicklink::new("Second specimen", "https://example.invalid"));
+    app.rebuild();
+    app.query = "specimen".into();
+    let tall = tall_installed_face();
+    let mut cases: Vec<(String, u16, f32, bool)> = vec![("System".into(), 100, ui::WIDTH, false)];
+    if ferrocast_macos::fonts::available_faces().iter().any(|f| f.id == "Menlo-Bold") {
+        cases.push(("Menlo-Bold".into(), 150, 600.0, false));
+    }
+    if let Some(tall) = tall {
+        cases.push((tall, 150, 600.0, true));
+    }
+
+    for (face, percent, width, expect_expanded) in cases {
+        let settings = Settings { launcher_font: face.clone(), launcher_text_percent: percent, ..app.settings.clone() };
+        app.commit_settings(settings);
+        let output = settle_typography(&mut app, width);
+        let bar_height = top_separator_y(&output, width).expect("search bar separator");
+        if expect_expanded {
+            assert!(bar_height > ui::SEARCH_H, "the tall font expands the search bar: {bar_height}");
+        } else {
+            assert_eq!(bar_height, ui::SEARCH_H, "the default font keeps the standard search bar");
+        }
+        let texts = output_texts(&output);
+        for (text, size) in [("specimen", 18.0), ("Type specimen", 14.0), ("Second specimen", 14.0)] {
+            let (_, bounds) =
+                texts.iter().find(|(t, _)| t == text).unwrap_or_else(|| panic!("missing rendered text {text} at {width} pt for {face}"));
+            if text == "specimen" {
+                assert!(bounds.bottom() <= bar_height, "{text}: {bounds:?} outside the search bar");
+            }
+            let shape = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == text => Some(t),
+                    _ => None,
+                })
+                .unwrap();
+            let font = &shape.galley.job.sections[0].format.font_id;
+            assert_eq!(*font, crate::fonts::search_font(&app.settings, size));
+            assert_eq!(font.size, size * f32::from(percent) / 100.0);
+        }
+        let first = texts.iter().find(|(t, _)| t == "Type specimen").unwrap().1.center().y;
+        let second = texts.iter().find(|(t, _)| t == "Second specimen").unwrap().1.center().y;
+        let gap = second - first;
+        assert!(gap >= ui::ROW_H - 0.5, "result rows never shrink: {gap} vs {}", ui::ROW_H);
+        if expect_expanded {
+            assert!(gap > ui::ROW_H, "taller font expands result rows: {gap}");
+        } else {
+            assert!((gap - ui::ROW_H).abs() <= 0.5, "default result rows keep ROW_H: {gap}");
+        }
+    }
+}
+
+#[test]
+fn a_saved_unavailable_face_falls_back_to_the_system_font() {
+    let mut app = fixture();
+    app.quicklinks.push(Quicklink::new("Type specimen", "https://example.invalid"));
+    app.rebuild();
+    app.query = "specimen".into();
+    let missing = "Ferrocast-Test-Nonexistent-Font";
+    let settings = Settings { launcher_font: missing.into(), launcher_text_percent: 130, ..app.settings.clone() };
+    app.commit_settings(settings);
+    let output = settle_typography(&mut app, ui::WIDTH);
+    let texts = output_texts(&output);
+    assert!(texts.iter().any(|(t, _)| t == "Type specimen"), "fallback still renders results: {texts:?}");
+    let size = 18.0 * 1.30;
+    let launcher = egui::FontId::new(size, egui::FontFamily::Name("launcher".into()));
+    let proportional = egui::FontId::proportional(size);
+    let (fallback_h, proportional_h) = app.ctx.fonts_mut(|f| (f.row_height(&launcher), f.row_height(&proportional)));
+    assert!(
+        (fallback_h - proportional_h).abs() <= 0.01,
+        "unavailable saved face falls back to the system font: {fallback_h} vs {proportional_h}"
+    );
+    assert_eq!(app.settings.launcher_font, missing, "the saved id is preserved for the picker's unavailable state");
+}
+
+#[test]
+fn launcher_typography_settings_persist_in_settings_json() {
+    let mut app = fixture();
+    let mut s = app.settings.clone();
+    s.launcher_font = "Menlo-Bold".into();
+    s.launcher_text_percent = 150;
+    app.commit_settings(s.clone());
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!((saved.launcher_font.as_str(), saved.launcher_text_percent), ("Menlo-Bold", 150));
+    let loaded = app.store.load_all().settings;
+    assert_eq!((loaded.launcher_font.as_str(), loaded.launcher_text_percent), ("Menlo-Bold", 150));
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn non_list_views_do_not_reuse_a_tall_list_search_height() {
+    let Some(face) = tall_installed_face() else {
+        eprintln!("no tall optional font installed: skipped");
+        return;
+    };
+    let mut app = fixture();
+    app.query = "tim".into();
+    let settings = Settings { launcher_font: face, launcher_text_percent: 150, ..app.settings.clone() };
+    app.commit_settings(settings);
+    let list = settle_typography(&mut app, ui::WIDTH);
+    let list_bar = top_separator_y(&list, ui::WIDTH).expect("list search bar separator");
+    assert!(list_bar > ui::SEARCH_H, "the tall list search bar expands: {list_bar}");
+    app.query.clear();
+    app.stack = vec![View::Root, View::Settings];
+    let form = render_sized(&mut app, ui::WIDTH, vec![]);
+    let form_bar = top_separator_y(&form, ui::WIDTH).expect("settings search bar separator");
+    assert_eq!(form_bar, ui::SEARCH_H, "a form view keeps the standard search bar, never the list height");
 }
 
 fn open_wheel(app: &mut App, kind: ferrocast_core::wheel::WheelKind, n_files: usize) {
@@ -7254,7 +7451,7 @@ fn every_settings_text_field_and_combo_goes_through_the_field_helper() {
     use ferrocast_core::models::AiProvider as P;
     // (tab, chat provider, translate provider) -> expected (text fields, combos, drag fields)
     let cases: [(usize, P, Option<P>, usize, usize, usize); 16] = [
-        (0, P::OpenAiCompatible, None, 1, 2, 0),
+        (0, P::OpenAiCompatible, None, 1, 4, 0),
         (1, P::OpenAiCompatible, None, 3, 0, 0),
         (2, P::OpenAiCompatible, None, 0, 1, 0),
         (3, P::OpenAiCompatible, None, 0, 0, 0),
@@ -7707,6 +7904,17 @@ fn sd3_every_drawn_row_is_indexed_and_every_entry_is_drawn() {
     for e in ENTRIES {
         assert!(drawn.iter().any(|(t, n)| *t == e.tab && n == e.title), "index entry {:?} (tab {}) is never drawn", e.title, e.tab);
     }
+}
+
+#[test]
+fn general_settings_index_follows_the_draw_order() {
+    use ferrocast_core::settings_index::ENTRIES;
+    let mut app = settings_app(0, egui::ThemePreference::Dark);
+    settle(&mut app);
+    let drawn: Vec<String> = drawn_rows(&app).into_iter().filter(|(t, _)| *t == 0).map(|(_, n)| n).collect();
+    let indexed: Vec<&str> = ENTRIES.iter().filter(|e| e.tab == 0).map(|e| e.title).collect();
+    assert!(!drawn.is_empty());
+    assert_eq!(indexed, drawn, "General rows are indexed in the order they are drawn");
 }
 
 #[test]
@@ -8172,6 +8380,8 @@ fn sd4_scrambled() -> Settings {
     use ferrocast_core::models::{Retention, Theme, TranslateOutput, UpdateInstall};
     let mut s = Settings::default();
     s.launcher_hotkey = "Ctrl+Shift+K".into();
+    s.launcher_font = "Georgia".into();
+    s.launcher_text_percent = 130;
     s.theme = Theme::Dark;
     s.custom_theme = Some("Ocean".into());
     s.compact_mode = true;

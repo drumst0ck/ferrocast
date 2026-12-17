@@ -14,6 +14,12 @@ Ferrocast speaks English, Spanish, German, French, Brazilian Portuguese, Japanes
 
 To choose one yourself, open Settings → General → **Language** and pick System or one of the seven languages. It applies at once, with no restart, to the launcher, Settings, the tour, the menu bar menu and notifications; the Notes window changes after you restart Ferrocast. The choice is kept on this Mac only: it is not synced with iCloud. A text that is not translated yet shows in English. Names you type (snippets, quicklinks, notes, scripts) and the titles of Raycast extensions are never translated.
 
+## Launcher text
+
+In Settings → General, open **Launcher font** to search the fonts installed on your Mac. The list includes individual styles, such as Bold and Italic. Choose **System** for the default font. If a saved font is no longer installed or cannot be loaded, the picker marks it as unavailable and the launcher uses the system font until you choose another font or **System**.
+
+**Launcher text size** scales the search field and result text from 80% to 150%. The default is 100%. The search bar and result rows expand for taller text.
+
 ## What you can set
 
 - The launcher hotkey (default <kbd>⌥</kbd> <kbd>Space</kbd>) and per-command hotkeys. A hotkey needs <kbd>⌘</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd> (<kbd>⇧</kbd> alone is not enough, except on F keys), and one already used by another command is refused.

@@ -304,6 +304,8 @@ fn every_english_sentence_in_the_code_has_a_translation() {
         "Ferrocast launcher",
         "Ferrocast Notes",
         "Hello World",
+        // font family names come from the system
+        "Courier New",
         // text from the operating system
         "Connection refused",
         "Failed to connect",

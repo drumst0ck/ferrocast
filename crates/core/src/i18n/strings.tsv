@@ -359,6 +359,7 @@ Corners	Esquinas	Ecken	Coins	Cantos	角	圆角
 Could not change login item: {e}	No se pudo cambiar el elemento de inicio: {e}	Anmeldeobjekt konnte nicht geändert werden: {e}	Impossible de modifier l’élément d’ouverture : {e}	Não foi possível alterar o item de login: {e}	ログイン項目を変更できませんでした:{e}	无法更改登录项:{e}
 Could not export the theme: {e}	No se pudo exportar el tema: {e}	Das Thema konnte nicht exportiert werden: {e}	Impossible d’exporter le thème : {e}	Não foi possível exportar o tema: {e}	テーマを書き出せませんでした:{e}	无法导出主题:{e}
 Could not kill {name}	No se pudo finalizar {name}	{name} konnte nicht beendet werden	Impossible d’arrêter {name}	Não foi possível encerrar {name}	{name}を終了できませんでした	无法结束 {name}
+Could not load the font list.	No se pudo cargar la lista de fuentes.	Die Schriftliste konnte nicht geladen werden.	Impossible de charger la liste des polices.	Não foi possível carregar a lista de fontes.	フォント一覧を読み込めませんでした。	无法加载字体列表。
 Could not locate the running app	No se pudo localizar la app en ejecución	Die laufende App wurde nicht gefunden	Impossible de localiser l’app en cours d’exécution	Não foi possível localizar o app em execução	実行中のAppが見つかりませんでした	找不到正在运行的 App
 Could not open a terminal: {e}	No se pudo abrir un terminal: {e}	Terminal konnte nicht geöffnet werden: {e}	Impossible d’ouvrir un terminal : {e}	Não foi possível abrir um terminal: {e}	ターミナルを開けませんでした:{e}	无法打开“终端”:{e}
 Could not open: {e}	No se pudo abrir: {e}	Öffnen nicht möglich: {e}	Impossible d’ouvrir : {e}	Não foi possível abrir: {e}	開けませんでした:{e}	无法打开:{e}
@@ -558,6 +559,7 @@ Follow cursor	Seguir el cursor	Zeiger folgen	Suivre le curseur	Seguir o cursor	�
 Follow face	Seguir la cara	Gesicht folgen	Suivre le visage	Seguir o rosto	顔を追従	跟随面部
 Follow the system, or force dark or light.	Sigue el sistema o fuerza el modo oscuro o claro.	Folgt dem System oder erzwingt „Dunkel“ oder „Hell“.	Suit le système, ou force le mode sombre ou clair.	Segue o sistema ou força o modo escuro ou claro.	システムに合わせるか、ダークまたはライトに固定します。	跟随系统,或强制使用深色或浅色。
 Following the cursor.	Siguiendo el cursor.	Folgt dem Zeiger.	Suit le curseur.	Seguindo o cursor.	カーソルを追従します。	跟随光标。
+Font for search fields and result text.	Tipo de letra de los campos de búsqueda y del texto de los resultados.	Schriftart für Suchfelder und Ergebnistext.	Police des champs de recherche et du texte des résultats.	Fonte dos campos de busca e do texto dos resultados.	検索欄と検索結果のフォントです。	搜索框和搜索结果文字的字体。
 Food & Drink	Comida y bebida	Essen & Trinken	Nourriture et boissons	Comida e bebida	食べ物と飲み物	食物与饮料
 Force Kill Process	Forzar finalización del proceso	Prozess sofort beenden	Forcer l’arrêt du processus	Forçar encerramento do processo	プロセスを強制終了	强制结束进程
 Force Quit Application	Forzar salida de la aplicación	Programm sofort beenden	Forcer à quitter l’application	Forçar encerramento do aplicativo	アプリケーションを強制終了	强制退出应用程序
@@ -664,7 +666,9 @@ Last Third	Último tercio	Letztes Drittel	Dernier tiers	Último terço	最後の
 Last Two Thirds	Últimos dos tercios	Letzte zwei Drittel	Deux derniers tiers	Últimos dois terços	最後の2/3	后三分之二
 Later	Más tarde	Später	Plus tard	Mais tarde	後で	稍后
 Launch at login	Abrir al iniciar sesión	Beim Anmelden starten	Ouvrir à l’ouverture de session	Abrir ao iniciar sessão	ログイン時に開く	登录时打开
+Launcher font	Tipo de letra del lanzador	Schriftart des Launchers	Police du lanceur	Fonte do lançador	ランチャーのフォント	启动器字体
 Launcher hotkey	Atajo del lanzador	Kurzbefehl für den Launcher	Raccourci du lanceur	Atalho do lançador	ランチャーのショートカット	启动器快捷键
+Launcher text size	Tamaño del texto del lanzador	Textgröße des Launchers	Taille du texte du lanceur	Tamanho do texto do lançador	ランチャーの文字サイズ	启动器文字大小
 Layout	Diseño	Layout	Disposition	Layout	レイアウト	布局
 Layout {layout}: {name}	Diseño {layout}: {name}	Layout {layout}: {name}	Disposition {layout} : {name}	Layout {layout}: {name}	レイアウト{layout}:{name}	布局 {layout}:{name}
 Left Half	Mitad izquierda	Linke Hälfte	Moitié gauche	Metade esquerda	左半分	左半部分
@@ -686,6 +690,7 @@ Listed by Anthropic once a key is saved. Pick one, or Custom… to type an id.	L
 Listed by the server. Pick one, or Custom… to type a name.	Lista del servidor. Elige uno o «Personalizado…» para escribir un nombre.	Vom Server aufgelistet. Wähle eines oder „Eigenes …“, um einen Namen einzugeben.	Liste fournie par le serveur. Choisissez-en un, ou « Personnalisé… » pour saisir un nom.	Listados pelo servidor. Escolha um ou “Personalizado…” para digitar um nome.	サーバが返す一覧です。選ぶか、「カスタム…」で名前を入力します。	由服务器列出。选取一个,或选“自定…”输入名称。
 Load More	Cargar más	Mehr laden	Charger plus	Carregar mais	さらに読み込む	载入更多
 Load more	Cargar más	Mehr laden	Charger plus	Carregar mais	さらに読み込む	载入更多
+Loading fonts…	Cargando fuentes…	Schriften werden geladen …	Chargement des polices…	Carregando fontes…	フォントを読み込んでいます…	正在加载字体…
 Loading frame…	Cargando fotograma…	Bild wird geladen …	Chargement de l’image…	Carregando quadro…	フレームを読み込み中…	正在载入帧…
 Loading…	Cargando…	Wird geladen …	Chargement…	Carregando…	読み込み中…	正在载入…
 Local	Local	Lokal	Local	Local	ローカル	本地
@@ -807,6 +812,7 @@ No format options for this file	No hay opciones de formato para este archivo	Kei
 No key set	Sin tecla asignada	Keine Taste festgelegt	Aucune touche définie	Nenhuma tecla definida	キー未設定	未设置按键
 No long pauses to tighten.	No hay pausas largas que acortar.	Keine langen Pausen zum Straffen.	Aucune longue pause à réduire.	Nenhuma pausa longa para encurtar.	短縮する長い間はありません。	没有需要缩短的长停顿。
 No loupes. Add one at the playhead to magnify part of the screen.	Sin lupas. Añade una en el cabezal para ampliar parte de la pantalla.	Keine Lupen. Füge eine an der Abspielposition hinzu, um einen Teil des Bildschirms zu vergrößern.	Aucune loupe. Ajoutez-en une à la tête de lecture pour agrandir une partie de l’écran.	Sem lupas. Adicione uma na posição de reprodução para ampliar parte da tela.	拡大鏡はありません。再生ヘッドに追加すると、画面の一部を拡大できます。	没有放大镜。在播放头处添加一个,即可放大屏幕的一部分。
+No matching fonts	No se encontraron fuentes	Keine passenden Schriften	Aucune police correspondante	Nenhuma fonte correspondente	該当するフォントがありません	未找到匹配的字体
 No notes found	No se encontraron notas	Keine Notizen gefunden	Aucune note trouvée	Nenhuma nota encontrada	ノートが見つかりません	未找到笔记
 No recent command	Sin comandos recientes	Kein letzter Befehl	Aucune commande récente	Nenhum comando recente	最近のコマンドなし	没有最近的命令
 No recordings yet	Aún no hay grabaciones	Noch keine Aufnahmen	Aucun enregistrement pour l’instant	Ainda não há gravações	録画はまだありません	还没有录制内容
@@ -1150,6 +1156,7 @@ Search emoji by name…	Buscar emojis por nombre…	Emoji nach Namen suchen …	
 Search emoji for “{q}”	Buscar emojis con «{q}»	Emoji nach „{q}“ durchsuchen	Rechercher « {q} » dans les émojis	Buscar emojis com “{q}”	「{q}」で絵文字を検索	搜索包含“{q}”的表情
 Search files by name…	Buscar archivos por nombre…	Dateien nach Namen suchen …	Rechercher des fichiers par nom…	Buscar arquivos por nome…	名前でファイルを検索…	按名称搜索文件…
 Search files for “{q}”	Buscar archivos con «{q}»	Dateien nach „{q}“ durchsuchen	Rechercher « {q} » dans les fichiers	Buscar arquivos com “{q}”	「{q}」でファイルを検索	搜索包含“{q}”的文件
+Search fonts…	Buscar fuentes…	Schriften suchen …	Rechercher des polices…	Buscar fontes…	フォントを検索…	搜索字体…
 Search for actions…	Buscar acciones…	Aktionen suchen …	Rechercher des actions…	Buscar ações…	アクションを検索…	搜索操作…
 Search in Obsidian	Buscar en Obsidian	In Obsidian suchen	Rechercher dans Obsidian	Buscar no Obsidian	Obsidianで検索	在 Obsidian 中搜索
 Search it, paste it.	Búscalo y pégalo.	Suchen, einsetzen.	Cherchez, collez.	Busque e cole.	検索して、ペースト。	搜索,然后粘贴。
@@ -1235,6 +1242,7 @@ Signed out of ChatGPT	Sesión de ChatGPT cerrada	Von ChatGPT abgemeldet	Déconne
 Signs in with your ChatGPT account the way OpenAI's Codex CLI does and uses your ChatGPT plan. No API key.	Inicia sesión con tu cuenta de ChatGPT como lo hace Codex CLI de OpenAI y usa tu plan de ChatGPT. Sin clave de API.	Meldet sich wie das Codex CLI von OpenAI mit deinem ChatGPT-Konto an und nutzt deinen ChatGPT-Tarif. Kein API-Schlüssel nötig.	Se connecte avec votre compte ChatGPT comme le fait le Codex CLI d’OpenAI et utilise votre forfait ChatGPT. Sans clé API.	Entra com a sua conta do ChatGPT como o Codex CLI da OpenAI e usa o seu plano do ChatGPT. Sem chave de API.	OpenAIのCodex CLIと同じ方法でChatGPTアカウントにサインインし、ChatGPTのプランを使用します。APIキーは不要です。	像 OpenAI 的 Codex CLI 一样使用你的 ChatGPT 账户登录,并使用你的 ChatGPT 套餐。不需要 API 密钥。
 Silent (notification)	Silencioso (notificación)	Still (Mitteilung)	Silencieux (notification)	Silencioso (notificação)	サイレント(通知)	静默(通知)
 Size	Tamaño	Größe	Taille	Tamanho	サイズ	大小
+Size of search fields and result text.	Tamaño de los campos de búsqueda y del texto de los resultados.	Größe der Suchfelder und des Ergebnistexts.	Taille des champs de recherche et du texte des résultats.	Tamanho dos campos de busca e do texto dos resultados.	検索欄と検索結果の文字サイズです。	搜索框和搜索结果文字的大小。
 Size of the original unknown	Tamaño del original desconocido	Größe des Originals unbekannt	Taille de l’original inconnue	Tamanho do original desconhecido	元のサイズは不明です	原件大小未知
 Skip	Omitir	Überspringen	Passer	Pular	スキップ	跳过
 Skip  esc	Omitir  esc	Überspringen  esc	Passer  esc	Pular  esc	スキップ  esc	跳过  esc
@@ -1485,6 +1493,7 @@ Type.\nIt answers.	Escribe.\nÉl responde.	Tippen.\nAntwort kommt.	Tapez.\nÇa r
 URL	URL	URL	URL	URL	URL	URL
 Unable to determine the frontmost application	No se pudo determinar la aplicación frontal	Das vorderste Programm konnte nicht ermittelt werden	Impossible de déterminer l’application au premier plan	Não foi possível determinar o aplicativo da frente	最前面のアプリケーションを特定できません	无法确定最前面的应用程序
 Unable to get selected text	No se pudo obtener el texto seleccionado	Der markierte Text konnte nicht abgerufen werden	Impossible d’obtenir le texte sélectionné	Não foi possível obter o texto selecionado	選択したテキストを取得できません	无法获取所选文本
+Unavailable: {font}	No disponible: {font}	Nicht verfügbar: {font}	Indisponible : {font}	Indisponível: {font}	利用できません: {font}	不可用：{font}
 Underline	Subrayado	Unterstrichen	Souligné	Sublinhado	下線	下划线
 Undo	Deshacer	Widerrufen	Annuler	Desfazer	取り消す	撤销
 Unhide All Hidden Apps	Mostrar todas las apps ocultas	Alle ausgeblendeten Apps einblenden	Afficher toutes les apps masquées	Reexibir todos os apps ocultos	隠したすべてのAppを表示	显示所有已隐藏的 App
@@ -2037,6 +2046,7 @@ Transcript	Transcripción	Transkript	Transcription	Transcrição	文字起こし
 A theme called "{new}" already exists	Ya existe un tema llamado "{new}"	Es gibt bereits ein Design namens "{new}"	Un thème nommé "{new}" existe déjà	Já existe um tema chamado "{new}"	「{new}」という名前のテーマはすでにあります	已存在名为“{new}”的主题
 The theme needs a name of 1 to 60 characters	El tema necesita un nombre de 1 a 60 caracteres	Das Design braucht einen Namen mit 1 bis 60 Zeichen	Le thème doit avoir un nom de 1 à 60 caractères	O tema precisa de um nome de 1 a 60 caracteres	テーマ名は1〜60文字で入力してください	主题名称需为 1 到 60 个字符
 "{value}" is not a colour for {field} (use #RRGGBB)	"{value}" no es un color para {field} (usa #RRGGBB)	"{value}" ist keine Farbe für {field} (verwende #RRGGBB)	"{value}" n’est pas une couleur pour {field} (utilisez #RRGGBB)	"{value}" não é uma cor para {field} (use #RRGGBB)	「{value}」は {field} の色として正しくありません(#RRGGBB の形式で入力)	“{value}”不是 {field} 的有效颜色(请使用 #RRGGBB)
+This font could not be loaded.	No se pudo cargar esta fuente.	Diese Schrift konnte nicht geladen werden.	Cette police n’a pas pu être chargée.	Não foi possível carregar esta fonte.	このフォントを読み込めませんでした。	无法加载此字体。
 This is not a Ferrocast theme file	Este no es un archivo de tema de Ferrocast	Das ist keine Ferrocast-Designdatei	Ce n’est pas un fichier de thème Ferrocast	Este não é um arquivo de tema do Ferrocast	Ferrocastのテーマファイルではありません	这不是 Ferrocast 主题文件
 Theme file version {v} is newer than this Ferrocast understands	La versión {v} del archivo de tema es más nueva de lo que este Ferrocast entiende	Die Designdatei hat Version {v}, neuer als dieses Ferrocast versteht	La version {v} du fichier de thème est plus récente que ce que ce Ferrocast comprend	A versão {v} do arquivo de tema é mais nova do que este Ferrocast entende	テーマファイルのバージョン {v} は、このFerrocastが対応するものより新しいです	主题文件版本 {v} 比此 Ferrocast 所能识别的更新
 Could not read the theme file: {e}	No se pudo leer el archivo de tema: {e}	Die Designdatei konnte nicht gelesen werden: {e}	Impossible de lire le fichier de thème : {e}	Não foi possível ler o arquivo de tema: {e}	テーマファイルを読み込めませんでした:{e}	无法读取主题文件:{e}

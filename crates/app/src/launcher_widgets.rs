@@ -57,9 +57,15 @@ pub struct HeaderLayout {
 
 /// Header geometry inside `shell`: one search bar row with the brand mark on its left.
 pub fn header_layout(shell: Rect) -> HeaderLayout {
+    header_layout_with(shell, SEARCH_H)
+}
+
+/// Header geometry with a taller search bar (for a large launcher font), keeping `TOP_PAD` and the
+/// brand mark vertically centred in the bar.
+pub fn header_layout_with(shell: Rect, search_height: f32) -> HeaderLayout {
     let search = Rect::from_min_size(
         Pos2::new(shell.min.x + INSET, shell.min.y + TOP_PAD),
-        Vec2::new((shell.width() - 2.0 * INSET).max(0.0), SEARCH_H),
+        Vec2::new((shell.width() - 2.0 * INSET).max(0.0), search_height),
     );
     let mark = Rect::from_center_size(Pos2::new(search.min.x + 12.0 + 13.0, search.center().y), Vec2::splat(26.0));
     HeaderLayout { mark, search }
