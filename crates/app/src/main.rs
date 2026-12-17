@@ -6,6 +6,7 @@ mod editor_ctl;
 mod editor_export;
 mod editor_panels;
 mod fonts;
+mod github_ctl;
 #[cfg(test)]
 mod i18n_scan_tests;
 mod instance;

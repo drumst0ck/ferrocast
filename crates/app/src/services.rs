@@ -282,6 +282,30 @@ pub enum Msg {
         request: u64,
         result: Result<ferrocast_core::calendar::CalendarEvents, ferrocast_core::calendar::CalendarError>,
     },
+    /// GitHub viewer profile fetched in the background (`request` drops stale answers).
+    GitHubViewerLoaded {
+        request: u64,
+        token_source: crate::secrets::GitHubTokenSource,
+        result: Result<ferrocast_core::github::Viewer, ferrocast_core::github::GitHubError>,
+    },
+    /// GitHub open pull requests fetched in the background (`request` drops stale answers).
+    GitHubPullRequestsLoaded {
+        request: u64,
+        token_source: crate::secrets::GitHubTokenSource,
+        result: Result<ferrocast_core::github::SearchPage, ferrocast_core::github::GitHubError>,
+    },
+    /// GitHub unread notifications fetched in the background (`request` drops stale answers).
+    GitHubNotificationsLoaded {
+        request: u64,
+        token_source: crate::secrets::GitHubTokenSource,
+        result: Result<Vec<ferrocast_core::github::NotificationThread>, ferrocast_core::github::GitHubError>,
+    },
+    /// GitHub recently updated repositories fetched in the background (`request` drops stale answers).
+    GitHubRepositoriesLoaded {
+        request: u64,
+        token_source: crate::secrets::GitHubTokenSource,
+        result: Result<Vec<ferrocast_core::github::Repository>, ferrocast_core::github::GitHubError>,
+    },
 }
 
 /// What the Obsidian scan found.
@@ -1573,6 +1597,42 @@ pub fn spawn_calendar_events(bus: Bus, request: u64) {
             Err(ferrocast_core::calendar::CalendarError::Unavailable)
         };
         bus.send(Msg::CalendarEvents { request, result });
+    });
+}
+
+/// Resolve the GitHub token off the UI thread and fetch the authenticated viewer.
+pub fn spawn_github_viewer(bus: Bus, request: u64) {
+    std::thread::spawn(move || {
+        let (token, token_source) = crate::secrets::github_token_resolved();
+        let result = ferrocast_core::github::fetch_viewer(&ferrocast_core::github::CurlTransport, token.as_deref(), None);
+        bus.send(Msg::GitHubViewerLoaded { request, token_source, result });
+    });
+}
+
+/// Resolve the GitHub token off the UI thread and fetch open pull requests.
+pub fn spawn_github_pull_requests(bus: Bus, request: u64) {
+    std::thread::spawn(move || {
+        let (token, token_source) = crate::secrets::github_token_resolved();
+        let result = ferrocast_core::github::fetch_pull_requests(&ferrocast_core::github::CurlTransport, token.as_deref(), None);
+        bus.send(Msg::GitHubPullRequestsLoaded { request, token_source, result });
+    });
+}
+
+/// Resolve the GitHub token off the UI thread and fetch unread notifications.
+pub fn spawn_github_notifications(bus: Bus, request: u64) {
+    std::thread::spawn(move || {
+        let (token, token_source) = crate::secrets::github_token_resolved();
+        let result = ferrocast_core::github::fetch_notifications(&ferrocast_core::github::CurlTransport, token.as_deref(), None);
+        bus.send(Msg::GitHubNotificationsLoaded { request, token_source, result });
+    });
+}
+
+/// Resolve the GitHub token off the UI thread and fetch recently updated repositories.
+pub fn spawn_github_repositories(bus: Bus, request: u64) {
+    std::thread::spawn(move || {
+        let (token, token_source) = crate::secrets::github_token_resolved();
+        let result = ferrocast_core::github::fetch_repositories(&ferrocast_core::github::CurlTransport, token.as_deref(), None);
+        bus.send(Msg::GitHubRepositoriesLoaded { request, token_source, result });
     });
 }
 

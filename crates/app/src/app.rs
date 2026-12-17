@@ -1050,6 +1050,10 @@ pub struct App {
     notes_ctl: crate::notes_ctl::NotesCtl,
     /// Launcher widget runtime state: detail panel, weather and calendar data.
     widget_runtime: launcher_widgets::WidgetRuntime,
+    /// GitHub integration runtime: per-source async data, errors and token provenance.
+    github: crate::github_ctl::GitHubRuntime,
+    /// Settings → Integrations: GitHub token being typed; cleared once saved.
+    github_token: String,
     frecency: Frecency,
     /// Newest release found by a check that is newer than the running version (drives Settings).
     update_available: Option<ferrocast_core::update::Release>,
@@ -1386,6 +1390,8 @@ impl App {
             notes: data.notes,
             notes_ctl,
             widget_runtime: launcher_widgets::WidgetRuntime::default(),
+            github: crate::github_ctl::GitHubRuntime::default(),
+            github_token: String::new(),
             frecency: data.frecency,
             update_available: None,
             update_installing: false,
@@ -2406,6 +2412,7 @@ impl App {
         if needs_calendar {
             self.calendar_tick(now);
         }
+        self.github_tick(now);
     }
 
     const WEATHER_TTL: Duration = Duration::from_secs(30 * 60);
@@ -2828,6 +2835,117 @@ impl App {
         };
         self.sync_mark(name);
         ok
+    }
+
+    // ------------------------------------------------------------ GitHub (Settings → Integrations)
+
+    /// Read-only access to the GitHub runtime for native GitHub widgets.
+    #[allow(dead_code)]
+    pub(crate) fn github_runtime(&self) -> &crate::github_ctl::GitHubRuntime {
+        &self.github
+    }
+
+    /// Start a load for `kind` when it is due (TTL/backoff, no duplicate while loading).
+    pub(crate) fn ensure_github(&mut self, kind: crate::github_ctl::GitHubSourceKind, now: Instant) -> Option<u64> {
+        let request = self.github.ensure(kind, now)?;
+        self.spawn_github_request(kind, request);
+        Some(request)
+    }
+
+    /// Force a load for `kind` (manual refresh); still deduped while loading.
+    pub(crate) fn refresh_github(&mut self, kind: crate::github_ctl::GitHubSourceKind, now: Instant) -> Option<u64> {
+        let request = self.github.refresh(kind, now)?;
+        self.spawn_github_request(kind, request);
+        Some(request)
+    }
+
+    /// Retry a source after an error, ignoring the error backoff.
+    #[allow(dead_code)]
+    pub(crate) fn retry_github(&mut self, kind: crate::github_ctl::GitHubSourceKind, now: Instant) -> Option<u64> {
+        let request = self.github.retry(kind, now)?;
+        self.spawn_github_request(kind, request);
+        Some(request)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ensure_github_viewer(&mut self, now: Instant) -> Option<u64> {
+        self.ensure_github(crate::github_ctl::GitHubSourceKind::Viewer, now)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ensure_github_pull_requests(&mut self, now: Instant) -> Option<u64> {
+        self.ensure_github(crate::github_ctl::GitHubSourceKind::PullRequests, now)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ensure_github_notifications(&mut self, now: Instant) -> Option<u64> {
+        self.ensure_github(crate::github_ctl::GitHubSourceKind::Notifications, now)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ensure_github_repositories(&mut self, now: Instant) -> Option<u64> {
+        self.ensure_github(crate::github_ctl::GitHubSourceKind::Repositories, now)
+    }
+
+    fn spawn_github_request(&mut self, kind: crate::github_ctl::GitHubSourceKind, request: u64) {
+        use crate::github_ctl::GitHubSourceKind as K;
+        match kind {
+            K::Viewer => (self.fx.github_viewer)(&self.bus, request),
+            K::PullRequests => (self.fx.github_pull_requests)(&self.bus, request),
+            K::Notifications => (self.fx.github_notifications)(&self.bus, request),
+            K::Repositories => (self.fx.github_repositories)(&self.bus, request),
+        }
+    }
+
+    /// Tick-driven refresh of active GitHub sources.
+    pub(crate) fn github_tick(&mut self, now: Instant) {
+        for (kind, request) in self.github.tick(now) {
+            self.spawn_github_request(kind, request);
+        }
+    }
+
+    /// Invalidate cached GitHub data and in-flight requests after a token change or clear.
+    #[allow(dead_code)]
+    pub(crate) fn github_invalidate(&mut self) {
+        self.github.reset_on_token_change();
+    }
+
+    /// Save the token typed in Settings (trimmed; empty is rejected). The token only goes to the Keychain.
+    fn github_save_token(&mut self, raw: &str) {
+        let token = raw.trim();
+        if token.is_empty() {
+            self.toast("Enter a GitHub token first.");
+            return;
+        }
+        let ok = crate::secrets::github_save_token(token);
+        if !ok {
+            self.ctx.data_mut(|d| d.remove::<bool>(Id::new("github_has_token")));
+            self.toast("Could not update Keychain");
+            return;
+        }
+        self.ctx.data_mut(|d| d.insert_temp(Id::new("github_has_token"), true));
+        self.github.reset_on_token_change();
+        self.start_github_viewer();
+        self.toast("GitHub token saved to Keychain");
+    }
+
+    /// Remove the stored GitHub token from the Keychain and invalidate cached GitHub data.
+    pub(crate) fn github_clear_token(&mut self) -> bool {
+        let ok = crate::secrets::github_clear_token();
+        if !ok {
+            self.ctx.data_mut(|d| d.remove::<bool>(Id::new("github_has_token")));
+            self.toast("Could not update Keychain");
+            return false;
+        }
+        self.ctx.data_mut(|d| d.insert_temp(Id::new("github_has_token"), false));
+        self.github.reset_on_token_change();
+        self.toast("GitHub token removed");
+        true
+    }
+
+    /// Trigger a viewer connection check after saving a token.
+    fn start_github_viewer(&mut self) {
+        self.refresh_github(crate::github_ctl::GitHubSourceKind::Viewer, Instant::now());
     }
 
     // ------------------------------------------------------------ Notion (Settings → Integrations)
@@ -4991,6 +5109,18 @@ impl App {
                             self.start_calendar_events();
                         }
                     }
+                }
+                Msg::GitHubViewerLoaded { request, token_source, result } => {
+                    self.github.handle_viewer(request, token_source, result);
+                }
+                Msg::GitHubPullRequestsLoaded { request, token_source, result } => {
+                    self.github.handle_pull_requests(request, token_source, result);
+                }
+                Msg::GitHubNotificationsLoaded { request, token_source, result } => {
+                    self.github.handle_notifications(request, token_source, result);
+                }
+                Msg::GitHubRepositoriesLoaded { request, token_source, result } => {
+                    self.github.handle_repositories(request, token_source, result);
                 }
                 Msg::Tiling(e) => self.tiling_event(e),
                 Msg::NowPlaying(e) => {
@@ -9109,6 +9239,14 @@ pub(crate) struct Effects {
     pub(crate) calendar_status: fn(&Bus, u64),
     /// Query EventKit events (explicit connect only).
     pub(crate) calendar_events: fn(&Bus, u64),
+    /// Fetch the GitHub viewer off the UI thread.
+    pub(crate) github_viewer: fn(&Bus, u64),
+    /// Fetch open GitHub pull requests off the UI thread.
+    pub(crate) github_pull_requests: fn(&Bus, u64),
+    /// Fetch unread GitHub notifications off the UI thread.
+    pub(crate) github_notifications: fn(&Bus, u64),
+    /// Fetch recently updated GitHub repositories off the UI thread.
+    pub(crate) github_repositories: fn(&Bus, u64),
 }
 
 impl Effects {
@@ -9215,6 +9353,10 @@ impl Effects {
             weather_resolve: |bus, request, city| services::spawn_weather_resolve(bus.clone(), request, city),
             calendar_status: |bus, request| services::spawn_calendar_status(bus.clone(), request),
             calendar_events: |bus, request| services::spawn_calendar_events(bus.clone(), request),
+            github_viewer: |bus, request| services::spawn_github_viewer(bus.clone(), request),
+            github_pull_requests: |bus, request| services::spawn_github_pull_requests(bus.clone(), request),
+            github_notifications: |bus, request| services::spawn_github_notifications(bus.clone(), request),
+            github_repositories: |bus, request| services::spawn_github_repositories(bus.clone(), request),
         }
     }
 }

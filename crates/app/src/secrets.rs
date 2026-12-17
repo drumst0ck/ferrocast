@@ -113,6 +113,217 @@ pub fn secret_set_with(run: Runner, service: &str, value: &str) -> bool {
     run(&["-i"], Some(&script)).is_some_and(|r| r.ok)
 }
 
+/// Keychain service of the GitHub personal access token.
+pub const GITHUB_SERVICE: &str = "ferrocast-github";
+
+/// Where a resolved GitHub token came from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GitHubTokenSource {
+    #[default]
+    None,
+    Keychain,
+    Cli,
+}
+
+/// Result of one external command run (the `gh` CLI seam).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CmdOutput {
+    pub ok: bool,
+    pub stdout: Vec<u8>,
+}
+
+/// How the `gh` CLI is spawned: its argv; injected so tests never run the real command.
+pub type CmdRunner = fn(&[&str]) -> Option<CmdOutput>;
+
+#[cfg(not(test))]
+fn real_gh_runner(args: &[&str]) -> Option<CmdOutput> {
+    let out = Command::new("/usr/bin/env").args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).output().ok()?;
+    Some(CmdOutput { ok: out.status.success(), stdout: out.stdout })
+}
+
+fn clean_github_token(raw: &str) -> Option<String> {
+    let token = raw.trim();
+    if token.is_empty() || token.contains(['\r', '\n', '\0']) {
+        return None;
+    }
+    Some(token.to_string())
+}
+
+/// Stored GitHub token from the Keychain, trimmed; empty or whitespace-only counts as none.
+pub fn github_stored_token_with(run: Runner) -> Option<String> {
+    secret_get_with(run, GITHUB_SERVICE).and_then(|value| clean_github_token(&value))
+}
+
+/// Stored GitHub token from the real Keychain (test seam uses the thread-local fake).
+pub fn github_stored_token() -> Option<String> {
+    #[cfg(test)]
+    {
+        GITHUB_TEST.with(|s| s.borrow().stored.as_deref().and_then(clean_github_token))
+    }
+    #[cfg(not(test))]
+    {
+        github_stored_token_with(real_runner)
+    }
+}
+
+/// Save or replace the GitHub token in the Keychain. Trims and rejects empty tokens.
+pub fn github_save_token_with(run: Runner, raw: &str) -> bool {
+    let Some(token) = clean_github_token(raw) else { return false };
+    secret_set_with(run, GITHUB_SERVICE, &token)
+}
+
+/// Save or replace the GitHub token in the real Keychain (test seam uses the thread-local fake).
+pub fn github_save_token(raw: &str) -> bool {
+    let Some(token) = clean_github_token(raw) else { return false };
+    #[cfg(test)]
+    {
+        GITHUB_TEST.with(|s| {
+            let mut s = s.borrow_mut();
+            if !s.save_ok {
+                return false;
+            }
+            s.stored = Some(token);
+            true
+        })
+    }
+    #[cfg(not(test))]
+    {
+        github_save_token_with(real_runner, &token)
+    }
+}
+
+/// Remove the stored GitHub token from the Keychain; missing item counts as already cleared.
+pub fn github_clear_token_with(run: Runner) -> bool {
+    match run(&["find-generic-password", "-s", GITHUB_SERVICE], None) {
+        Some(r) if r.ok => secret_set_with(run, GITHUB_SERVICE, ""),
+        Some(_) => true,
+        None => false,
+    }
+}
+
+/// Remove the stored GitHub token from the real Keychain (test seam uses the thread-local fake).
+pub fn github_clear_token() -> bool {
+    #[cfg(test)]
+    {
+        GITHUB_TEST.with(|s| {
+            let mut s = s.borrow_mut();
+            if !s.clear_ok {
+                return false;
+            }
+            s.stored = None;
+            true
+        })
+    }
+    #[cfg(not(test))]
+    {
+        github_clear_token_with(real_runner)
+    }
+}
+
+/// Token read from `gh auth token`, trimmed; failed/empty/multi-line output counts as none.
+pub fn github_cli_token_with(run: CmdRunner) -> Option<String> {
+    let out = run(&["gh", "auth", "token"])?;
+    if !out.ok {
+        return None;
+    }
+    clean_github_token(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Resolve the GitHub token: stored Keychain token first, then `gh auth token` fallback.
+pub fn github_token_resolved_with(security: Runner, gh: CmdRunner) -> (Option<String>, GitHubTokenSource) {
+    if let Some(token) = github_stored_token_with(security) {
+        return (Some(token), GitHubTokenSource::Keychain);
+    }
+    match github_cli_token_with(gh) {
+        Some(token) => (Some(token), GitHubTokenSource::Cli),
+        None => (None, GitHubTokenSource::None),
+    }
+}
+
+/// Resolve the GitHub token with the production seams (or the test fakes under `cfg(test)`).
+pub fn github_token_resolved() -> (Option<String>, GitHubTokenSource) {
+    #[cfg(test)]
+    {
+        let (stored, cli) = GITHUB_TEST.with(|s| {
+            let s = s.borrow();
+            (s.stored.as_deref().and_then(clean_github_token), s.cli.as_deref().and_then(clean_github_token))
+        });
+        if let Some(token) = stored {
+            (Some(token), GitHubTokenSource::Keychain)
+        } else if let Some(token) = cli {
+            (Some(token), GitHubTokenSource::Cli)
+        } else {
+            (None, GitHubTokenSource::None)
+        }
+    }
+    #[cfg(not(test))]
+    {
+        github_token_resolved_with(real_runner, real_gh_runner)
+    }
+}
+
+/// Resolved GitHub token, if any.
+#[allow(dead_code)]
+pub fn github_token() -> Option<String> {
+    github_token_resolved().0
+}
+
+#[cfg(test)]
+#[derive(Clone, Debug)]
+struct GitHubTestState {
+    stored: Option<String>,
+    cli: Option<String>,
+    save_ok: bool,
+    clear_ok: bool,
+}
+
+#[cfg(test)]
+impl Default for GitHubTestState {
+    fn default() -> Self {
+        Self { stored: None, cli: None, save_ok: true, clear_ok: true }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static GITHUB_TEST: std::cell::RefCell<GitHubTestState> = std::cell::RefCell::new(GitHubTestState::default());
+}
+
+#[cfg(test)]
+pub fn reset_test_github() {
+    GITHUB_TEST.with(|s| *s.borrow_mut() = GitHubTestState::default());
+}
+
+#[cfg(test)]
+pub fn set_test_github_token(v: Option<&str>) {
+    GITHUB_TEST.with(|s| s.borrow_mut().stored = v.map(str::to_string));
+}
+
+#[cfg(test)]
+pub fn set_test_github_cli_token(v: Option<&str>) {
+    GITHUB_TEST.with(|s| s.borrow_mut().cli = v.map(str::to_string));
+}
+
+#[cfg(test)]
+pub fn set_test_github_save_ok(ok: bool) {
+    GITHUB_TEST.with(|s| s.borrow_mut().save_ok = ok);
+}
+
+#[cfg(test)]
+pub fn set_test_github_clear_ok(ok: bool) {
+    GITHUB_TEST.with(|s| s.borrow_mut().clear_ok = ok);
+}
+
+#[cfg(test)]
+pub fn test_github_token() -> Option<String> {
+    GITHUB_TEST.with(|s| s.borrow().stored.clone())
+}
+
+#[cfg(test)]
+pub fn test_github_cli_token() -> Option<String> {
+    GITHUB_TEST.with(|s| s.borrow().cli.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,5 +479,182 @@ mod tests {
         assert_eq!(secret_get_with(fake, "s").as_deref(), Some("deadbeef"));
         reset(Some((true, b"41424344\n".to_vec())));
         assert_eq!(secret_get_with(fake, "s").as_deref(), Some("41424344"));
+    }
+    // ---- GitHub Keychain and token resolution
+
+    thread_local! {
+        static GH_KC: RefCell<Option<String>> = const { RefCell::new(None) };
+        static GH_KC_CALLS: RefCell<Vec<(Vec<String>, Option<String>)>> = const { RefCell::new(Vec::new()) };
+        static GH_KC_DOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        static GH_CLI_REPLY: RefCell<Option<(bool, Vec<u8>)>> = const { RefCell::new(None) };
+        static GH_CLI_CALLS: RefCell<Vec<Vec<String>>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn gh_security_fake(args: &[&str], stdin: Option<&str>) -> Option<Run> {
+        GH_KC_CALLS.with(|c| {
+            c.borrow_mut().push((args.iter().map(|s| s.to_string()).collect(), stdin.map(str::to_string)));
+        });
+        if GH_KC_DOWN.with(|d| d.get()) {
+            return None;
+        }
+        match args {
+            ["find-generic-password", "-s", "ferrocast-github"] => {
+                let present = GH_KC.with(|k| k.borrow().is_some());
+                Some(Run { ok: present, stdout: b"attributes".to_vec() })
+            }
+            ["find-generic-password", "-s", "ferrocast-github", "-w"] => {
+                let value = GH_KC.with(|k| k.borrow().clone());
+                Some(match value {
+                    Some(v) => Run { ok: true, stdout: format!("{v}\n").into_bytes() },
+                    None => Run { ok: false, stdout: vec![] },
+                })
+            }
+            ["-i"] => {
+                let words = parse(stdin.unwrap_or(""));
+                match words.first().map(String::as_str) {
+                    Some("add-generic-password") => {
+                        let ok =
+                            words.windows(2).any(|w| w == ["-s", GITHUB_SERVICE]) && words.windows(2).any(|w| w == ["-a", "ferrocast"]);
+                        let value = words.iter().position(|w| w == "-w").and_then(|i| words.get(i + 1)).cloned();
+                        match (ok, value) {
+                            (true, Some(v)) => {
+                                GH_KC.with(|k| *k.borrow_mut() = Some(v));
+                                Some(Run { ok: true, stdout: vec![] })
+                            }
+                            _ => Some(Run { ok: false, stdout: vec![] }),
+                        }
+                    }
+                    Some("delete-generic-password") => {
+                        let had = GH_KC.with(|k| k.borrow_mut().take().is_some());
+                        Some(Run { ok: had, stdout: vec![] })
+                    }
+                    _ => Some(Run { ok: false, stdout: vec![] }),
+                }
+            }
+            _ => Some(Run { ok: false, stdout: vec![] }),
+        }
+    }
+
+    fn gh_cli_fake(args: &[&str]) -> Option<CmdOutput> {
+        GH_CLI_CALLS.with(|c| c.borrow_mut().push(args.iter().map(|s| s.to_string()).collect()));
+        GH_CLI_REPLY.with(|r| r.borrow().clone()).map(|(ok, stdout)| CmdOutput { ok, stdout })
+    }
+
+    fn reset_gh_fakes(stored: Option<&str>, cli: Option<(bool, &str)>, down: bool) {
+        GH_KC.with(|k| *k.borrow_mut() = stored.map(str::to_string));
+        GH_KC_CALLS.with(|c| c.borrow_mut().clear());
+        GH_KC_DOWN.with(|d| d.set(down));
+        GH_CLI_REPLY.with(|r| *r.borrow_mut() = cli.map(|(ok, s)| (ok, s.as_bytes().to_vec())));
+        GH_CLI_CALLS.with(|c| c.borrow_mut().clear());
+    }
+
+    #[test]
+    fn github_keychain_service_and_account_are_stable() {
+        assert_eq!(GITHUB_SERVICE, "ferrocast-github");
+        reset_gh_fakes(None, None, false);
+        assert!(github_save_token_with(gh_security_fake, "  ghp_secret  "));
+        let calls = GH_KC_CALLS.with(|c| c.borrow().clone());
+        assert_eq!(calls.len(), 1);
+        let script = calls[0].1.as_deref().unwrap();
+        let words = parse(script);
+        assert_eq!(words, vec!["add-generic-password", "-U", "-s", "ferrocast-github", "-a", "ferrocast", "-w", "ghp_secret"]);
+        assert!(calls[0].0.iter().all(|a| !a.contains("ghp_secret")), "secret never in argv");
+        assert_eq!(GH_KC.with(|k| k.borrow().clone()).as_deref(), Some("ghp_secret"));
+    }
+
+    #[test]
+    fn github_save_trims_and_rejects_empty_without_spawning() {
+        reset_gh_fakes(Some("ghp_old"), None, false);
+        for raw in ["", "   ", "\t\n "] {
+            assert!(!github_save_token_with(gh_security_fake, raw), "{raw:?}");
+            assert!(GH_KC_CALLS.with(|c| c.borrow().is_empty()), "nothing spawned for empty token");
+        }
+        assert_eq!(github_stored_token_with(gh_security_fake).as_deref(), Some("ghp_old"));
+    }
+
+    #[test]
+    fn github_clear_deletes_stored_token_and_treats_missing_as_clear() {
+        reset_gh_fakes(Some("ghp_secret"), None, false);
+        assert_eq!(github_stored_token_with(gh_security_fake).as_deref(), Some("ghp_secret"));
+        assert!(github_clear_token_with(gh_security_fake));
+        assert_eq!(GH_KC.with(|k| k.borrow().clone()), None);
+        GH_KC_CALLS.with(|c| c.borrow_mut().clear());
+        assert!(github_clear_token_with(gh_security_fake), "clearing an absent token is not an error");
+        assert!(GH_KC_CALLS.with(|c| c.borrow().iter().all(|(args, _)| args != &vec!["-i".to_string()])));
+        GH_KC_DOWN.with(|d| d.set(true));
+        assert!(!github_clear_token_with(gh_security_fake), "security failure is reported");
+    }
+
+    #[test]
+    fn github_stored_token_treats_empty_or_whitespace_as_none() {
+        reset_gh_fakes(Some("   \n "), None, false);
+        assert_eq!(github_stored_token_with(gh_security_fake), None);
+        reset_gh_fakes(Some("  ghp_trim  "), None, false);
+        assert_eq!(github_stored_token_with(gh_security_fake).as_deref(), Some("ghp_trim"));
+        reset_gh_fakes(None, None, true);
+        assert_eq!(github_stored_token_with(gh_security_fake), None);
+    }
+
+    #[test]
+    fn github_token_prefers_stored_over_cli_and_trims() {
+        reset_gh_fakes(Some("  ghp_stored  "), Some((true, "ghp_cli\n")), false);
+        let (token, source) = github_token_resolved_with(gh_security_fake, gh_cli_fake);
+        assert_eq!(token.as_deref(), Some("ghp_stored"));
+        assert_eq!(source, GitHubTokenSource::Keychain);
+        assert!(GH_CLI_CALLS.with(|c| c.borrow().is_empty()), "gh is not called when Keychain has a token");
+    }
+
+    #[test]
+    fn github_token_falls_back_to_cli_and_handles_empty_or_failed_commands() {
+        reset_gh_fakes(None, Some((true, "  ghp_cli  \n")), false);
+        let (token, source) = github_token_resolved_with(gh_security_fake, gh_cli_fake);
+        assert_eq!(token.as_deref(), Some("ghp_cli"));
+        assert_eq!(source, GitHubTokenSource::Cli);
+        let calls = GH_CLI_CALLS.with(|c| c.borrow().clone());
+        assert_eq!(calls, vec![vec!["gh".to_string(), "auth".to_string(), "token".to_string()]]);
+
+        for cli in [None, Some((false, "ghp_bad")), Some((true, "")), Some((true, "  \n"))] {
+            reset_gh_fakes(None, cli, false);
+            let (token, source) = github_token_resolved_with(gh_security_fake, gh_cli_fake);
+            assert_eq!(token, None, "cli {cli:?}");
+            assert_eq!(source, GitHubTokenSource::None, "cli {cli:?}");
+        }
+        reset_gh_fakes(Some("   "), Some((true, "ghp_cli\n")), false);
+        let (token, source) = github_token_resolved_with(gh_security_fake, gh_cli_fake);
+        assert_eq!(token.as_deref(), Some("ghp_cli"), "whitespace stored token falls back to gh");
+        assert_eq!(source, GitHubTokenSource::Cli);
+        // a failed Keychain still falls back to gh
+        reset_gh_fakes(None, Some((true, "ghp_fallback\n")), true);
+        let (token, source) = github_token_resolved_with(gh_security_fake, gh_cli_fake);
+        assert_eq!(token.as_deref(), Some("ghp_fallback"));
+        assert_eq!(source, GitHubTokenSource::Cli);
+    }
+
+    #[test]
+    fn github_cli_token_rejects_multiline_output() {
+        reset_gh_fakes(None, Some((true, "ghp_one\nghp_two\n")), false);
+        assert_eq!(github_cli_token_with(gh_cli_fake), None);
+    }
+
+    #[test]
+    fn github_test_seams_resolve_save_and_clear_without_touching_keychain() {
+        reset_test_github();
+        assert_eq!(github_token(), None);
+        assert!(github_save_token("  ghp_one  "));
+        assert_eq!(test_github_token().as_deref(), Some("ghp_one"));
+        assert_eq!(github_token().as_deref(), Some("ghp_one"));
+        assert_eq!(github_token_resolved(), (Some("ghp_one".to_string()), GitHubTokenSource::Keychain));
+        set_test_github_cli_token(Some("ghp_cli"));
+        assert_eq!(test_github_cli_token().as_deref(), Some("ghp_cli"));
+        assert_eq!(github_token_resolved().0.as_deref(), Some("ghp_one"), "stored wins over CLI");
+        assert!(github_clear_token());
+        assert_eq!(test_github_token(), None);
+        assert_eq!(github_token_resolved(), (Some("ghp_cli".to_string()), GitHubTokenSource::Cli));
+        set_test_github_save_ok(false);
+        assert!(!github_save_token("ghp_two"));
+        set_test_github_clear_ok(false);
+        assert!(!github_clear_token());
+        reset_test_github();
+        assert_eq!(github_token(), None);
     }
 }

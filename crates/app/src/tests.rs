@@ -70,6 +70,8 @@ fn fixture() -> App {
         notes: vec![],
         notes_ctl: crate::notes_ctl::NotesCtl::new(Box::new(crate::notes_ctl::fake::FakeFx::new().0)),
         widget_runtime: Default::default(),
+        github: Default::default(),
+        github_token: String::new(),
         frecency: Frecency::default(),
         update_available: None,
         update_installing: false,
@@ -304,6 +306,10 @@ impl Effects {
             weather_resolve: |_bus, request, city| FX_LOG.with(|l| l.borrow_mut().push(format!("weather resolve {request} {city}"))),
             calendar_status: |_bus, request| FX_LOG.with(|l| l.borrow_mut().push(format!("calendar status {request}"))),
             calendar_events: |_bus, request| FX_LOG.with(|l| l.borrow_mut().push(format!("calendar events {request}"))),
+            github_viewer: |_bus, request| FX_LOG.with(|l| l.borrow_mut().push(format!("github viewer {request}"))),
+            github_pull_requests: |_bus, request| FX_LOG.with(|l| l.borrow_mut().push(format!("github pull_requests {request}"))),
+            github_notifications: |_bus, request| FX_LOG.with(|l| l.borrow_mut().push(format!("github notifications {request}"))),
+            github_repositories: |_bus, request| FX_LOG.with(|l| l.borrow_mut().push(format!("github repositories {request}"))),
         }
     }
 }
@@ -10839,6 +10845,232 @@ fn add_text_here_without_a_token_opens_settings_instead() {
     assert!(matches!(app.view(), View::Settings));
 }
 
+// ---- Settings → Integrations (GitHub)
+
+fn github_app() -> App {
+    crate::secrets::reset_test_github();
+    let mut app = settings_app(INTEGRATIONS_TAB, egui::ThemePreference::Dark);
+    app.ctx.data_mut(|d| d.remove::<bool>(Id::new("github_has_token")));
+    settle(&mut app);
+    app
+}
+
+fn click_small_btn_label(app: &mut App, label: &str) {
+    let pos = scroll_until(app, |app| {
+        render(app, vec![]);
+        let labels: Vec<(String, Rect)> = app.ctx.data(|d| d.get_temp(Id::new("small-btn-labels"))).unwrap_or_default();
+        labels.into_iter().find(|(l, _)| l == label).map(|(_, r)| r.center())
+    })
+    .unwrap_or_else(|| panic!("no visible button {label:?}"));
+    // let the settings scroll animation settle so the button rect does not move under the click
+    let mut last = Some(pos);
+    for _ in 0..30 {
+        render(app, vec![]);
+        let labels: Vec<(String, Rect)> = app.ctx.data(|d| d.get_temp(Id::new("small-btn-labels"))).unwrap_or_default();
+        let now = labels.into_iter().find(|(l, _)| l == label).map(|(_, r)| r.center());
+        if now == last && now.is_some() {
+            break;
+        }
+        last = now;
+    }
+    let pos = last.unwrap_or_else(|| panic!("no visible button {label:?}"));
+    click_at(app, pos);
+}
+
+fn status_chips(app: &App) -> Vec<(String, String)> {
+    app.ctx.data(|d| d.get_temp(Id::new("status-chips"))).unwrap_or_default()
+}
+
+fn github_viewer(login: &str) -> ferrocast_core::github::Viewer {
+    ferrocast_core::github::Viewer { login: login.to_string(), name: None, html_url: format!("https://github.com/{login}") }
+}
+
+#[test]
+fn github_settings_save_trims_token_invalidates_runtime_and_checks_viewer() {
+    let mut app = github_app();
+    // stale cached data from an earlier token must be cleared on save
+    app.github.viewer.request = 5;
+    app.github.viewer.data = Some(github_viewer("old"));
+    app.github.pull_requests.data = Some(ferrocast_core::github::SearchPage { total_count: 0, incomplete_results: false, items: vec![] });
+    app.ctx.data_mut(|d| d.remove::<Vec<String>>(Id::new("test-keychain-writes")));
+    FX_LOG.with(|l| l.borrow_mut().clear());
+    app.github_token = "  ghp_secret  ".into();
+    click_small_btn_label(&mut app, "Save token");
+    assert_eq!(crate::secrets::test_github_token().as_deref(), Some("ghp_secret"));
+    assert_eq!(toast_text(&app), "GitHub token saved to Keychain");
+    assert!(app.github_token.is_empty(), "the typed secret is cleared after saving");
+    assert!(app.github.viewer.data.is_none(), "stale viewer data invalidated");
+    assert!(app.github.pull_requests.data.is_none(), "stale widget data invalidated");
+    assert!(app.github.viewer.loading, "viewer check started after save");
+    let log = FX_LOG.with(|l| l.borrow().clone());
+    assert!(log.iter().any(|l| l.starts_with("github viewer")), "viewer spawn logged: {log:?}");
+    // token never reaches settings.json or sync payload
+    app.save_settings();
+    let settings_file = std::fs::read_to_string(app.store.root.join("settings.json")).unwrap();
+    assert!(!settings_file.contains("ghp_secret"), "{settings_file}");
+    let synced = serde_json::to_string(&ferrocast_core::sync_io::settings_items(&app.settings)).unwrap();
+    assert!(!synced.contains("ghp_secret"), "{synced}");
+    // worker answer updates the status chip
+    let request = app.github.viewer.request;
+    app.bus.send(Msg::GitHubViewerLoaded {
+        request,
+        token_source: crate::secrets::GitHubTokenSource::Keychain,
+        result: Ok(github_viewer("octocat")),
+    });
+    app.drain();
+    render(&mut app, vec![]);
+    let chips = status_chips(&app);
+    assert!(chips.contains(&("ok".to_string(), "Connected as @octocat".to_string())), "{chips:?}");
+}
+
+#[test]
+fn github_settings_clear_token_removes_keychain_invalidates_and_shows_signed_out() {
+    let mut app = github_app();
+    crate::secrets::set_test_github_token(Some("ghp_secret"));
+    app.ctx.data_mut(|d| d.insert_temp(Id::new("github_has_token"), true));
+    app.github.viewer.request = 1;
+    app.github.viewer.loading = true;
+    app.bus.send(Msg::GitHubViewerLoaded {
+        request: 1,
+        token_source: crate::secrets::GitHubTokenSource::Keychain,
+        result: Ok(github_viewer("octocat")),
+    });
+    app.drain();
+    render(&mut app, vec![]);
+    assert!(status_chips(&app).contains(&("ok".to_string(), "Connected as @octocat".to_string())));
+    app.github_token = "ghp_draft".into();
+    click_small_btn_label(&mut app, "Clear token");
+    assert_eq!(crate::secrets::test_github_token(), None);
+    assert_eq!(toast_text(&app), "GitHub token removed");
+    assert!(app.github_token.is_empty());
+    assert!(app.github.viewer.data.is_none());
+    assert!(app.github.viewer.error.is_none());
+    render(&mut app, vec![]);
+    let chips = status_chips(&app);
+    assert!(chips.contains(&("warn".to_string(), "Not signed in".to_string())), "{chips:?}");
+}
+
+#[test]
+fn github_settings_rejects_empty_tokens_and_reports_keychain_failures() {
+    let mut app = github_app();
+    crate::secrets::set_test_github_token(Some("ghp_old"));
+    app.ctx.data_mut(|d| d.insert_temp(Id::new("github_has_token"), true));
+    FX_LOG.with(|l| l.borrow_mut().clear());
+    app.github_token = "   ".into();
+    click_small_btn_label(&mut app, "Save token");
+    assert_eq!(crate::secrets::test_github_token().as_deref(), Some("ghp_old"), "empty save leaves the stored token");
+    assert_eq!(toast_text(&app), "Enter a GitHub token first.");
+    assert!(FX_LOG.with(|l| l.borrow().iter().all(|l| !l.starts_with("github viewer"))), "no viewer check for empty token");
+    crate::secrets::set_test_github_save_ok(false);
+    app.github_token = "ghp_new".into();
+    click_small_btn_label(&mut app, "Save token");
+    assert_eq!(crate::secrets::test_github_token().as_deref(), Some("ghp_old"), "failed Keychain write changes nothing");
+    assert_eq!(toast_text(&app), "Could not update Keychain");
+    crate::secrets::set_test_github_clear_ok(false);
+    click_small_btn_label(&mut app, "Clear token");
+    assert_eq!(crate::secrets::test_github_token().as_deref(), Some("ghp_old"), "failed Keychain clear changes nothing");
+    assert_eq!(toast_text(&app), "Could not update Keychain");
+}
+
+#[test]
+fn github_settings_status_chips_and_errors_follow_every_language() {
+    use ferrocast_core::i18n::{take_misses, trf, with_language, Lang};
+    for lang in Lang::ALL {
+        let mut app = github_app();
+        with_language(lang, || {
+            let _ = take_misses();
+            // signed out
+            render(&mut app, vec![]);
+            let chips = status_chips(&app);
+            assert!(
+                chips.contains(&("warn".to_string(), ferrocast_core::i18n::tr_in("Not signed in", lang).into_owned())),
+                "{lang:?} {chips:?}"
+            );
+            // token saved
+            crate::secrets::set_test_github_token(Some("ghp_saved"));
+            app.ctx.data_mut(|d| d.remove::<bool>(Id::new("github_has_token")));
+            render(&mut app, vec![]);
+            let chips = status_chips(&app);
+            assert!(
+                chips.contains(&("neutral".to_string(), ferrocast_core::i18n::tr_in("Token saved", lang).into_owned())),
+                "{lang:?} {chips:?}"
+            );
+            // connected as viewer
+            app.github.viewer.request = 1;
+            app.github.viewer.loading = true;
+            app.bus.send(Msg::GitHubViewerLoaded {
+                request: 1,
+                token_source: crate::secrets::GitHubTokenSource::Keychain,
+                result: Ok(github_viewer("ana")),
+            });
+            app.drain();
+            render(&mut app, vec![]);
+            let chips = status_chips(&app);
+            assert!(chips.contains(&("ok".to_string(), trf("Connected as @{login}", &[("login", "ana")]))), "{lang:?} {chips:?}");
+            // localized error state
+            app.github.viewer.data = None;
+            app.github.viewer.error = Some(ferrocast_core::github::GitHubError::Forbidden { message: "scope".into() });
+            render(&mut app, vec![]);
+            let chips = status_chips(&app);
+            assert!(
+                chips
+                    .iter()
+                    .any(|(kind, text)| kind == "error" && text == &ferrocast_core::i18n::tr_in("Missing permissions", lang).into_owned()),
+                "{lang:?} {chips:?}"
+            );
+            // CLI fallback source
+            app.github.viewer.error = None;
+            app.github.token_source = crate::secrets::GitHubTokenSource::Cli;
+            crate::secrets::set_test_github_token(None);
+            app.ctx.data_mut(|d| d.insert_temp(Id::new("github_has_token"), false));
+            render(&mut app, vec![]);
+            let chips = status_chips(&app);
+            assert!(
+                chips.contains(&("neutral".to_string(), ferrocast_core::i18n::tr_in("Using GitHub CLI", lang).into_owned())),
+                "{lang:?} {chips:?}"
+            );
+            let misses: Vec<String> = take_misses()
+                .into_iter()
+                .filter(|k| {
+                    !["Notion", "Obsidian"].contains(&k.as_str())
+                        && !k.starts_with("ntn_")
+                        && !k.starts_with("ghp_")
+                        && k.chars().any(|c| c.is_alphabetic())
+                })
+                .collect();
+            assert!(misses.is_empty(), "{lang:?} missing GitHub strings: {misses:?}");
+            crate::secrets::reset_test_github();
+        });
+    }
+}
+
+#[test]
+fn github_app_methods_expose_runtime_for_widgets_and_spawn_once() {
+    let mut app = github_app();
+    FX_LOG.with(|l| l.borrow_mut().clear());
+    let now = Instant::now();
+    let req = app.ensure_github_pull_requests(now).expect("first ensure spawns");
+    assert_eq!(app.ensure_github_pull_requests(now), None, "dedupe while loading");
+    assert_eq!(app.github_runtime().pull_requests.request, req);
+    assert!(app.github_runtime().pull_requests.loading);
+    let log = FX_LOG.with(|l| l.borrow().clone());
+    assert!(log.iter().any(|l| l == &format!("github pull_requests {req}")), "{log:?}");
+    app.bus.send(Msg::GitHubPullRequestsLoaded {
+        request: req,
+        token_source: crate::secrets::GitHubTokenSource::Keychain,
+        result: Err(ferrocast_core::github::GitHubError::Unauthorized),
+    });
+    app.drain();
+    assert_eq!(app.github_runtime().pull_requests.error, Some(ferrocast_core::github::GitHubError::Unauthorized));
+    FX_LOG.with(|l| l.borrow_mut().clear());
+    let retried = app.retry_github(crate::github_ctl::GitHubSourceKind::PullRequests, now).expect("retry spawns");
+    assert_eq!(retried, req + 1);
+    assert!(app.github_runtime().pull_requests.error.is_none());
+    app.github_invalidate();
+    assert!(app.github_runtime().pull_requests.data.is_none());
+    assert!(!app.github_runtime().pull_requests.loading);
+}
+
 // ---- Settings → Integrations → Obsidian
 
 use std::path::{Path, PathBuf};
@@ -17708,7 +17940,7 @@ mod i18n_ui {
             "↻",
         ];
         NAMES.contains(&s)
-            || ["http", "~/", "/", "sk-", "ntn_"].iter().any(|p| s.starts_with(p))
+            || ["http", "~/", "/", "sk-", "ntn_", "ghp_"].iter().any(|p| s.starts_with(p))
             || ["#!", "abc →", ":)", "md", "10m", "K", "P", "esc", "⌘", "⌘ V", "⌘ Y", "+1 s", "−1 s"].contains(&s)
             || s.starts_with('≈') && s.contains("kbit/s")
             || s.starts_with("Auto ") && s.contains('×')

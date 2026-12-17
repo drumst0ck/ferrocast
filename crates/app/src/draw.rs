@@ -7492,6 +7492,8 @@ impl App {
         let mut nquery = std::mem::take(&mut self.notion.query);
         let (mut notion_save, mut notion_test, mut notion_search, mut notion_clear, mut notion_open) = (false, false, false, false, false);
         let mut notion_pick: Option<usize> = None;
+        let mut ghtoken = std::mem::take(&mut self.github_token);
+        let (mut github_save, mut github_clear) = (false, false);
         if tab == INTEGRATIONS_TAB {
             self.ext_rescan_node_if_needed();
         }
@@ -7507,6 +7509,18 @@ impl App {
                 None => {
                     let v = notion_io::has_token();
                     ctx.data_mut(|d| d.insert_temp(Id::new("notion_has_token"), v));
+                    v
+                }
+            }
+        } else {
+            false
+        };
+        let has_github = if tab == INTEGRATIONS_TAB {
+            match ctx.data(|d| d.get_temp::<bool>(Id::new("github_has_token"))) {
+                Some(v) => v,
+                None => {
+                    let v = crate::secrets::github_stored_token().is_some();
+                    ctx.data_mut(|d| d.insert_temp(Id::new("github_has_token"), v));
                     v
                 }
             }
@@ -7565,6 +7579,7 @@ impl App {
             d.remove::<Vec<(usize, String)>>(Id::new("settings-pane-empty"));
             d.remove::<Rect>(Id::new("settings-empty-button"));
             d.remove::<Rect>(Id::new("settings-reset-button"));
+            d.remove::<Vec<(String, Rect)>>(Id::new("small-btn-labels"));
         });
         // an unused jump (its row is not on the tab) does not wait for ever
         if let Some(j) = ctx.data(|d| d.get_temp::<SettingsJump>(Id::new("settings-jump"))) {
@@ -8780,6 +8795,36 @@ impl App {
                         ui.add_space(10.0);
                         note(ui, pal, "Create an internal integration at notion.so/my-integrations, paste its token here, then share pages with it: ••• → Connections.");
                         ui.add_space(18.0);
+                        section(ui, pal, "GitHub");
+                        let (gh_kind, gh_chip, gh_desc) = github_status(&self.github, has_github);
+                        group(ui, pal, |ui| {
+                            row_chip(ui, pal, "GitHub account", &gh_desc, Some((gh_kind, &gh_chip)), |_| {});
+                            row(
+                                ui,
+                                pal,
+                                "GitHub token",
+                                if has_github {
+                                    "A GitHub token is stored in the Keychain. Enter a new one to replace it, or use Clear token to remove it."
+                                } else {
+                                    "Stored in the macOS Keychain, never in a file. Without a saved token, Ferrocast uses gh auth token."
+                                },
+                                |ui| {
+                                    if small_btn(ui, pal, "Save token") {
+                                        github_save = true;
+                                    }
+                                    let r = field(ui, pal, &mut ghtoken, 220.0, if has_github { "••••••••" } else { "ghp_…" }, true);
+                                    if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                                        github_save = true;
+                                    }
+                                    if small_btn(ui, pal, "Clear token") {
+                                        github_clear = true;
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(10.0);
+                        note(ui, pal, "Token scopes: repo and notifications. Without a saved token, Ferrocast uses gh auth token.");
+                        ui.add_space(18.0);
                         section(ui, pal, "Obsidian");
                         group(ui, pal, |ui| {
                             let shown = match (&obs_vault, &obs_vaults) {
@@ -9121,6 +9166,7 @@ impl App {
             self.scratch = scratch;
             self.key_scratch = key_scratch;
             self.notion.token = ntoken;
+            self.github_token = ghtoken;
             self.notion.query = nquery;
             if let Some(i) = obs_pick {
                 self.obsidian_pick(i);
@@ -9136,6 +9182,7 @@ impl App {
             self.scratch = scratch;
             self.key_scratch = key_scratch;
             self.notion.token = ntoken;
+            self.github_token = ghtoken;
             self.notion.query = nquery;
             match notion_pick {
                 Some(i) => self.notion_pick(i),
@@ -9148,6 +9195,7 @@ impl App {
             self.scratch = scratch;
             self.key_scratch = key_scratch;
             self.notion.token = ntoken;
+            self.github_token = ghtoken;
             self.notion.query = nquery;
             self.reset_settings_tab(t);
             return;
@@ -9156,6 +9204,7 @@ impl App {
             self.scratch = scratch;
             self.key_scratch = key_scratch;
             self.notion.token = ntoken;
+            self.github_token = ghtoken;
             self.notion.query = nquery;
             self.new_snippet(String::new());
             return;
@@ -9164,6 +9213,7 @@ impl App {
             self.scratch = scratch;
             self.key_scratch = key_scratch;
             self.notion.token = ntoken;
+            self.github_token = ghtoken;
             self.notion.query = nquery;
             self.push(View::CreateScript { title: String::new(), mode: 0 });
             return;
@@ -9215,6 +9265,7 @@ impl App {
             self.notion_save_token(&typed);
         }
         self.notion.token = ntoken;
+        self.github_token = ghtoken;
         if notion_test {
             self.notion_test();
         }
@@ -9223,6 +9274,14 @@ impl App {
         }
         if notion_open {
             open_detached(&["https://www.notion.so/my-integrations".as_ref()]);
+        }
+        if github_save {
+            let typed = std::mem::take(&mut self.github_token);
+            self.github_save_token(&typed);
+        }
+        if github_clear {
+            self.github_token.clear();
+            self.github_clear_token();
         }
         self.ext.put_prefs(ext_edit);
         if ext_close {
@@ -10593,6 +10652,11 @@ fn small_btn(ui: &mut Ui, pal: &Palette, label: &str) -> bool {
     let g = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(12.5), pal.text);
     let (r, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 20.0, 28.0), Sense::click());
     record_ctl(ui.ctx(), "small_btn", resp.id, r, ui.is_enabled());
+    #[cfg(test)]
+    {
+        let raw = label;
+        ui.ctx().data_mut(|d| d.get_temp_mut_or_default::<Vec<(String, Rect)>>(Id::new("small-btn-labels")).push((raw.to_string(), r)));
+    }
     focus_ring(ui, pal, &resp, r);
     record_text(ui.ctx(), pal, "button", pal.text, &[pal.field, pal.lift(1.6)], ui.opacity());
     let p = ui.painter();
@@ -11211,6 +11275,29 @@ fn status_color(pal: &Palette, kind: StatusKind) -> Color32 {
         (StatusKind::Error, false) => Color32::from_rgb(164, 26, 26),
         (StatusKind::Neutral, _) => pal.sub_strong,
     }
+}
+
+/// Status chip, compact label and description for the GitHub account row.
+fn github_status(runtime: &crate::github_ctl::GitHubRuntime, has_token: bool) -> (StatusKind, String, String) {
+    if let Some(error) = &runtime.viewer.error {
+        let (kind, key) = match error {
+            ferrocast_core::github::GitHubError::Unauthorized => (StatusKind::Warn, "Not signed in"),
+            ferrocast_core::github::GitHubError::Forbidden { .. } => (StatusKind::Error, "Missing permissions"),
+            _ => (StatusKind::Error, "Connection error"),
+        };
+        return (kind, trf(key, &[]), crate::github_ctl::error_message(error));
+    }
+    if let Some(viewer) = &runtime.viewer.data {
+        let chip = trf("Connected as @{login}", &[("login", &viewer.login)]);
+        return (StatusKind::Ok, chip, trf("GitHub widgets use this account.", &[]));
+    }
+    if runtime.token_source == crate::secrets::GitHubTokenSource::Cli {
+        return (StatusKind::Neutral, trf("Using GitHub CLI", &[]), trf("Using the token from gh auth token.", &[]));
+    }
+    if has_token {
+        return (StatusKind::Neutral, trf("Token saved", &[]), trf("A token is stored in the Keychain.", &[]));
+    }
+    (StatusKind::Warn, trf("Not signed in", &[]), trf("Save a token below or sign in with the GitHub CLI.", &[]))
 }
 
 /// A small status pill: a dot and a short sentence-case text, tinted by `kind`.
