@@ -19489,12 +19489,18 @@ fn widgets_install_rejects_non_https_before_spawning_and_debounces_duplicates() 
         assert!(Instant::now() < deadline, "installer did not start");
         std::thread::sleep(Duration::from_millis(5));
     }
-    // a duplicate while the first is still running is ignored
+    // the same URL while the first is still running is debounced silently
+    let before = toast_text(&app);
     app.bus.send(Msg::WidgetInstall(url));
     app.drain();
+    assert_eq!(toast_text(&app), before, "same URL duplicate stays silent");
+    // a different URL gets immediate localized busy feedback and never starts a second install
+    app.bus.send(Msg::WidgetInstall("https://ferrocast.app/widgets/other.zip".into()));
+    app.drain();
+    assert_eq!(toast_text(&app), "A widget install is already running; wait for it to finish first");
     std::thread::sleep(Duration::from_millis(30));
     app.drain();
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "one installer call for duplicate links");
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "one installer call at a time");
 
     {
         let (lock, cv) = &*gate;

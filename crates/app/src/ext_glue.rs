@@ -486,7 +486,10 @@ impl App {
             self.widget_install_toast(e.user_message());
             return;
         }
-        if self.ext.widget_install_running.is_some() {
+        if let Some(running) = self.ext.widget_install_running.as_deref() {
+            if running != url {
+                self.widget_install_toast(tr("A widget install is already running; wait for it to finish first").into_owned());
+            }
             return;
         }
         self.ext.widget_install_running = Some(url.clone());

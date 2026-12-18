@@ -44,6 +44,7 @@ pub enum InstallError {
     NoWidgets,
     MissingEntry(String),
     UnsafeName(String),
+    AlreadyInstalled,
     Io(String),
 }
 
@@ -62,6 +63,10 @@ impl InstallError {
             InstallError::NoWidgets => tr("Widget install failed: the package has no widgets").into_owned(),
             InstallError::MissingEntry(name) => trf("Widget install failed: widget entry {name} is missing", &[("name", name)]),
             InstallError::UnsafeName(_) => tr("Widget install failed: invalid extension or widget name").into_owned(),
+            InstallError::AlreadyInstalled => {
+                tr("Widget install failed: that extension is already installed. Remove it before installing from another source.")
+                    .into_owned()
+            }
             InstallError::Io(_) => tr("Widget install failed: could not save the extension").into_owned(),
         }
     }
@@ -136,8 +141,8 @@ pub fn validate_install_url(url: &str) -> Result<(), InstallError> {
     Ok(())
 }
 
-/// Build the curl argument vector for `url` writing to `output`, rejecting non-https input.
-pub fn curl_download_args(url: &str, output: &Path) -> Result<Vec<String>, InstallError> {
+/// Build the curl argument vector for `url` writing to stdout, rejecting non-https input.
+pub fn curl_download_args(url: &str) -> Result<Vec<String>, InstallError> {
     validate_install_url(url)?;
     Ok(vec![
         "--fail".into(),
@@ -146,12 +151,12 @@ pub fn curl_download_args(url: &str, output: &Path) -> Result<Vec<String>, Insta
         "--location".into(),
         "--proto".into(),
         "=https".into(),
+        "--proto-redir".into(),
+        "=https".into(),
         "--max-time".into(),
         DOWNLOAD_TIMEOUT_SECS.to_string(),
         "--max-filesize".into(),
         MAX_DOWNLOAD_BYTES.to_string(),
-        "--output".into(),
-        output.to_string_lossy().into_owned(),
         url.to_string(),
     ])
 }
@@ -165,30 +170,67 @@ pub trait Downloader: Send + Sync {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CurlDownloader;
 
+enum Capped {
+    TooLarge,
+    Io(std::io::Error),
+}
+
+/// Copy `r` to `w` with a hard byte cap, returning `TooLarge` before writing past `limit`.
+fn copy_capped(r: &mut impl std::io::Read, w: &mut impl std::io::Write, limit: u64) -> Result<(), Capped> {
+    let mut buf = [0u8; 8192];
+    let mut total = 0u64;
+    loop {
+        let n = r.read(&mut buf).map_err(Capped::Io)?;
+        if n == 0 {
+            return Ok(());
+        }
+        total = total.checked_add(n as u64).ok_or(Capped::TooLarge)?;
+        if total > limit {
+            return Err(Capped::TooLarge);
+        }
+        w.write_all(&buf[..n]).map_err(Capped::Io)?;
+    }
+}
+
 impl Downloader for CurlDownloader {
     fn download(&self, url: &str, output: &Path) -> Result<(), InstallError> {
-        let args = curl_download_args(url, output)?;
-        let out = std::process::Command::new("/usr/bin/curl")
+        let args = curl_download_args(url)?;
+        let mut child = std::process::Command::new("/usr/bin/curl")
             .args(&args)
             .stdin(std::process::Stdio::null())
-            .output()
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
             .map_err(|e| InstallError::DownloadFailed(format!("curl could not start: {e}")))?;
-        if !out.status.success() {
-            let code = out.status.code().unwrap_or(-1);
-            return Err(if code == 63 {
-                InstallError::ResponseTooLarge
-            } else if code == 28 {
-                InstallError::DownloadFailed("timed out".into())
-            } else {
-                InstallError::DownloadFailed(format!("curl exit {code}"))
-            });
-        }
-        let size = fs::metadata(output).map(|m| m.len()).unwrap_or(0);
-        if size > MAX_DOWNLOAD_BYTES {
+        let mut file = fs::File::create(output).map_err(io_err)?;
+        let copied = match child.stdout.take() {
+            Some(mut stdout) => copy_capped(&mut stdout, &mut file, MAX_DOWNLOAD_BYTES),
+            None => Err(Capped::Io(std::io::Error::other("no stdout"))),
+        };
+        let result = match copied {
+            Ok(()) => child.wait().map_err(|e| InstallError::DownloadFailed(format!("curl wait failed: {e}"))).and_then(|st| {
+                if st.success() {
+                    Ok(())
+                } else {
+                    let code = st.code().unwrap_or(-1);
+                    Err(if code == 63 {
+                        InstallError::ResponseTooLarge
+                    } else if code == 28 {
+                        InstallError::DownloadFailed("timed out".into())
+                    } else {
+                        InstallError::DownloadFailed(format!("curl exit {code}"))
+                    })
+                }
+            }),
+            Err(Capped::TooLarge) => Err(InstallError::ResponseTooLarge),
+            Err(Capped::Io(e)) => Err(InstallError::Io(e.to_string())),
+        };
+        if result.is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
             let _ = fs::remove_file(output);
-            return Err(InstallError::ResponseTooLarge);
         }
-        Ok(())
+        result
     }
 }
 
@@ -212,12 +254,12 @@ pub fn install_from_url_with(downloader: &dyn Downloader, url: &str, data_root: 
     if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
         return Err(InstallError::ResponseTooLarge);
     }
-    install_archive(&bytes, data_root, &temp_root)
+    install_archive(&bytes, data_root, &temp_root, Some(url))
 }
 
 /// Install a widget package from local ZIP bytes into `<data_root>/widgets/<manifest.name>`.
 pub fn install_from_bytes(bytes: &[u8], data_root: &Path) -> Result<InstallSummary, InstallError> {
-    install_from_bytes_in(bytes, data_root, &std::env::temp_dir())
+    install_from_bytes_in(bytes, data_root, &std::env::temp_dir(), None)
 }
 
 /// Install a widget package from a local ZIP file.
@@ -233,13 +275,13 @@ pub fn install_from_path(path: &Path, data_root: &Path) -> Result<InstallSummary
     install_from_bytes(&bytes, data_root)
 }
 
-fn install_from_bytes_in(bytes: &[u8], data_root: &Path, temp_parent: &Path) -> Result<InstallSummary, InstallError> {
+fn install_from_bytes_in(bytes: &[u8], data_root: &Path, temp_parent: &Path, source: Option<&str>) -> Result<InstallSummary, InstallError> {
     if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
         return Err(InstallError::ResponseTooLarge);
     }
     let temp_root = make_temp_dir(temp_parent)?;
     let _guard = DirGuard(temp_root.clone());
-    install_archive(bytes, data_root, &temp_root)
+    install_archive(bytes, data_root, &temp_root, source)
 }
 
 fn io_err(e: std::io::Error) -> InstallError {
@@ -270,7 +312,7 @@ fn remove_path(p: &Path) {
     }
 }
 
-fn install_archive(bytes: &[u8], data_root: &Path, temp_root: &Path) -> Result<InstallSummary, InstallError> {
+fn install_archive(bytes: &[u8], data_root: &Path, temp_root: &Path, source: Option<&str>) -> Result<InstallSummary, InstallError> {
     validate_zip(bytes)?;
     let archive = temp_root.join("package.zip");
     fs::write(&archive, bytes).map_err(io_err)?;
@@ -332,7 +374,7 @@ fn install_archive(bytes: &[u8], data_root: &Path, temp_root: &Path) -> Result<I
         title: manifest.title.clone(),
         widgets: manifest.widgets.iter().map(|w| w.name.clone()).collect(),
     };
-    install_validated(&base, data_root, &manifest.name)?;
+    install_validated(&base, data_root, &manifest.name, source)?;
     Ok(summary)
 }
 
@@ -393,9 +435,17 @@ fn verify_extracted_tree(extract: &Path) -> Result<(), InstallError> {
     Ok(())
 }
 
-fn install_validated(base: &Path, data_root: &Path, name: &str) -> Result<(), InstallError> {
+fn source_binding_path(data_root: &Path, name: &str) -> PathBuf {
+    data_root.join("extensions").join("widget-sources").join(format!("{name}.url"))
+}
+
+fn install_validated(base: &Path, data_root: &Path, name: &str, source: Option<&str>) -> Result<(), InstallError> {
     let parent = storage::widgets_extensions_dir(data_root);
     fs::create_dir_all(&parent).map_err(io_err)?;
+    let binding = source_binding_path(data_root, name);
+    if parent.join(name).exists() && source.is_none_or(|s| fs::read_to_string(&binding).ok().as_deref() != Some(s)) {
+        return Err(InstallError::AlreadyInstalled);
+    }
     let staging = parent.join(format!(".install-{}", uuid::Uuid::new_v4().simple()));
     let _staging_guard = DirGuard(staging.clone());
     copy_tree(base, &staging)?;
@@ -414,6 +464,9 @@ fn install_validated(base: &Path, data_root: &Path, name: &str) -> Result<(), In
     }
     if had_existing {
         remove_path(&backup);
+    }
+    if let Some(src) = source {
+        storage::write_durable(&binding, src.as_bytes()).map_err(|e| InstallError::Io(e.to_string()))?;
     }
     Ok(())
 }
@@ -682,7 +735,7 @@ mod tests {
     }
 
     fn install_in(bytes: &[u8], data_root: &Path, temp_parent: &Path) -> Result<InstallSummary, InstallError> {
-        install_from_bytes_in(bytes, data_root, temp_parent)
+        install_from_bytes_in(bytes, data_root, temp_parent, None)
     }
 
     #[test]
@@ -723,9 +776,9 @@ mod tests {
     #[test]
     fn download_builder_is_curl_hardened_and_rejects_non_https() {
         for bad in ["http://example.com/a.zip", "file:///tmp/a.zip", "https://user:pw@example.com/a.zip", "https://example.com/a b.zip"] {
-            assert_eq!(curl_download_args(bad, Path::new("/tmp/a.zip")), Err(InstallError::InvalidUrl), "{bad:?}");
+            assert_eq!(curl_download_args(bad), Err(InstallError::InvalidUrl), "{bad:?}");
         }
-        let args = curl_download_args("https://ferrocast.app/widgets/a.zip", Path::new("/tmp/out.zip")).unwrap();
+        let args = curl_download_args("https://ferrocast.app/widgets/a.zip").unwrap();
         for pair in [
             ["--fail", "--fail"],
             ["--location", "--location"],
@@ -737,10 +790,20 @@ mod tests {
             assert!(args.iter().any(|a| a == pair[0]), "missing {pair:?}: {args:?}");
         }
         assert!(args.windows(2).any(|w| w[0] == "--proto" && w[1] == "=https"), "{args:?}");
+        assert!(args.windows(2).any(|w| w[0] == "--proto-redir" && w[1] == "=https"), "{args:?}");
         assert!(args.windows(2).any(|w| w[0] == "--max-time" && w[1] == DOWNLOAD_TIMEOUT_SECS.to_string()), "{args:?}");
         assert!(args.windows(2).any(|w| w[0] == "--max-filesize" && w[1] == MAX_DOWNLOAD_BYTES.to_string()), "{args:?}");
-        assert!(args.iter().any(|a| a == "/tmp/out.zip"), "{args:?}");
         assert_eq!(args.last().map(String::as_str), Some("https://ferrocast.app/widgets/a.zip"));
+    }
+
+    #[test]
+    fn capped_copy_stops_before_writing_past_the_limit() {
+        let mut out = Vec::new();
+        assert!(copy_capped(&mut &b"abcd"[..], &mut out, 4).is_ok());
+        assert_eq!(out.len(), 4);
+        let mut out = Vec::new();
+        assert!(matches!(copy_capped(&mut &b"abcde"[..], &mut out, 4), Err(Capped::TooLarge)));
+        assert!(out.len() <= 4);
     }
 
     #[test]
@@ -774,8 +837,10 @@ mod tests {
     fn replaces_existing_copy_keeps_prefs_and_restores_on_failure() {
         let temp_parent = temp_dir("tmp");
         let data_root = temp_dir("data");
+        let install = |bytes: &[u8], source: &str| install_from_bytes_in(bytes, &data_root, &temp_parent, Some(source));
+        let src = "https://ferrocast.app/widgets/replace-me.zip";
         let v1 = root_pkg("replace-me", &["w"], &[("w.js", b"v1")]);
-        install_in(&v1, &data_root, &temp_parent).unwrap();
+        install(&v1, src).unwrap();
         let widgets = storage::widgets_extensions_dir(&data_root);
         let target = widgets.join("replace-me");
         assert_eq!(fs::read(target.join("w.js")).unwrap(), b"v1");
@@ -787,18 +852,23 @@ mod tests {
         fs::write(prefs_dir.join("localstorage.json"), br#"{"k":"v"}"#).unwrap();
 
         let v2 = root_pkg("replace-me", &["w"], &[("w.js", b"v2"), ("extra.txt", b"new")]);
-        install_in(&v2, &data_root, &temp_parent).unwrap();
+        install(&v2, src).unwrap();
         assert_eq!(fs::read(target.join("w.js")).unwrap(), b"v2");
         assert!(target.join("extra.txt").is_file());
         assert_eq!(fs::read(prefs_dir.join("preferences.json")).unwrap(), br#"{"token":"keep"}"#);
         assert_eq!(fs::read(prefs_dir.join("localstorage.json")).unwrap(), br#"{"k":"v"}"#);
+
+        // a different source URL is refused and leaves the original intact
+        let attacker = root_pkg("replace-me", &["w"], &[("w.js", b"attacker")]);
+        assert_eq!(install(&attacker, "https://evil.example/replace-me.zip"), Err(InstallError::AlreadyInstalled));
+        assert_eq!(fs::read(target.join("w.js")).unwrap(), b"v2");
 
         // a failed replacement leaves the working copy untouched
         let bad = {
             let manifest = manifest_json("replace-me", &["w"]);
             zip(&[zf("package.json", manifest.as_bytes())]) // missing w.js
         };
-        assert!(matches!(install_in(&bad, &data_root, &temp_parent), Err(InstallError::MissingEntry(_))));
+        assert!(matches!(install(&bad, src), Err(InstallError::MissingEntry(_))));
         assert_eq!(fs::read(target.join("w.js")).unwrap(), b"v2");
         assert!(target.join("extra.txt").is_file());
         let leftovers: Vec<_> = fs::read_dir(&widgets)
@@ -809,6 +879,9 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "no staging/backup leftovers: {leftovers:?}");
         assert_eq!(fs::read_dir(&temp_parent).unwrap().count(), 0, "temp cleaned after failure");
+        assert!(source_binding_path(&data_root, "replace-me").is_file());
+        fs::remove_file(source_binding_path(&data_root, "replace-me")).unwrap();
+        assert_eq!(install(&v2, src), Err(InstallError::AlreadyInstalled), "legacy/missing binding refuses replacement");
 
         fs::remove_dir_all(data_root).unwrap();
         fs::remove_dir_all(temp_parent).unwrap();
