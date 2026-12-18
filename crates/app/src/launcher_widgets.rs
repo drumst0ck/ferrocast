@@ -4,6 +4,7 @@
 //! `ferrocast_core::widgets`; media playback goes through the existing notch player command
 //! effect. Nothing here polls, spawns threads or runs a command on its own.
 
+use crate::ext_widgets::{WidgetState, WidgetStatus};
 use crate::github_ctl::GitHubSourceKind;
 use crate::secrets::GitHubTokenSource;
 use crate::ui::Palette;
@@ -79,7 +80,7 @@ pub fn header_layout_with(shell: Rect, search_height: f32) -> HeaderLayout {
 
 #[derive(Clone, Debug)]
 pub struct TileSlot {
-    pub widget: Widget,
+    pub widget: WidgetRef,
     pub rect: Rect,
     pub dots: Rect,
     /// Left outer edge strip that starts a horizontal resize.
@@ -225,8 +226,10 @@ pub struct CalendarCard {
 
 #[derive(Clone, Debug)]
 pub struct HomeState {
-    pub widgets: Vec<Widget>,
+    pub widgets: Vec<WidgetRef>,
     pub widget_widths: HashMap<String, u8>,
+    /// Managed extension widget states keyed by [`WidgetRef::key`].
+    pub ext_widgets: HashMap<String, WidgetState>,
     pub recent_id: Option<String>,
     pub recent_title: Option<String>,
     pub recent_last_used: Option<i64>,
@@ -268,7 +271,7 @@ impl ResizeEdge {
 /// layout uses `preview_width` as a temporary override.
 #[derive(Clone, Debug)]
 pub struct WidgetResizeState {
-    pub widget: Widget,
+    pub widget: WidgetRef,
     /// `WidgetRef::key()` of `widget`, used for the `settings.launcher_widget_widths` override.
     pub key: String,
     pub edge: ResizeEdge,
@@ -317,12 +320,12 @@ pub enum HomeAction {
     OpenNote(String),
     OpenChat(String),
     OpenNotes,
-    MoveWidget(Widget, isize),
+    MoveWidget(WidgetRef, isize),
     /// Absolute reorder from one visible slot to another (pointer drag).
     MoveWidgetTo(usize, usize),
-    RemoveWidget(Widget),
-    /// Persist a snapped width override for a native widget card.
-    ResizeWidget(Widget, u8),
+    RemoveWidget(WidgetRef),
+    /// Persist a snapped width override for a widget card (native or extension).
+    ResizeWidget(WidgetRef, u8),
     /// Retry or refresh one GitHub data source.
     RetryGitHub(GitHubSourceKind),
     /// Open Settings → Integrations on the GitHub token section.
@@ -331,11 +334,25 @@ pub enum HomeAction {
     OpenGitHubUrl(String),
     /// Copy a GitHub item URL to the clipboard.
     CopyGitHubUrl(String),
+    /// Dispatch an extension card/item action by its Raycast action `_id`.
+    ExtAction {
+        key: String,
+        action_id: String,
+    },
+    /// Retry loading an extension widget.
+    ExtRetry(String),
+    /// Open the extension preferences form (widget/extension preferences).
+    ExtConfigure {
+        extension: String,
+        widget: String,
+    },
+    /// Show the localized error/details for an extension widget.
+    ExtShowError(String),
 }
 
 #[derive(Clone, Debug)]
 struct WidgetDragState {
-    widget: Widget,
+    widget: WidgetRef,
     from: usize,
     start_pointer: Pos2,
     grab_offset: Vec2,
@@ -365,10 +382,10 @@ fn focus_owner_id() -> Id {
     Id::new("widget-focus-owner")
 }
 
-fn take_widget_temp(ctx: &Context, id: Id) -> Option<Widget> {
-    let value = ctx.data(|d| d.get_temp::<Widget>(id));
+fn take_widget_temp(ctx: &Context, id: Id) -> Option<WidgetRef> {
+    let value = ctx.data(|d| d.get_temp::<WidgetRef>(id));
     if value.is_some() {
-        ctx.data_mut(|d| d.remove::<Widget>(id));
+        ctx.data_mut(|d| d.remove::<WidgetRef>(id));
     }
     value
 }
@@ -395,9 +412,9 @@ pub fn clear_widget_interaction(ctx: &Context) {
     ctx.data_mut(|d| {
         d.remove::<WidgetDragState>(drag_state_id());
         d.remove::<WidgetResizeState>(resize_state_id());
-        d.remove::<Widget>(menu_open_id());
+        d.remove::<WidgetRef>(menu_open_id());
         d.remove::<bool>(menu_focus_pending_id());
-        d.remove::<Widget>(menu_focus_return_id());
+        d.remove::<WidgetRef>(menu_focus_return_id());
         d.remove::<bool>(focus_owner_id());
     });
 }
@@ -407,8 +424,8 @@ pub fn clear_widget_interaction(ctx: &Context) {
 pub fn widget_focus_holds(ctx: &Context) -> bool {
     ctx.data(|d| {
         d.get_temp::<bool>(focus_owner_id()).unwrap_or(false)
-            || d.get_temp::<Widget>(menu_open_id()).is_some()
-            || d.get_temp::<Widget>(menu_focus_return_id()).is_some()
+            || d.get_temp::<WidgetRef>(menu_open_id()).is_some()
+            || d.get_temp::<WidgetRef>(menu_focus_return_id()).is_some()
     })
 }
 
@@ -474,23 +491,25 @@ pub fn cancel_widget_drag(ctx: &Context) -> bool {
 #[cfg(test)]
 pub fn widget_interaction_active(ctx: &Context) -> bool {
     ctx.data(|d| {
-        d.get_temp::<Widget>(menu_open_id()).is_some()
+        d.get_temp::<WidgetRef>(menu_open_id()).is_some()
             || d.get_temp::<WidgetDragState>(drag_state_id()).is_some()
             || d.get_temp::<WidgetResizeState>(resize_state_id()).is_some()
     })
 }
 
 #[cfg(test)]
-pub fn test_open_widget_menu(ctx: &Context, widget: Widget) {
+pub fn test_open_widget_menu<W: Into<WidgetRef>>(ctx: &Context, widget: W) {
+    let widget = widget.into();
     ctx.data_mut(|d| {
         d.insert_temp(menu_open_id(), widget);
         d.insert_temp(menu_focus_pending_id(), true);
-        d.remove::<Widget>(menu_focus_return_id());
+        d.remove::<WidgetRef>(menu_focus_return_id());
     });
 }
 
 #[cfg(test)]
-pub fn test_drag_preview(ctx: &Context, widget: Widget, from: usize, grab_offset: Vec2, pointer: Pos2, target: usize) {
+pub fn test_drag_preview<W: Into<WidgetRef>>(ctx: &Context, widget: W, from: usize, grab_offset: Vec2, pointer: Pos2, target: usize) {
+    let widget = widget.into();
     ctx.data_mut(|d| {
         d.insert_temp(
             drag_state_id(),
@@ -560,24 +579,31 @@ pub fn row_count(widths: &[u8]) -> usize {
 /// Effective 12-unit width for each displayed widget, keyed by [`WidgetRef::key`] in
 /// `overrides`; missing or invalid entries fall back to the legacy contextual default for
 /// `widgets.len()`.
-pub fn widget_widths(widgets: &[Widget], overrides: &HashMap<String, u8>) -> Vec<u8> {
+pub fn widget_widths<W: Clone + Into<WidgetRef>>(widgets: &[W], overrides: &HashMap<String, u8>) -> Vec<u8> {
     let count = widgets.len();
-    widgets.iter().map(|widget| effective_widget_width(overrides, &WidgetRef::Native(*widget), count)).collect()
+    widgets
+        .iter()
+        .map(|widget| {
+            let reference: WidgetRef = widget.clone().into();
+            effective_widget_width(overrides, &reference, count)
+        })
+        .collect()
 }
 
 /// Effective widths with any active drag-resize preview merged over the persisted overrides. Used
 /// for shell-height and layout geometry while the user drags a card edge.
-pub fn widget_widths_with_preview(ctx: &Context, widgets: &[Widget], overrides: &HashMap<String, u8>) -> Vec<u8> {
-    if ctx.data(|d| d.get_temp::<Widget>(menu_open_id()).is_some()) {
+pub fn widget_widths_with_preview<W: Clone + Into<WidgetRef>>(ctx: &Context, widgets: &[W], overrides: &HashMap<String, u8>) -> Vec<u8> {
+    if ctx.data(|d| d.get_temp::<WidgetRef>(menu_open_id()).is_some()) {
         return widget_widths(widgets, overrides);
     }
     let mut merged = overrides.clone();
+    let refs: Vec<WidgetRef> = widgets.iter().map(|w| w.clone().into()).collect();
     if let Some(resize) = ctx.data(|d| d.get_temp::<WidgetResizeState>(resize_state_id())) {
-        if widgets.contains(&resize.widget) {
+        if refs.contains(&resize.widget) {
             merged.insert(resize.key, resize.preview_width);
         }
     }
-    widget_widths(widgets, &merged)
+    widget_widths(&refs, &merged)
 }
 
 /// Snap a continuous width (in 12-unit row units) to the nearest allowed Raycast width
@@ -646,19 +672,20 @@ pub fn edit_shell_height(widths: &[u8]) -> f32 {
 /// Header and tile rectangles inside `shell`, in the selected order. Each widget uses its persisted
 /// 12-unit width override (or the legacy contextual default) and cards pack into rows of at most 12
 /// units. `GAP` separates tiles and rows and `INSET` lines the sides and bottom.
-pub fn layout(shell: Rect, widgets: &[Widget], overrides: &HashMap<String, u8>) -> HomeLayout {
+pub fn layout<W: Clone + Into<WidgetRef>>(shell: Rect, widgets: &[W], overrides: &HashMap<String, u8>) -> HomeLayout {
     let header = Rect::from_min_size(shell.min, Vec2::new(shell.width(), HEADER_H));
     if widgets.is_empty() {
         return HomeLayout { header, tiles: vec![] };
     }
-    let widths = widget_widths(widgets, overrides);
+    let refs: Vec<WidgetRef> = widgets.iter().map(|w| w.clone().into()).collect();
+    let widths = widget_widths(&refs, overrides);
     let rects = pack_tile_rects(shell, &widths);
-    let tiles = widgets
-        .iter()
+    let tiles = refs
+        .into_iter()
         .zip(rects)
         .map(|(widget, rect)| {
             let (left_handle, right_handle) = tile_resize_handles(rect);
-            TileSlot { widget: *widget, rect, dots: tile_dots_rect(rect), left_handle, right_handle }
+            TileSlot { widget, rect, dots: tile_dots_rect(rect), left_handle, right_handle }
         })
         .collect();
     HomeLayout { header, tiles }
@@ -934,6 +961,17 @@ fn draw_tile_surface(p: &egui::Painter, rect: Rect, g: &Glass, hot: bool) {
     );
 }
 
+fn ext_palette(g: &Glass) -> crate::app::ext_widget_render::ExtPalette {
+    crate::app::ext_widget_render::ExtPalette {
+        text: g.text,
+        text2: g.text2,
+        text3: g.text3,
+        accent: g.accent,
+        accent_line: g.accent_line,
+        track: g.track,
+    }
+}
+
 fn content_rect(rect: Rect) -> Rect {
     Rect::from_min_max(
         Pos2::new(rect.min.x + TILE_PAD_X, rect.min.y + CONTENT_TOP),
@@ -994,6 +1032,13 @@ fn paint_activity_ring(p: &egui::Painter, center: Pos2, radius: f32, thickness: 
     p.circle_filled(Pos2::new(center.x + radius * end_a.cos(), center.y + radius * end_a.sin()), thickness * 0.5, g.purple);
 }
 
+fn tile_widget_id(prefix: &'static str, index: usize, reference: &WidgetRef) -> Id {
+    match reference {
+        WidgetRef::Native(widget) => Id::new((prefix, index, *widget)),
+        WidgetRef::Extension { .. } => Id::new((prefix, index, reference.key())),
+    }
+}
+
 fn tile_dots_rect(rect: Rect) -> Rect {
     Rect::from_min_size(Pos2::new(rect.max.x - 35.0, rect.min.y + 8.0), Vec2::splat(DOTS_SIZE))
 }
@@ -1010,14 +1055,14 @@ fn now_playing_play_rect(rect: Rect) -> Rect {
     Rect::from_min_size(Pos2::new(c.min.x + ART_SIZE + 10.0, c.min.y + 40.0), Vec2::splat(PLAY_SIZE))
 }
 
-fn tile_control_rects(rect: Rect, widget: Widget, state: &HomeState) -> Vec<Rect> {
+fn tile_control_rects(rect: Rect, widget: Option<Widget>, state: &HomeState) -> Vec<Rect> {
     let mut controls = vec![tile_dots_rect(rect)];
     if state.edit {
         let (left, right) = move_button_rects(rect);
         controls.push(left);
         controls.push(right);
     }
-    if widget == Widget::NowPlaying && state.media_enabled && state.media.is_some() {
+    if widget == Some(Widget::NowPlaying) && state.media_enabled && state.media.is_some() {
         controls.push(now_playing_play_rect(rect));
     }
     controls
@@ -1047,6 +1092,9 @@ enum MenuAction {
     WidgetSettings,
     Hide,
     Manage,
+    RunAction,
+    Retry,
+    ShowError,
 }
 
 impl MenuAction {
@@ -1058,13 +1106,21 @@ impl MenuAction {
             MenuAction::WidgetSettings => "widget_settings",
             MenuAction::Hide => "hide",
             MenuAction::Manage => "manage",
+            MenuAction::RunAction => "action",
+            MenuAction::Retry => "ext_retry",
+            MenuAction::ShowError => "ext_show_error",
         }
     }
 }
 
 enum MenuEntry {
-    Item { action: MenuAction, label: String, enabled: bool, home: Option<HomeAction> },
+    Item { action: MenuAction, key: String, label: String, enabled: bool, home: Option<HomeAction> },
+    Header(String),
     Separator,
+}
+
+fn menu_item(action: MenuAction, label: String, enabled: bool, home: Option<HomeAction>) -> MenuEntry {
+    MenuEntry::Item { action, key: action.key().to_string(), label, enabled, home }
 }
 
 fn widget_settings_action(widget: Widget, state: &HomeState) -> Option<HomeAction> {
@@ -1080,45 +1136,98 @@ fn widget_settings_action(widget: Widget, state: &HomeState) -> Option<HomeActio
     }
 }
 
-fn widget_menu_entries(index: usize, slot: &TileSlot, state: &HomeState) -> Vec<MenuEntry> {
-    let widget = slot.widget;
-    let open = body_action(widget, state);
-    let mut entries =
-        vec![MenuEntry::Item { action: MenuAction::Open, label: tr("Open").into_owned(), enabled: open.is_some(), home: open }];
+fn extension_menu_entries(index: usize, _slot: &TileSlot, state: &HomeState, reference: &WidgetRef) -> Vec<MenuEntry> {
+    let key = reference.key();
+    let ext_state = state.ext_widgets.get(&key);
+    let mut entries = Vec::new();
+    if let Some(st) = ext_state {
+        if !st.disabled {
+            if let Some(card) = &st.card {
+                let actionable = st.is_actionable();
+                for entry in crate::app::ext_widget_render::card_action_entries(&card.tree) {
+                    match entry {
+                        crate::app::ext_widget_render::MenuActionEntry::Header(title) => entries.push(MenuEntry::Header(title)),
+                        crate::app::ext_widget_render::MenuActionEntry::Action(a) => {
+                            let label = if a.title.is_empty() { a.id.clone() } else { a.title.clone() };
+                            entries.push(MenuEntry::Item {
+                                action: MenuAction::RunAction,
+                                key: a.id.clone(),
+                                label,
+                                enabled: actionable,
+                                home: Some(HomeAction::ExtAction { key: key.clone(), action_id: a.id }),
+                            });
+                        }
+                    }
+                }
+            }
+            if matches!(st.status, WidgetStatus::Error(_)) {
+                entries.push(menu_item(MenuAction::Retry, tr("Retry").into_owned(), true, Some(HomeAction::ExtRetry(key.clone()))));
+                entries.push(menu_item(
+                    MenuAction::ShowError,
+                    tr("Show error").into_owned(),
+                    true,
+                    Some(HomeAction::ExtShowError(key.clone())),
+                ));
+            }
+            let configure =
+                st.has_preferences || matches!(st.status, WidgetStatus::Error(crate::ext_widgets::WidgetErrorKind::SetupRequired(_)));
+            if configure {
+                entries.push(menu_item(
+                    MenuAction::WidgetSettings,
+                    tr("Configure…").into_owned(),
+                    true,
+                    Some(HomeAction::ExtConfigure { extension: st.extension.clone(), widget: st.widget.clone() }),
+                ));
+            }
+        }
+    }
+    if !entries.is_empty() {
+        entries.push(MenuEntry::Separator);
+    }
+    entries.push(menu_item(
+        MenuAction::MoveLeft,
+        tr("Move left").into_owned(),
+        index > 0,
+        Some(HomeAction::MoveWidget(reference.clone(), -1)),
+    ));
+    entries.push(menu_item(
+        MenuAction::MoveRight,
+        tr("Move right").into_owned(),
+        index + 1 < state.widgets.len(),
+        Some(HomeAction::MoveWidget(reference.clone(), 1)),
+    ));
     entries.push(MenuEntry::Separator);
-    entries.push(MenuEntry::Item {
-        action: MenuAction::MoveLeft,
-        label: tr("Move left").into_owned(),
-        enabled: index > 0,
-        home: Some(HomeAction::MoveWidget(widget, -1)),
-    });
-    entries.push(MenuEntry::Item {
-        action: MenuAction::MoveRight,
-        label: tr("Move right").into_owned(),
-        enabled: index + 1 < state.widgets.len(),
-        home: Some(HomeAction::MoveWidget(widget, 1)),
-    });
+    entries.push(menu_item(MenuAction::Hide, tr("Hide widget").into_owned(), true, Some(HomeAction::RemoveWidget(reference.clone()))));
+    entries.push(menu_item(MenuAction::Manage, tr("Manage widgets…").into_owned(), true, Some(HomeAction::OpenWidgetsSettings)));
+    entries
+}
+
+fn widget_menu_entries(index: usize, slot: &TileSlot, state: &HomeState) -> Vec<MenuEntry> {
+    let Some(widget) = slot.widget.as_native() else {
+        return extension_menu_entries(index, slot, state, &slot.widget);
+    };
+    let reference = WidgetRef::Native(widget);
+    let open = body_action(widget, state);
+    let mut entries = vec![menu_item(MenuAction::Open, tr("Open").into_owned(), open.is_some(), open)];
+    entries.push(MenuEntry::Separator);
+    entries.push(menu_item(
+        MenuAction::MoveLeft,
+        tr("Move left").into_owned(),
+        index > 0,
+        Some(HomeAction::MoveWidget(reference.clone(), -1)),
+    ));
+    entries.push(menu_item(
+        MenuAction::MoveRight,
+        tr("Move right").into_owned(),
+        index + 1 < state.widgets.len(),
+        Some(HomeAction::MoveWidget(reference.clone(), 1)),
+    ));
     if let Some(home) = widget_settings_action(widget, state) {
-        entries.push(MenuEntry::Item {
-            action: MenuAction::WidgetSettings,
-            label: tr("Widget settings…").into_owned(),
-            enabled: true,
-            home: Some(home),
-        });
+        entries.push(menu_item(MenuAction::WidgetSettings, tr("Widget settings…").into_owned(), true, Some(home)));
     }
     entries.push(MenuEntry::Separator);
-    entries.push(MenuEntry::Item {
-        action: MenuAction::Hide,
-        label: tr("Hide widget").into_owned(),
-        enabled: true,
-        home: Some(HomeAction::RemoveWidget(widget)),
-    });
-    entries.push(MenuEntry::Item {
-        action: MenuAction::Manage,
-        label: tr("Manage widgets…").into_owned(),
-        enabled: true,
-        home: Some(HomeAction::OpenWidgetsSettings),
-    });
+    entries.push(menu_item(MenuAction::Hide, tr("Hide widget").into_owned(), true, Some(HomeAction::RemoveWidget(reference.clone()))));
+    entries.push(menu_item(MenuAction::Manage, tr("Manage widgets…").into_owned(), true, Some(HomeAction::OpenWidgetsSettings)));
     entries
 }
 
@@ -1128,6 +1237,7 @@ fn menu_size(entries: &[MenuEntry]) -> Vec2 {
             .iter()
             .map(|e| match e {
                 MenuEntry::Item { .. } => MENU_ITEM_H,
+                MenuEntry::Header(_) => MENU_ITEM_H * 0.72,
                 MenuEntry::Separator => MENU_SEP_H,
             })
             .sum::<f32>();
@@ -1212,6 +1322,23 @@ fn paint_menu_icon(p: &egui::Painter, action: MenuAction, c: Pos2, color: Color3
                 }
             }
         }
+        MenuAction::RunAction => {
+            p.add(egui::Shape::convex_polygon(
+                vec![Pos2::new(c.x - 3.0, c.y - 4.5), Pos2::new(c.x + 4.5, c.y), Pos2::new(c.x - 3.0, c.y + 4.5)],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        MenuAction::Retry => {
+            p.circle_stroke(c, 4.5, s);
+            p.line_segment([Pos2::new(c.x + 2.2, c.y - 5.2), Pos2::new(c.x + 4.8, c.y - 4.2)], s);
+            p.line_segment([Pos2::new(c.x + 4.8, c.y - 4.2), Pos2::new(c.x + 3.8, c.y - 1.6)], s);
+        }
+        MenuAction::ShowError => {
+            p.circle_stroke(c, 4.8, s);
+            p.line_segment([Pos2::new(c.x, c.y - 2.6), Pos2::new(c.x, c.y + 0.8)], s);
+            p.circle_filled(Pos2::new(c.x, c.y + 2.8), 0.8, color);
+        }
     }
 }
 
@@ -1267,7 +1394,31 @@ fn paint_drop_target(p: &egui::Painter, rect: Rect, g: &Glass) {
     p.rect_stroke(rect, TILE_RADIUS, Stroke::new(2.0, g.accent), StrokeKind::Inside);
 }
 
-fn paint_tile_header_base(p: &egui::Painter, g: &Glass, rect: Rect, widget: Widget, index: usize, state: &HomeState) {
+fn paint_extension_icon(p: &egui::Painter, c: Pos2, color: Color32) {
+    let rect = Rect::from_center_size(c, Vec2::splat(10.0));
+    p.rect_stroke(rect, 2.5, Stroke::new(1.2, color), StrokeKind::Inside);
+    p.circle_filled(Pos2::new(c.x, c.y), 1.6, color);
+}
+
+fn tile_title_ref(widget: &WidgetRef, state: &HomeState) -> String {
+    match widget.as_native() {
+        Some(native) => tile_title(native, state),
+        None => {
+            let key = widget.key();
+            if let Some(st) = state.ext_widgets.get(&key) {
+                if !st.title.is_empty() {
+                    return st.title.clone();
+                }
+                if !st.widget.is_empty() {
+                    return st.widget.clone();
+                }
+            }
+            widget.extension_parts().map(|(_, w)| w.to_string()).unwrap_or_default()
+        }
+    }
+}
+
+fn paint_tile_header_base(p: &egui::Painter, g: &Glass, rect: Rect, widget: &WidgetRef, index: usize, state: &HomeState) {
     let head_y = rect.min.y + TILE_PAD_TOP + TILE_HEAD_H / 2.0;
     let title_x = if state.edit { rect.min.x + TILE_PAD_X + 14.0 } else { rect.min.x + TILE_PAD_X };
     let actions_left = if state.edit {
@@ -1279,8 +1430,12 @@ fn paint_tile_header_base(p: &egui::Painter, g: &Glass, rect: Rect, widget: Widg
     if state.edit {
         paint_grip(p, Pos2::new(rect.min.x + TILE_PAD_X + 4.0, head_y), g.text3);
     }
-    paint_tile_icon(p, widget, Pos2::new(title_x + 6.0, head_y), g.text3);
-    let title = tile_title(widget, state);
+    if let Some(native) = widget.as_native() {
+        paint_tile_icon(p, native, Pos2::new(title_x + 6.0, head_y), g.text3);
+    } else {
+        paint_extension_icon(p, Pos2::new(title_x + 6.0, head_y), g.text3);
+    }
+    let title = tile_title_ref(widget, state);
     let title_max = (actions_left - 8.0 - (title_x + 16.0)).max(20.0);
     let font = FontId::proportional(11.0);
     let shown = elide_text(p, &title, font.clone(), title_max);
@@ -1354,7 +1509,7 @@ fn paint_tile_content(
     }
 }
 
-fn paint_lifted_tile(ui: &mut Ui, g: &Glass, rect: Rect, widget: Widget, index: usize, state: &HomeState) {
+fn paint_lifted_tile(ui: &mut Ui, g: &Glass, rect: Rect, widget: &WidgetRef, index: usize, state: &HomeState) {
     {
         let p = ui.painter();
         let shadow = RectShape::filled(
@@ -1373,7 +1528,31 @@ fn paint_lifted_tile(ui: &mut Ui, g: &Glass, rect: Rect, widget: Widget, index: 
     tile_ui.set_clip_rect(rect);
     paint_tile_header_base(tile_ui.painter(), g, rect, widget, index, state);
     let mut dummy = TileRecords::default();
-    let _ = paint_tile_content(&mut tile_ui, g, index, rect, widget, state, &mut dummy, false);
+    if let Some(native) = widget.as_native() {
+        let _ = paint_tile_content(&mut tile_ui, g, index, rect, native, state, &mut dummy, false);
+    } else {
+        let key = widget.key();
+        let placeholder;
+        let st = match state.ext_widgets.get(&key) {
+            Some(st) => st,
+            None => {
+                placeholder = WidgetState::placeholder(widget.clone(), false);
+                &placeholder
+            }
+        };
+        let units = effective_widget_width(&state.widget_widths, widget, state.widgets.len());
+        let ep = ext_palette(g);
+        let _ = crate::app::ext_widget_render::draw_card(
+            &tile_ui,
+            &ep,
+            rect,
+            content_rect(rect),
+            st,
+            units,
+            state.now.saturating_mul(1000),
+            false,
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1381,7 +1560,7 @@ fn draw_widget_menu(
     ui: &mut Ui,
     g: &Glass,
     shell: Rect,
-    open_widget: Widget,
+    open_widget: WidgetRef,
     index: usize,
     slot: &TileSlot,
     state: &HomeState,
@@ -1411,7 +1590,7 @@ fn draw_widget_menu(
     }
     // The menu sits over the single-row header: its surface claims clicks that miss an enabled
     // row too, so a disabled row never falls through to the search field or Quick AI behind it.
-    ui.interact(menu_rect, Id::new(("widget-menu-surface", open_widget)), Sense::click());
+    ui.interact(menu_rect, Id::new(("widget-menu-surface", open_widget.key())), Sense::click());
     let mut chosen = None;
     let mut y = menu_rect.min.y + MENU_PAD;
     let focus_pending = ui.ctx().data(|d| d.get_temp::<bool>(menu_focus_pending_id())).unwrap_or(false);
@@ -1423,12 +1602,23 @@ fn draw_widget_menu(
                 ui.painter().hline((menu_rect.min.x + 10.0)..=(menu_rect.max.x - 10.0), ly, Stroke::new(1.0, g.tile_border));
                 y += MENU_SEP_H;
             }
-            MenuEntry::Item { action, label, enabled, home } => {
+            MenuEntry::Header(title) => {
+                let h = MENU_ITEM_H * 0.72;
+                ui.painter().text(
+                    Pos2::new(menu_rect.min.x + MENU_PAD + 9.0, y + h / 2.0),
+                    Align2::LEFT_CENTER,
+                    title.as_str(),
+                    FontId::proportional(10.0),
+                    g.text3,
+                );
+                y += h;
+            }
+            MenuEntry::Item { action, key, label, enabled, home } => {
                 let row = Rect::from_min_size(
                     Pos2::new(menu_rect.min.x + MENU_PAD, y),
                     Vec2::new(menu_rect.width() - 2.0 * MENU_PAD, MENU_ITEM_H),
                 );
-                let id = Id::new(("widget-menu-item", open_widget, entry_index, action.key()));
+                let id = Id::new(("widget-menu-item", open_widget.key(), entry_index, key));
                 let resp = ui.interact(row, id, if *enabled { Sense::click() } else { Sense::hover() });
                 let resp = if *enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
                 let focused = resp.has_focus();
@@ -1460,7 +1650,7 @@ fn draw_widget_menu(
                         text_color,
                     );
                 }
-                rec.menu_items.push((action.key().to_string(), row, *enabled));
+                rec.menu_items.push((key.clone(), row, *enabled));
                 if focus_pending && *enabled && focus_target.is_none() {
                     focus_target = Some(id);
                 }
@@ -1478,11 +1668,11 @@ fn draw_widget_menu(
         }
         ui.ctx().data_mut(|d| d.insert_temp(menu_focus_pending_id(), false));
     }
-    rec.menu = Some(open_widget);
+    rec.menu = Some(open_widget.clone());
     rec.menu_rect = Some(menu_rect);
     if chosen.is_some() {
         ui.ctx().data_mut(|d| {
-            d.remove::<Widget>(menu_open_id());
+            d.remove::<WidgetRef>(menu_open_id());
             d.remove_temp::<bool>(menu_focus_pending_id());
             d.insert_temp(menu_focus_return_id(), open_widget);
         });
@@ -1490,14 +1680,34 @@ fn draw_widget_menu(
     chosen
 }
 
+fn consume_cmd_digit(ctx: &Context) -> Option<usize> {
+    const KEYS: [egui::Key; 9] = [
+        egui::Key::Num1,
+        egui::Key::Num2,
+        egui::Key::Num3,
+        egui::Key::Num4,
+        egui::Key::Num5,
+        egui::Key::Num6,
+        egui::Key::Num7,
+        egui::Key::Num8,
+        egui::Key::Num9,
+    ];
+    for (i, key) in KEYS.iter().enumerate() {
+        if ctx.input_mut(|inp| inp.consume_key(egui::Modifiers::COMMAND, *key)) {
+            return Some(i + 1);
+        }
+    }
+    None
+}
+
 pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> Option<HomeAction> {
     let ctx = ui.ctx().clone();
     sync_widget_resize_preview(&ctx);
 
-    let mut open_menu: Option<Widget> = ctx.data(|d| d.get_temp::<Widget>(menu_open_id())).filter(|w| state.widgets.contains(w));
+    let mut open_menu: Option<WidgetRef> = ctx.data(|d| d.get_temp::<WidgetRef>(menu_open_id())).filter(|w| state.widgets.contains(w));
     if state.detail.is_some() || state.widgets.is_empty() {
         if open_menu.is_some() {
-            ctx.data_mut(|d| d.remove::<Widget>(menu_open_id()));
+            ctx.data_mut(|d| d.remove::<WidgetRef>(menu_open_id()));
         }
         open_menu = None;
     }
@@ -1588,8 +1798,8 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
         }
     }
 
-    if let Some(open) = open_menu {
-        if let Some((index, slot)) = layout.tiles.iter().enumerate().find(|(_, s)| s.widget == open) {
+    if let Some(open) = open_menu.as_ref() {
+        if let Some((index, slot)) = layout.tiles.iter().enumerate().find(|(_, s)| &s.widget == open) {
             let entries = widget_menu_entries(index, slot, state);
             let rect = menu_rect_for(slot.dots, shell, &entries);
             let pressed = ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Primary));
@@ -1598,8 +1808,9 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
                     let over_menu = rect.contains(pos);
                     let over_dots = layout.tiles.iter().any(|s| s.dots.contains(pos));
                     if !over_menu && !over_dots {
+                        let open = open.clone();
                         ctx.data_mut(|d| {
-                            d.remove::<Widget>(menu_open_id());
+                            d.remove::<WidgetRef>(menu_open_id());
                             d.remove_temp::<bool>(menu_focus_pending_id());
                             d.insert_temp(menu_focus_return_id(), open);
                         });
@@ -1608,7 +1819,7 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
                 }
             }
         } else {
-            ctx.data_mut(|d| d.remove::<Widget>(menu_open_id()));
+            ctx.data_mut(|d| d.remove::<WidgetRef>(menu_open_id()));
             open_menu = None;
         }
     }
@@ -1628,10 +1839,10 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
             if let Some(d) = &active_drag {
                 if d.widget == slot.widget {
                     paint_drag_placeholder(ui.painter(), slot.rect, &g);
-                    rec.drag_widget = Some(d.widget);
+                    rec.drag_widget = Some(d.widget.clone());
                     rec.drag_ghost = Some(slot.rect);
-                    tiles.push((slot.widget, slot.rect));
-                    dots.push((slot.widget, slot.dots));
+                    tiles.push((slot.widget.clone(), slot.rect));
+                    dots.push((slot.widget.clone(), slot.dots));
                     continue;
                 }
             }
@@ -1643,18 +1854,18 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
             if let Some(d) = &active_drag {
                 if d.target == Some(index) {
                     paint_drop_target(ui.painter(), slot.rect, &g);
-                    rec.drop_target = Some((slot.widget, slot.rect));
+                    rec.drop_target = Some((slot.widget.clone(), slot.rect));
                 }
             }
-            tiles.push((slot.widget, slot.rect));
-            dots.push((slot.widget, slot.dots));
+            tiles.push((slot.widget.clone(), slot.rect));
+            dots.push((slot.widget.clone(), slot.dots));
         }
         if !state.widgets.is_empty() {
             rec.hint = draw_hint(ui, &g, shell, &layout, state);
         }
         if let Some(open) = open_menu {
             if let Some((index, slot)) = layout.tiles.iter().enumerate().find(|(_, s)| s.widget == open) {
-                if let Some(next) = draw_widget_menu(ui, &g, shell, open, index, slot, state, &mut rec) {
+                if let Some(next) = draw_widget_menu(ui, &g, shell, open.clone(), index, slot, state, &mut rec) {
                     if action.is_none() {
                         action = Some(next);
                     }
@@ -1664,9 +1875,24 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
         if let Some(d) = &active_drag {
             if let Some(slot) = layout.tiles.get(d.from).filter(|s| s.widget == d.widget) {
                 let lifted = clamp_rect_inside(Rect::from_min_size(d.pointer - d.grab_offset, slot.rect.size()), shell);
-                paint_lifted_tile(ui, &g, lifted, d.widget, d.from, state);
-                rec.drag_widget = Some(d.widget);
+                paint_lifted_tile(ui, &g, lifted, &d.widget, d.from, state);
+                rec.drag_widget = Some(d.widget.clone());
                 rec.drag_lifted = Some(lifted);
+            }
+        }
+    }
+    if action.is_none() && state.detail.is_none() && !menu_blocking && resize.is_none() && drag.is_none() {
+        if let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) {
+            if let Some(slot) = layout.tiles.iter().find(|s| s.rect.contains(pos) && s.widget.as_native().is_none()) {
+                if let Some(n) = consume_cmd_digit(&ctx) {
+                    if let Some(st) = state.ext_widgets.get(&slot.widget.key()) {
+                        if let Some(card) = &st.card {
+                            if let Some(action_id) = crate::app::ext_widget_render::nth_item_action(&card.tree, n) {
+                                action = Some(HomeAction::ExtAction { key: slot.widget.key(), action_id });
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1680,9 +1906,9 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
         // Keep the horizontal resize cursor even while the pointer is over tile chrome.
         ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
-    if let Some(want) = ctx.data(|d| d.get_temp::<Widget>(menu_focus_return_id())) {
+    if let Some(want) = ctx.data(|d| d.get_temp::<WidgetRef>(menu_focus_return_id())) {
         if !state.widgets.contains(&want) {
-            ctx.data_mut(|d| d.remove::<Widget>(menu_focus_return_id()));
+            ctx.data_mut(|d| d.remove::<WidgetRef>(menu_focus_return_id()));
         }
     }
     #[cfg(test)]
@@ -1773,7 +1999,7 @@ pub fn draw_home(ui: &mut Ui, pal: &Palette, shell: Rect, state: &HomeState) -> 
 #[derive(Default)]
 struct TileRecords {
     hint: Option<Rect>,
-    move_buttons: Vec<(Widget, isize, Rect)>,
+    move_buttons: Vec<(WidgetRef, isize, Rect)>,
     ring: Option<(Rect, f32)>,
     artwork: Option<Rect>,
     play: Option<Rect>,
@@ -1792,14 +2018,14 @@ struct TileRecords {
     detail_artwork: Option<Rect>,
     detail_progress: Option<(Rect, f32)>,
     detail_ring: Option<(Rect, f32)>,
-    menu: Option<Widget>,
+    menu: Option<WidgetRef>,
     menu_rect: Option<Rect>,
     menu_items: Vec<(String, Rect, bool)>,
-    drag_widget: Option<Widget>,
+    drag_widget: Option<WidgetRef>,
     drag_ghost: Option<Rect>,
     drag_lifted: Option<Rect>,
-    drop_target: Option<(Widget, Rect)>,
-    resize_handles: Vec<(Widget, ResizeEdge, Rect)>,
+    drop_target: Option<(WidgetRef, Rect)>,
+    resize_handles: Vec<(WidgetRef, ResizeEdge, Rect)>,
 }
 
 fn draw_hint(ui: &Ui, g: &Glass, shell: Rect, layout: &HomeLayout, state: &HomeState) -> Option<Rect> {
@@ -1831,6 +2057,23 @@ fn tile_title(widget: Widget, state: &HomeState) -> String {
     }
 }
 
+fn ext_button_action(reference: &WidgetRef, button: crate::app::ext_widget_render::CardButton, state: &HomeState) -> HomeAction {
+    let key = reference.key();
+    match button {
+        crate::app::ext_widget_render::CardButton::Retry => HomeAction::ExtRetry(key),
+        crate::app::ext_widget_render::CardButton::ShowError => HomeAction::ExtShowError(key),
+        crate::app::ext_widget_render::CardButton::Configure => {
+            let (extension, widget) = state
+                .ext_widgets
+                .get(&key)
+                .map(|st| (st.extension.clone(), st.widget.clone()))
+                .or_else(|| reference.extension_parts().map(|(e, w)| (e.to_string(), w.to_string())))
+                .unwrap_or_default();
+            HomeAction::ExtConfigure { extension, widget }
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_tile(
     ui: &mut Ui,
@@ -1845,31 +2088,39 @@ fn draw_tile(
     let rect = slot.rect;
     let mut action = None;
     let ctx = ui.ctx().clone();
-    let mut controls = tile_control_rects(rect, slot.widget, state);
+    let native = slot.widget.as_native();
+    let mut controls = tile_control_rects(rect, native, state);
     controls.push(slot.left_handle);
     controls.push(slot.right_handle);
 
     let tile_resp = ui
-        .interact(rect, Id::new(("widget-tile", index, slot.widget)), if state.edit { Sense::click_and_drag() } else { Sense::click() })
+        .interact(
+            rect,
+            tile_widget_id("widget-tile", index, &slot.widget),
+            if state.edit { Sense::click_and_drag() } else { Sense::click() },
+        )
         .on_hover_cursor(if state.edit { egui::CursorIcon::Grab } else { egui::CursorIcon::PointingHand });
     let tile_resp =
-        if slot.widget == Widget::NowPlaying && !state.media_enabled { tile_resp.on_hover_text(tr("Open Settings")) } else { tile_resp };
+        if native == Some(Widget::NowPlaying) && !state.media_enabled { tile_resp.on_hover_text(tr("Open Settings")) } else { tile_resp };
     let hot = tile_resp.hovered() || tile_resp.is_pointer_button_down_on();
     let tile_painter = ui.painter().with_clip_rect(rect);
     let mut tile_ui = ui.new_child(UiBuilder::new().max_rect(rect));
     tile_ui.set_clip_rect(rect);
     draw_tile_surface(tile_ui.painter(), rect, g, hot);
-    paint_tile_header_base(tile_ui.painter(), g, rect, slot.widget, index, state);
+    paint_tile_header_base(tile_ui.painter(), g, rect, &slot.widget, index, state);
 
     if state.edit {
         let count = state.widgets.len();
         let (left_rect, right_rect) = move_button_rects(rect);
         for (delta, r, enabled) in [(-1isize, left_rect, index > 0), (1isize, right_rect, index + 1 < count)] {
-            let resp =
-                ui.interact(r, Id::new(("widget-move", index, slot.widget, delta)), if enabled { Sense::click() } else { Sense::hover() });
+            let resp = ui.interact(
+                r,
+                Id::new((tile_widget_id("widget-move", index, &slot.widget), delta)),
+                if enabled { Sense::click() } else { Sense::hover() },
+            );
             let resp = resp.on_hover_cursor(if enabled { egui::CursorIcon::PointingHand } else { egui::CursorIcon::Default });
             if enabled {
-                rec.move_buttons.push((slot.widget, delta, r));
+                rec.move_buttons.push((slot.widget.clone(), delta, r));
             }
             let p = &tile_painter;
             if resp.hovered() && enabled {
@@ -1884,22 +2135,58 @@ fn draw_tile(
             };
             p.add(egui::Shape::line(pts, Stroke::new(1.6, color)));
             if resp.clicked() && enabled && !suppress_actions && action.is_none() {
-                action = Some(HomeAction::MoveWidget(slot.widget, delta));
+                action = Some(HomeAction::MoveWidget(slot.widget.clone(), delta));
             }
         }
     }
 
-    if let Some(next) = paint_tile_content(&mut tile_ui, g, index, rect, slot.widget, state, rec, !suppress_actions) {
-        if action.is_none() {
-            action = Some(next);
+    let mut ext_render: Option<crate::app::ext_widget_render::CardRender> = None;
+    if let Some(widget) = native {
+        if let Some(next) = paint_tile_content(&mut tile_ui, g, index, rect, widget, state, rec, !suppress_actions) {
+            if action.is_none() {
+                action = Some(next);
+            }
         }
+    } else {
+        let key = slot.widget.key();
+        let placeholder;
+        let st = match state.ext_widgets.get(&key) {
+            Some(st) => st,
+            None => {
+                placeholder = WidgetState::placeholder(slot.widget.clone(), false);
+                &placeholder
+            }
+        };
+        let units = effective_widget_width(&state.widget_widths, &slot.widget, state.widgets.len());
+        let ep = ext_palette(g);
+        let render = crate::app::ext_widget_render::draw_card(
+            &tile_ui,
+            &ep,
+            rect,
+            content_rect(rect),
+            st,
+            units,
+            state.now.saturating_mul(1000),
+            !suppress_actions,
+        );
+        if !suppress_actions {
+            if let Some((_, btn)) = render.buttons.first() {
+                action = Some(ext_button_action(&slot.widget, *btn, state));
+            } else if let Some((_, id)) = render.controls.first() {
+                action = Some(HomeAction::ExtAction { key: key.clone(), action_id: id.clone() });
+            }
+            if let Some(p) = render.progress {
+                rec.progress = Some(p);
+            }
+        }
+        ext_render = Some(render);
     }
 
     // Resize handles sit on the outer 8 px vertical strips of the card, above the card's own click
     // area but below the dots button (registered later), so dots win any overlap. While a resize
     // preview or menu owns the pointer they are recorded but not interactive.
     for (edge, handle_rect) in [(ResizeEdge::Left, slot.left_handle), (ResizeEdge::Right, slot.right_handle)] {
-        rec.resize_handles.push((slot.widget, edge, handle_rect));
+        rec.resize_handles.push((slot.widget.clone(), edge, handle_rect));
     }
     let mut resize_started = false;
     let can_start_resize = handles_enabled
@@ -1910,10 +2197,10 @@ fn draw_tile(
         let pressed = ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Primary));
         for (edge, handle_rect) in [(ResizeEdge::Left, slot.left_handle), (ResizeEdge::Right, slot.right_handle)] {
             let resp = ui
-                .interact(handle_rect, Id::new(("widget-resize", index, slot.widget, edge.key())), Sense::click_and_drag())
+                .interact(handle_rect, Id::new((tile_widget_id("widget-resize", index, &slot.widget), edge.key())), Sense::click_and_drag())
                 .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
             if pressed && !resize_started && resp.is_pointer_button_down_on() {
-                let start_width = effective_widget_width(&state.widget_widths, &WidgetRef::Native(slot.widget), state.widgets.len());
+                let start_width = effective_widget_width(&state.widget_widths, &slot.widget, state.widgets.len());
                 let unit_width = resize_unit_width(rect.width(), start_width);
                 let pointer_x = ctx
                     .input(|i| i.pointer.latest_pos().or_else(|| i.pointer.press_origin()).map(|p| p.x))
@@ -1922,8 +2209,8 @@ fn draw_tile(
                     d.insert_temp(
                         resize_state_id(),
                         WidgetResizeState {
-                            widget: slot.widget,
-                            key: WidgetRef::Native(slot.widget).key(),
+                            widget: slot.widget.clone(),
+                            key: slot.widget.key(),
                             edge,
                             start_width,
                             start_pointer_x: pointer_x,
@@ -1939,14 +2226,38 @@ fn draw_tile(
 
     // body click (disabled in edit mode and during an edge resize gesture)
     if action.is_none() && tile_resp.clicked() && !state.edit && !suppress_actions && !resize_started {
-        action = body_action(slot.widget, state);
+        if let Some(widget) = native {
+            action = body_action(widget, state);
+        } else if let Some(render) = &ext_render {
+            let key = slot.widget.key();
+            let pointer = ctx.input(|i| i.pointer.interact_pos().or_else(|| i.pointer.latest_pos()));
+            let mut picked = None;
+            if let Some(pos) = pointer {
+                if let Some((_, id)) = render.controls.iter().find(|(r, _)| r.contains(pos)) {
+                    picked = Some(id.clone());
+                } else if let Some((_, btn)) = render.buttons.iter().find(|(r, _)| r.contains(pos)) {
+                    action = Some(ext_button_action(&slot.widget, *btn, state));
+                } else if let Some((_, first)) = render.items.iter().find(|(r, _)| r.contains(pos)) {
+                    picked = first.clone().or_else(|| render.primary.clone());
+                } else {
+                    picked = render.primary.clone();
+                }
+            } else {
+                picked = render.primary.clone();
+            }
+            if action.is_none() {
+                if let Some(action_id) = picked {
+                    action = Some(HomeAction::ExtAction { key, action_id });
+                }
+            }
+        }
     }
 
     if state.edit
         && !suppress_actions
         && !resize_started
-        && ctx.data(|d| d.get_temp::<WidgetDragState>(drag_state_id())).is_none()
-        && ctx.data(|d| d.get_temp::<WidgetResizeState>(resize_state_id())).is_none()
+        && ctx.data(|d| d.get_temp::<WidgetDragState>(drag_state_id()).is_none())
+        && ctx.data(|d| d.get_temp::<WidgetResizeState>(resize_state_id()).is_none())
     {
         let pressed = ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Primary));
         if pressed {
@@ -1959,7 +2270,7 @@ fn draw_tile(
                         d.insert_temp(
                             drag_state_id(),
                             WidgetDragState {
-                                widget: slot.widget,
+                                widget: slot.widget.clone(),
                                 from: index,
                                 start_pointer: pos,
                                 grab_offset: pos - rect.min,
@@ -1978,15 +2289,17 @@ fn draw_tile(
     // Management dots sit above the tile's own click area so they never run the tile.
     let dots_rect = tile_dots_rect(rect);
     let dots_resp = ui
-        .interact(dots_rect, Id::new(("widget-dots", index, slot.widget)), Sense::click())
+        .interact(dots_rect, tile_widget_id("widget-dots", index, &slot.widget), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tr("Widget options"));
-    if ctx.data(|d| d.get_temp::<Widget>(menu_focus_return_id())) == Some(slot.widget) && !ctx.input(|i| i.pointer.primary_down()) {
-        ctx.data_mut(|d| d.remove::<Widget>(menu_focus_return_id()));
+    if ctx.data(|d| d.get_temp::<WidgetRef>(menu_focus_return_id())).as_ref() == Some(&slot.widget)
+        && !ctx.input(|i| i.pointer.primary_down())
+    {
+        ctx.data_mut(|d| d.remove::<WidgetRef>(menu_focus_return_id()));
         ctx.data_mut(|d| d.insert_temp(focus_owner_id(), true));
         dots_resp.request_focus();
     }
-    let menu_open = ctx.data(|d| d.get_temp::<Widget>(menu_open_id())) == Some(slot.widget);
+    let menu_open = ctx.data(|d| d.get_temp::<WidgetRef>(menu_open_id())).as_ref() == Some(&slot.widget);
     {
         let p = &tile_painter;
         if dots_resp.hovered() || dots_resp.is_pointer_button_down_on() || menu_open {
@@ -2000,14 +2313,14 @@ fn draw_tile(
     if dots_resp.clicked() && !suppress_actions && !resize_started {
         if menu_open {
             ctx.data_mut(|d| {
-                d.remove::<Widget>(menu_open_id());
+                d.remove::<WidgetRef>(menu_open_id());
                 d.remove_temp::<bool>(menu_focus_pending_id());
             });
         } else {
             ctx.data_mut(|d| {
-                d.insert_temp(menu_open_id(), slot.widget);
+                d.insert_temp(menu_open_id(), slot.widget.clone());
                 d.insert_temp(menu_focus_pending_id(), true);
-                d.remove::<Widget>(menu_focus_return_id());
+                d.remove::<WidgetRef>(menu_focus_return_id());
             });
         }
     }
@@ -5281,9 +5594,9 @@ pub struct HomeHook {
     pub search: Rect,
     pub usage: Rect,
     pub hint: Option<Rect>,
-    pub tiles: Vec<(Widget, Rect)>,
-    pub dots: Vec<(Widget, Rect)>,
-    pub move_buttons: Vec<(Widget, isize, Rect)>,
+    pub tiles: Vec<(WidgetRef, Rect)>,
+    pub dots: Vec<(WidgetRef, Rect)>,
+    pub move_buttons: Vec<(WidgetRef, isize, Rect)>,
     pub ring: Option<(Rect, f32)>,
     pub artwork: Option<Rect>,
     pub play: Option<Rect>,
@@ -5304,18 +5617,18 @@ pub struct HomeHook {
     pub detail_artwork: Option<Rect>,
     pub detail_progress: Option<(Rect, f32)>,
     pub detail_ring: Option<(Rect, f32)>,
-    pub menu: Option<Widget>,
+    pub menu: Option<WidgetRef>,
     pub menu_rect: Option<Rect>,
     /// Menu rows as `(action key, row rect, enabled)` in visual order.
     pub menu_items: Vec<(String, Rect, bool)>,
-    pub drag_widget: Option<Widget>,
+    pub drag_widget: Option<WidgetRef>,
     /// Original slot rect showing the dashed placeholder.
     pub drag_ghost: Option<Rect>,
     /// Lifted clone tile rect following the pointer.
     pub drag_lifted: Option<Rect>,
-    pub drop_target: Option<(Widget, Rect)>,
+    pub drop_target: Option<(WidgetRef, Rect)>,
     /// Edge resize hit zones `(widget, edge, rect)` for every rendered card.
-    pub resize_handles: Vec<(Widget, ResizeEdge, Rect)>,
+    pub resize_handles: Vec<(WidgetRef, ResizeEdge, Rect)>,
     /// Active edge-resize state while dragging, if any.
     pub resize_state: Option<WidgetResizeState>,
 }

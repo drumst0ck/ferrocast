@@ -2198,10 +2198,8 @@ impl App {
             if self.widget_runtime.detail.is_some() {
                 ui::HEIGHT
             } else {
-                let native_widgets: Vec<ferrocast_core::widgets::Widget> =
-                    self.settings.launcher_widgets.iter().filter_map(|widget| widget.as_native()).collect();
-                let widths =
-                    launcher_widgets::widget_widths_with_preview(&self.ctx, &native_widgets, &self.settings.launcher_widget_widths);
+                let widgets = self.settings.launcher_widgets.as_slice();
+                let widths = launcher_widgets::widget_widths_with_preview(&self.ctx, widgets, &self.settings.launcher_widget_widths);
                 if self.widget_runtime.edit {
                     launcher_widgets::edit_shell_height(&widths)
                 } else {
@@ -2265,9 +2263,43 @@ impl App {
             loading: gh.repositories.loading,
             token_source: gh.repositories.token_source,
         };
+        let mut ext_widgets: HashMap<String, crate::ext_widgets::WidgetState> = HashMap::new();
+        for state in self.ext.widgets.ordered_states() {
+            let mut state = state.clone();
+            state.disabled = !self.settings.run_raycast_extensions || !self.ext_enabled(&state.extension);
+            ext_widgets.insert(state.key.clone(), state);
+        }
+        for reference in self.settings.launcher_widgets.iter() {
+            if reference.is_native() {
+                continue;
+            }
+            let key = reference.key();
+            if ext_widgets.contains_key(&key) {
+                continue;
+            }
+            let disabled = match reference.extension_parts() {
+                Some((ext, _)) => !self.settings.run_raycast_extensions || !self.ext_enabled(ext),
+                None => true,
+            };
+            let mut state = crate::ext_widgets::WidgetState::placeholder(reference.clone(), disabled);
+            if let Some((ext_name, widget_name)) = reference.extension_parts() {
+                if let Some(manifest) = self.ext.manifests().iter().find(|m| m.name == ext_name) {
+                    state.extension_title = manifest.title.clone();
+                    state.has_preferences = !manifest.settings_preferences().is_empty();
+                    if let Some(spec) = manifest.widgets.iter().find(|w| w.name == widget_name) {
+                        state.title = spec.title.clone();
+                        state.description = spec.description.clone();
+                        state.icon = spec.icon.clone();
+                        state.interval_secs = spec.interval_secs;
+                    }
+                }
+            }
+            ext_widgets.insert(key, state);
+        }
         launcher_widgets::HomeState {
-            widgets: self.settings.launcher_widgets.iter().filter_map(|widget| widget.as_native()).collect(),
+            widgets: self.settings.launcher_widgets.iter().cloned().collect(),
             widget_widths: self.settings.launcher_widget_widths.clone(),
+            ext_widgets,
             recent_id: recent.as_ref().map(|r| r.id.clone()),
             recent_title: recent.as_ref().map(|r| r.title.clone()),
             recent_last_used: recent.as_ref().map(|r| r.last_used),
@@ -2398,9 +2430,11 @@ impl App {
             }
             HomeAction::RemoveWidget(widget) => {
                 let mut s = self.settings.clone();
-                if s.launcher_widgets.remove(widget) {
-                    if self.widget_runtime.detail == Some(widget) {
-                        self.widget_runtime.detail = None;
+                if s.launcher_widgets.remove(widget.clone()) {
+                    if let Some(native) = widget.as_native() {
+                        if self.widget_runtime.detail == Some(native) {
+                            self.widget_runtime.detail = None;
+                        }
                     }
                     if s.launcher_widgets.is_empty() {
                         self.widget_runtime.edit = false;
@@ -2411,11 +2445,35 @@ impl App {
             }
             HomeAction::ResizeWidget(widget, width) => {
                 if ferrocast_core::widgets::is_valid_widget_width(width) {
-                    let key = ferrocast_core::widgets::WidgetRef::native(widget).key();
+                    let key = widget.key();
                     let mut s = self.settings.clone();
                     s.launcher_widget_widths.insert(key, width);
                     launcher_widgets::clear_widget_resize(&self.ctx);
                     self.commit_settings(s);
+                }
+            }
+            HomeAction::ExtAction { key, action_id } => {
+                if self.ext_widget_dispatch_action(&key, &action_id).is_err() {
+                    self.toast("That widget is not running yet");
+                }
+            }
+            HomeAction::ExtRetry(key) => {
+                self.ext_widget_retry(&key);
+                self.widget_tick(Instant::now());
+            }
+            HomeAction::ExtConfigure { extension, widget: _ } => {
+                launcher_widgets::clear_widget_interaction(&self.ctx);
+                self.ext_open_prefs(&extension, "");
+                self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), draw::INTEGRATIONS_TAB));
+                self.widget_runtime.detail = None;
+                self.push(View::Settings);
+            }
+            HomeAction::ExtShowError(key) => {
+                if let Some(st) = self.ext_widget_state_by_key(&key).cloned() {
+                    let msg = crate::app::ext_widget_render::state_toast(&st);
+                    if !msg.is_empty() {
+                        self.toast_verbatim(msg);
+                    }
                 }
             }
             HomeAction::RetryGitHub(kind) => {
@@ -9573,6 +9631,8 @@ pub(crate) struct PendingSaves {
 mod draw;
 #[path = "ext_glue.rs"]
 mod ext_glue;
+#[path = "ext_widget_render.rs"]
+pub(crate) mod ext_widget_render;
 #[path = "intro.rs"]
 mod intro;
 #[path = "launcher_widgets.rs"]

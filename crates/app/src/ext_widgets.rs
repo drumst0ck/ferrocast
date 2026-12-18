@@ -86,8 +86,45 @@ pub(crate) struct WidgetState {
     pub session: Option<u64>,
     pub pending_action_at: Option<Instant>,
     pub missing_prefs: Vec<String>,
+    /// True when the extension exists but is switched off or Raycast extensions are off.
+    pub disabled: bool,
+    /// Whether the widget manifest/extension declares editable preferences.
+    pub has_preferences: bool,
     retry_at: Option<Instant>,
     needs_refresh: bool,
+}
+
+impl WidgetState {
+    /// Loading placeholder used before the first lifecycle tick creates the managed entry.
+    pub(crate) fn placeholder(reference: WidgetRef, disabled: bool) -> Self {
+        let (extension, widget) = match &reference {
+            WidgetRef::Extension { extension, widget } => (extension.clone(), widget.clone()),
+            WidgetRef::Native(_) => (String::new(), String::new()),
+        };
+        WidgetState {
+            key: reference.key(),
+            reference,
+            extension: extension.clone(),
+            extension_title: extension,
+            widget: widget.clone(),
+            title: widget,
+            description: String::new(),
+            icon: None,
+            interval_secs: None,
+            status: WidgetStatus::Loading,
+            card: None,
+            last_attempt_at: None,
+            last_completed_at: None,
+            prefs_fingerprint: None,
+            session: None,
+            pending_action_at: None,
+            missing_prefs: Vec::new(),
+            disabled,
+            has_preferences: false,
+            retry_at: None,
+            needs_refresh: false,
+        }
+    }
 }
 
 #[allow(dead_code)]
@@ -431,6 +468,8 @@ impl WidgetManager {
                         session: None,
                         pending_action_at: None,
                         missing_prefs: Vec::new(),
+                        disabled: false,
+                        has_preferences: false,
                         retry_at: None,
                         needs_refresh: false,
                     },
@@ -479,6 +518,7 @@ impl WidgetManager {
                 e.description = spec.description.clone();
                 e.icon = spec.icon.clone();
                 e.interval_secs = spec.interval_secs;
+                e.has_preferences = !manifest.settings_preferences().is_empty();
             }
 
             let saved =
@@ -961,5 +1001,16 @@ impl WidgetManager {
             e.status = WidgetStatus::Loading;
         }
         self.clear_cache_file(&ext, &widget);
+    }
+
+    /// Test seam: install a managed state directly (used by launcher rendering tests).
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn test_upsert_state(&mut self, state: WidgetState) {
+        let key = state.key.clone();
+        if !self.selected_order.contains(&key) {
+            self.selected_order.push(key.clone());
+        }
+        self.entries.insert(key, state);
     }
 }

@@ -462,6 +462,8 @@ pub const ENTRIES: &[Entry] = &[
     e(9, "Capture target", &["notion", "page", "database", "data source", "quick capture", "target", "clear", "save to"]),
     e(9, "Find a page or database", &["notion", "search", "capture", "target", "choose", "pick", "shared"]),
     e(9, "Setup guide", &["notion", "integration", "my-integrations", "connections", "share pages", "help", "token"]),
+    e(9, "GitHub account", &["github", "integration", "token", "keychain", "gh", "cli", "status", "scopes"]),
+    e(9, "GitHub token", &["github", "integration", "secret", "keychain", "token", "ghp", "password", "credential", "connect"]),
     e(9, "Vault", &["obsidian", "vault", "notes", "markdown", "daily", "pick", "clear", "open"]),
     e(9, "Vault folder", &["obsidian", "vault", "notes", "markdown", "daily", "choose", "folder", "finder"]),
     e(9, "Obsidian app", &["obsidian", "vault", "notes", "markdown", "daily", "installed", "download", "status"]),

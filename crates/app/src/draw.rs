@@ -1199,6 +1199,16 @@ fn panel_filter(p: &ActionPanel) -> Vec<usize> {
         .collect()
 }
 
+type WidgetSettingsRow =
+    (ferrocast_core::widgets::WidgetRef, Option<ferrocast_core::widgets::Widget>, String, String, Option<usize>, Option<String>);
+
+struct ExtWidgetCatalogRow {
+    reference: ferrocast_core::widgets::WidgetRef,
+    extension: String,
+    title: String,
+    desc: String,
+}
+
 impl App {
     fn read_keys(&mut self, ctx: &Context) -> Keys {
         let view = self.view();
@@ -7503,6 +7513,28 @@ impl App {
             if tab == INTEGRATIONS_TAB && self.settings.run_raycast_extensions { self.ext.manifests().to_vec() } else { vec![] };
         let mut ext_edit = self.ext.take_prefs();
         let (mut ext_open, mut ext_save, mut ext_close): (Option<String>, bool, bool) = (None, false, false);
+        let mut ext_widget_configure: Option<String> = None;
+        let ext_widget_catalog: Vec<ExtWidgetCatalogRow> = if tab == WIDGETS_TAB && self.settings.run_raycast_extensions {
+            let mut out = Vec::new();
+            for m in self.ext.manifests() {
+                let disabled = !self.ext_enabled(&m.name);
+                for spec in &m.widgets {
+                    let Some(reference) = ferrocast_core::widgets::WidgetRef::extension(&m.name, &spec.name) else { continue };
+                    let title = format!("{} · {}", m.title, spec.title);
+                    let desc = if disabled {
+                        tr("This extension is turned off in Settings → Integrations.").into_owned()
+                    } else if spec.description.trim().is_empty() {
+                        tr("Raycast widget extension").into_owned()
+                    } else {
+                        spec.description.clone()
+                    };
+                    out.push(ExtWidgetCatalogRow { reference, extension: m.name.clone(), title, desc });
+                }
+            }
+            out
+        } else {
+            vec![]
+        };
         let has_notion = if tab == INTEGRATIONS_TAB {
             match ctx.data(|d| d.get_temp::<bool>(Id::new("notion_has_token"))) {
                 Some(v) => v,
@@ -8014,32 +8046,100 @@ impl App {
                                     },
                                 );
                             }
-                            for widget in launcher_widget_rows(&s.launcher_widgets) {
-                                let selected = s.launcher_widgets.iter().position(|w| w.as_native() == Some(widget));
+                            let catalog_of = |reference: &ferrocast_core::widgets::WidgetRef| {
+                                ext_widget_catalog.iter().find(|c| &c.reference == reference)
+                            };
+                            let mut rows: Vec<WidgetSettingsRow> = Vec::new();
+                            for (pos, reference) in s.launcher_widgets.iter().enumerate() {
+                                if let Some(w) = reference.as_native() {
+                                    rows.push((
+                                        reference.clone(),
+                                        Some(w),
+                                        launcher_widget_label(w).to_string(),
+                                        launcher_widget_description(w).to_string(),
+                                        Some(pos),
+                                        None,
+                                    ));
+                                } else if let Some(cat) = catalog_of(reference) {
+                                    rows.push((reference.clone(), None, cat.title.clone(), cat.desc.clone(), Some(pos), Some(cat.extension.clone())));
+                                } else {
+                                    let (ext, widget) = reference.extension_parts().unwrap_or(("", ""));
+                                    let title = format!("{ext} · {widget}");
+                                    let desc = if !s.run_raycast_extensions {
+                                        tr("Enable Raycast extensions in Settings → Integrations to use this widget.").into_owned()
+                                    } else {
+                                        tr("Unavailable: the extension or widget is not installed.").into_owned()
+                                    };
+                                    rows.push((reference.clone(), None, title, desc, Some(pos), None));
+                                }
+                            }
+                            for cat in &ext_widget_catalog {
+                                if !s.launcher_widgets.contains(cat.reference.clone()) {
+                                    rows.push((
+                                        cat.reference.clone(),
+                                        None,
+                                        cat.title.clone(),
+                                        cat.desc.clone(),
+                                        None,
+                                        Some(cat.extension.clone()),
+                                    ));
+                                }
+                            }
+                            for widget in ferrocast_core::widgets::Widget::ALL {
+                                if !s.launcher_widgets.contains(widget) {
+                                    rows.push((
+                                        ferrocast_core::widgets::WidgetRef::Native(widget),
+                                        Some(widget),
+                                        launcher_widget_label(widget).to_string(),
+                                        launcher_widget_description(widget).to_string(),
+                                        None,
+                                        None,
+                                    ));
+                                }
+                            }
+                            let count = s.launcher_widgets.len();
+                            for (reference, native, title, desc, selected, extension) in rows {
+                                let has_preferences = extension
+                                    .as_ref()
+                                    .is_some_and(|name| self.ext.manifests().iter().any(|m| &m.name == name && !m.settings_preferences().is_empty()));
                                 match selected {
                                     Some(pos) => {
-                                        let count = s.launcher_widgets.len();
-                                        row(ui, pal, launcher_widget_label(widget), launcher_widget_description(widget), |ui| {
+                                        let mut control = |ui: &mut Ui| {
                                             if small_btn(ui, pal, "Remove") {
-                                                s.launcher_widgets.remove(widget);
+                                                s.launcher_widgets.remove(reference.clone());
                                             }
                                             if pos + 1 < count && small_btn(ui, pal, "Move right") {
-                                                s.launcher_widgets.move_by(widget, 1);
+                                                s.launcher_widgets.move_by(reference.clone(), 1);
                                             }
                                             if pos > 0 && small_btn(ui, pal, "Move left") {
-                                                s.launcher_widgets.move_by(widget, -1);
+                                                s.launcher_widgets.move_by(reference.clone(), -1);
                                             }
-                                        });
+                                            if native.is_none() && has_preferences && small_btn(ui, pal, "Configure…") {
+                                                if let Some(ext) = extension.clone() {
+                                                    ext_widget_configure = Some(ext);
+                                                }
+                                            }
+                                        };
+                                        if native.is_some() {
+                                            row(ui, pal, &title, &desc, |ui| control(ui));
+                                        } else {
+                                            row_dynamic(ui, pal, &title, &desc, |ui| control(ui));
+                                        }
                                     }
                                     None => {
-                                        row(ui, pal, launcher_widget_label(widget), launcher_widget_description(widget), |ui| {
+                                        let mut control = |ui: &mut Ui| {
                                             let full = s.launcher_widgets.is_full();
                                             ui.add_enabled_ui(!full, |ui| {
                                                 if small_btn(ui, pal, "Add") && !full {
-                                                    s.launcher_widgets.add(widget);
+                                                    s.launcher_widgets.add(reference.clone());
                                                 }
                                             });
-                                        });
+                                        };
+                                        if native.is_some() {
+                                            row(ui, pal, &title, &desc, |ui| control(ui));
+                                        } else {
+                                            row_dynamic(ui, pal, &title, &desc, |ui| control(ui));
+                                        }
                                     }
                                 }
                             }
@@ -8896,9 +8996,13 @@ impl App {
                             }
                             for m in &ext_manifests {
                                 let editing = ext_edit.as_ref().is_some_and(|e| e.ext == m.name);
-                                let has_prefs = !m.all_preferences().is_empty();
+                                let has_prefs = !m.settings_preferences().is_empty();
                                 let n = m.commands.len();
-                                let desc = trn("{n} command", "{n} commands", n as u64);
+                                let desc = if n == 0 && !m.widgets.is_empty() {
+                                    trn("{n} widget", "{n} widgets", m.widgets.len() as u64)
+                                } else {
+                                    trn("{n} command", "{n} commands", n as u64)
+                                };
                                 let scrolled_id = Id::new("ext-prefs-scrolled");
                                 if editing {
                                     // first frame of an open form: bring it into view (it can be far down a long list)
@@ -8939,7 +9043,7 @@ impl App {
                                         if !edit.notice.is_empty() {
                                             egui::Frame::new().inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| row_desc(ui, pal, &edit.notice));
                                         }
-                                        for p in m.all_preferences() {
+                                        for p in m.settings_preferences() {
                                             let hint = if p.required { trf("{title} (required)", &[("title", &p.title)]) } else { p.title.clone() };
                                             // the extension's own title, description and values: shown as written
                                             let path_hint = tr("Path or name").into_owned();
@@ -9290,6 +9394,11 @@ impl App {
         if let Some(name) = ext_open {
             self.ext_open_prefs(&name, "");
         }
+        if let Some(name) = ext_widget_configure {
+            self.ext_open_prefs(&name, "");
+            ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), INTEGRATIONS_TAB));
+            ctx.request_repaint();
+        }
         if ext_save {
             self.ext_save_prefs();
         }
@@ -9447,18 +9556,6 @@ impl App {
             self.markets_save_config(&markets_stocks, &markets_crypto);
         }
     }
-}
-
-/// Selected native launcher widgets in display order, then the remaining cards so every native
-/// widget can be added. Extension entries stay persisted but are not managed here yet.
-fn launcher_widget_rows(widgets: &ferrocast_core::widgets::Widgets) -> Vec<ferrocast_core::widgets::Widget> {
-    let mut rows: Vec<ferrocast_core::widgets::Widget> = widgets.iter().filter_map(|widget| widget.as_native()).collect();
-    for widget in ferrocast_core::widgets::Widget::ALL {
-        if !rows.contains(&widget) {
-            rows.push(widget);
-        }
-    }
-    rows
 }
 
 /// Title of a launcher widget row in Settings (a catalog key).
@@ -9859,6 +9956,16 @@ fn row(ui: &mut Ui, pal: &Palette, title: &str, desc: &str, control: impl FnOnce
     row_chip(ui, pal, title, desc, None, control);
 }
 
+/// Dynamic extension row: like [`row`] but the extension-provided title/description are shown
+/// verbatim (already localized host hints where needed) and not recorded in the static settings
+/// search index, which only lists built-in rows.
+fn row_dynamic(ui: &mut Ui, pal: &Palette, title: &str, desc: &str, control: impl FnOnce(&mut Ui)) {
+    let ctx = ui.ctx().clone();
+    ctx.data_mut(|d| d.insert_temp(Id::new("settings-row-dynamic"), true));
+    ferrocast_core::i18n::with_verbatim(|| row(ui, pal, title, desc, control));
+    ctx.data_mut(|d| d.remove::<bool>(Id::new("settings-row-dynamic")));
+}
+
 /// `row` with a status chip after the title.
 fn row_chip(ui: &mut Ui, pal: &Palette, title: &str, desc: &str, chip: Option<(StatusKind, &str)>, control: impl FnOnce(&mut Ui)) {
     let (r, c) = row_flow(ui, pal, RowLook::PANE, false, title, chip, desc, control);
@@ -9998,8 +10105,10 @@ fn row_flow(
     }
     #[cfg(test)]
     ui.ctx().data_mut(|d| {
-        let tab: usize = d.get_temp(Id::new("settings_tab")).unwrap_or(0);
-        d.get_temp_mut_or_default::<Vec<(usize, String)>>(Id::new("settings-row-titles")).push((tab, title.to_string()));
+        if !d.get_temp::<bool>(Id::new("settings-row-dynamic")).unwrap_or(false) {
+            let tab: usize = d.get_temp(Id::new("settings_tab")).unwrap_or(0);
+            d.get_temp_mut_or_default::<Vec<(usize, String)>>(Id::new("settings-row-titles")).push((tab, title.to_string()));
+        }
     });
     settings_row_jump(ui, pal, title, inner.response.rect);
     #[cfg(test)]
@@ -11537,6 +11646,7 @@ impl App {
         }
         if ext_changed {
             self.ext_settings_changed();
+            self.ext_widgets_tick(Instant::now());
         }
         if sync_turned_on {
             self.sync_persist_all();
@@ -11564,6 +11674,9 @@ impl App {
         }
         if dirs_changed {
             self.reload_scripts_in_background(false);
+        }
+        if self.settings.launcher_widgets != previous_widgets {
+            launcher_widgets::clear_widget_interaction(&self.ctx);
         }
         use ferrocast_core::widgets::Widget;
         let github_added = [Widget::GitHubPullRequests, Widget::GitHubNotifications, Widget::GitHubRepositories]

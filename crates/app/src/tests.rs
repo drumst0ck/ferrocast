@@ -7471,7 +7471,7 @@ fn every_settings_text_field_and_combo_goes_through_the_field_helper() {
         (6, P::OpenAiCompatible, None, 1, 2, 0),
         (7, P::OpenAiCompatible, None, 0, 1, 0),
         (8, P::OpenAiCompatible, None, 1, 0, 0),
-        (9, P::OpenAiCompatible, None, 2, 1, 0),
+        (9, P::OpenAiCompatible, None, 3, 1, 0),
         (10, P::OpenAiCompatible, None, 0, 0, 3),
     ];
     for (tab, chat, tr, texts, combos, drags) in cases {

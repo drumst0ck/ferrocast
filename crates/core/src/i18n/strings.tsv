@@ -2330,3 +2330,26 @@ No open pull requests	No hay pull requests abiertas	Keine offenen Pull-Requests	
 No unread notifications	No hay notificaciones sin leer	Keine ungelesenen Benachrichtigungen	Aucune notification non lue	Nenhuma notificação não lida	未読の通知はありません	没有未读通知
 No recently updated repositories	No hay repositorios actualizados recientemente	Keine zuletzt aktualisierten Repositories	Aucun dépôt récemment mis à jour	Nenhum repositório atualizado recentemente	最近更新されたリポジトリはありません	没有最近更新的仓库
 Private	Privado	Privat	Privé	Privado	非公開	私有
+Extension turned off	Extensión desactivada	Erweiterung ausgeschaltet	Extension désactivée	Extensão desativada	拡張機能がオフです	扩展已关闭
+Extension not installed	Extensión no instalada	Erweiterung nicht installiert	Extension non installée	Extensão não instalada	拡張機能がインストールされていません	扩展未安装
+Widget not found	Widget no encontrado	Widget nicht gefunden	Widget introuvable	Widget não encontrado	ウィジェットが見つかりません	未找到小组件
+Widget file missing	Falta el archivo del widget	Widget-Datei fehlt	Fichier du widget manquant	Arquivo do widget ausente	ウィジェットのファイルがありません	缺少小组件文件
+Setup required	Configuración necesaria	Einrichtung erforderlich	Configuration requise	Configuração necessária	設定が必要です	需要设置
+Missing preferences: {names}	Faltan preferencias: {names}	Fehlende Einstellungen: {names}	Préférences manquantes : {names}	Preferências ausentes: {names}	設定が不足しています: {names}	缺少偏好设置：{names}
+Widget timed out	El widget agotó el tiempo de espera	Zeitüberschreitung beim Widget	Délai dépassé pour le widget	Tempo limite do widget esgotado	ウィジェットがタイムアウトしました	小组件超时
+Widget error	Error del widget	Widget-Fehler	Erreur du widget	Erro do widget	ウィジェットのエラー	小组件错误
+Could not start widget	No se pudo iniciar el widget	Widget konnte nicht gestartet werden	Impossible de démarrer le widget	Não foi possível iniciar o widget	ウィジェットを起動できませんでした	无法启动小组件
+Widget stopped	El widget se detuvo	Widget beendet	Widget arrêté	Widget interrompido	ウィジェットが停止しました	小组件已停止
+Configure…	Configurar…	Konfigurieren…	Configurer…	Configurar…	設定…	配置…
+Show error	Mostrar error	Fehler anzeigen	Afficher l’erreur	Mostrar erro	エラーを表示	显示错误
+Cached	En caché	Zwischengespeichert	En cache	Em cache	キャッシュ済み	已缓存
+No items	No hay elementos	Keine Einträge	Aucun élément	Nenhum item	項目がありません	没有项目
+No media playing	No se reproduce ningún medio	Keine Medienwiedergabe	Aucun média en lecture	Nenhuma mídia em reprodução	再生中のメディアはありません	没有正在播放的媒体
+No timer set	No hay temporizador	Kein Timer eingestellt	Aucune minuterie	Nenhum temporizador definido	タイマーが設定されていません	未设置计时器
+This extension is turned off in Settings → Integrations.	Esta extensión está desactivada en Ajustes → Integraciones.	Diese Erweiterung ist unter Einstellungen → Integrationen ausgeschaltet.	Cette extension est désactivée dans Réglages → Intégrations.	Esta extensão está desativada em Ajustes → Integrações.	この拡張機能は設定 → 連携でオフになっています。	此扩展已在 设置 → 集成 中关闭。
+Raycast widget extension	Extensión de widgets de Raycast	Raycast-Widget-Erweiterung	Extension de widget Raycast	Extensão de widget do Raycast	Raycastウィジェット拡張機能	Raycast 小组件扩展
+Unavailable: the extension or widget is not installed.	No disponible: la extensión o el widget no está instalado.	Nicht verfügbar: Die Erweiterung oder das Widget ist nicht installiert.	Indisponible : l’extension ou le widget n’est pas installé.	Indisponível: a extensão ou o widget não está instalado.	利用できません: 拡張機能またはウィジェットがインストールされていません。	不可用：扩展或小组件未安装。
+Enable Raycast extensions in Settings → Integrations to use this widget.	Activa las extensiones de Raycast en Ajustes → Integraciones para usar este widget.	Aktiviere Raycast-Erweiterungen unter Einstellungen → Integrationen, um dieses Widget zu verwenden.	Activez les extensions Raycast dans Réglages → Intégrations pour utiliser ce widget.	Ative as extensões do Raycast em Ajustes → Integrações para usar este widget.	このウィジェットを使うには設定 → 連携でRaycast拡張機能をオンにしてください。	请在 设置 → 集成 中启用 Raycast 扩展以使用此小组件。
+That widget is not running yet	Ese widget aún no se está ejecutando	Dieses Widget läuft noch nicht	Ce widget n’est pas encore en cours d’exécution	Esse widget ainda não está em execução	そのウィジェットはまだ実行されていません	该小组件尚未运行
+{n} widget	{n} widget	{n} Widget	{n} widget	{n} widget	{n} ウィジェット	{n} 个小组件
+{n} widgets	{n} widgets	{n} Widgets	{n} widgets	{n} widgets	{n} ウィジェット	{n} 个小组件

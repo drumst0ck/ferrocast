@@ -190,6 +190,7 @@ impl ExtState {
     }
     pub(crate) fn test_set_manifests(&mut self, m: Vec<Manifest>) {
         self.manifests = m;
+        self.loaded = true;
     }
     pub(crate) fn test_set_base(&mut self, b: usize) {
         self.base = b;
@@ -482,7 +483,7 @@ impl App {
     pub(crate) fn ext_open_prefs(&mut self, ext: &str, notice: &str) {
         let Some(m) = self.ext.manifests.iter().find(|m| m.name == ext) else { return };
         let saved = storage::load_preferences(&self.store.root, &m.name);
-        let values = m.all_preferences().into_iter().map(|p| (p.name.clone(), p.form_value(&saved))).collect();
+        let values = m.settings_preferences().into_iter().map(|p| (p.name.clone(), p.form_value(&saved))).collect();
         self.ext.prefs = Some(PrefsEdit { ext: ext.to_string(), values, notice: notice.to_string() });
     }
 

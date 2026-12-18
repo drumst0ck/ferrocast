@@ -139,18 +139,20 @@ fn compact_app() -> App {
     app
 }
 
-fn tile_rect(app: &App, widget: Widget) -> Rect {
+fn tile_rect(app: &App, widget: impl Into<WidgetRef>) -> Rect {
+    let widget = widget.into();
     lw::hook(&app.ctx)
         .unwrap()
         .tiles
         .iter()
-        .find(|(w, _)| *w == widget)
+        .find(|(w, _)| w == &widget)
         .map(|(_, r)| *r)
         .unwrap_or_else(|| panic!("no tile for {widget:?}"))
 }
 
-fn dots_rect(app: &App, widget: Widget) -> Rect {
-    lw::hook(&app.ctx).unwrap().dots.iter().find(|(w, _)| *w == widget).map(|(_, r)| *r).unwrap_or_else(|| panic!("no dots for {widget:?}"))
+fn dots_rect(app: &App, widget: impl Into<WidgetRef>) -> Rect {
+    let widget = widget.into();
+    lw::hook(&app.ctx).unwrap().dots.iter().find(|(w, _)| w == &widget).map(|(_, r)| *r).unwrap_or_else(|| panic!("no dots for {widget:?}"))
 }
 
 fn pointer_pos(app: &mut App, pos: Pos2) {
@@ -211,7 +213,8 @@ fn begin_edge_resize(app: &mut App, widget: Widget, units: u8, right: bool) -> (
     (rect, pos, unit)
 }
 
-fn open_widget_menu(app: &mut App, widget: Widget) {
+fn open_widget_menu(app: &mut App, widget: impl Into<WidgetRef>) {
+    let widget = widget.into();
     frame(app);
     let dots = dots_rect(app, widget);
     click_compact(app, dots.center());
@@ -346,7 +349,7 @@ fn layout_follows_custom_order_and_count() {
     assert!((one.tiles[0].rect.min.x - lw::INSET).abs() < 0.01);
     assert!((one.tiles[0].rect.max.x - (ui::WIDTH - lw::INSET)).abs() < 0.01);
 
-    assert!(lw::layout(shell, &[], &HashMap::new()).tiles.is_empty());
+    assert!(lw::layout(shell, &[] as &[Widget], &HashMap::new()).tiles.is_empty());
 }
 
 #[test]
@@ -585,7 +588,7 @@ fn extension_widget_entries_are_preserved_but_ignored_by_native_home_layout() {
     let mut app = widget_app(Widgets::new([WidgetRef::native(Widget::RecentCommand), ext.clone(), WidgetRef::native(Widget::Notes)]));
     let _ = render_compact(&mut app, vec![]);
     let hook = lw::hook(&app.ctx).expect("compact home hook");
-    assert_eq!(hook.tiles.iter().map(|(w, _)| *w).collect::<Vec<_>>(), vec![Widget::RecentCommand, Widget::Notes]);
+    assert_eq!(hook.tiles.iter().filter_map(|(w, _)| w.as_native()).collect::<Vec<_>>(), vec![Widget::RecentCommand, Widget::Notes]);
     assert_eq!(app.window_height(), lw::shell_height(&legacy_widths(2)), "ignored extension entries do not reserve an empty tile row");
     app.settings.launcher_widgets.remove(Widget::RecentCommand);
     assert!(app.settings.launcher_widgets.contains(ext.clone()), "managing native cards keeps persisted extension entries");
@@ -1026,7 +1029,7 @@ fn dots_menu_reorders_removes_and_opens_widget_settings() {
     click_compact(&mut app, remove.center());
     assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::NowPlaying]);
     let hooked = lw::hook(&app.ctx).unwrap();
-    assert_eq!(hooked.tiles.iter().map(|(w, _)| *w).collect::<Vec<_>>(), vec![Widget::RecentCommand, Widget::NowPlaying]);
+    assert_eq!(hooked.tiles.iter().filter_map(|(w, _)| w.as_native()).collect::<Vec<_>>(), vec![Widget::RecentCommand, Widget::NowPlaying]);
     let saved: Settings = app.store.load("settings.json");
     assert_eq!(saved.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::NowPlaying], "the change is persisted");
 
@@ -1327,7 +1330,7 @@ fn settings_general_compact_mode_toggle_enables_the_widget_home_and_persists() {
     let _ = render_compact(&mut app, vec![]);
     assert!(app.compact_home(), "turning it on from Settings enables the compact widget home");
     let hook = lw::hook(&app.ctx).expect("compact home draws its tiles");
-    assert_eq!(hook.tiles.iter().map(|(w, _)| *w).collect::<Vec<_>>(), vec![Widget::NowPlaying, Widget::RecentCommand]);
+    assert_eq!(hook.tiles.iter().filter_map(|(w, _)| w.as_native()).collect::<Vec<_>>(), vec![Widget::NowPlaying, Widget::RecentCommand]);
 }
 
 #[test]
@@ -2872,12 +2875,13 @@ fn all_nine_widgets_render_in_three_across_and_four_in_2x2_in_both_themes() {
                 assert!((r.width() - want_w).abs() < 0.01, "dark={dark}: equal widths: {:?}", hook.tiles);
                 assert!((r.height() - lw::TILE_H).abs() < 0.01);
                 assert!(r.max.x <= ui::WIDTH - lw::INSET + 0.01);
-                let title = match w {
+                let native_w = w.as_native().expect("native widget tile");
+                let title = match native_w {
                     Widget::Weather => "Weather · Madrid".to_string(),
-                    other => lw::widget_label(*other).to_string(),
+                    other => lw::widget_label(other).to_string(),
                 };
                 assert!(has_text(&texts, &title), "dark={dark} {w:?}: missing `{title}`");
-                assert_card_content(&texts, *w, dark);
+                assert_card_content(&texts, w.as_native().expect("native widget tile"), dark);
             }
         }
         let groups_4 = [
@@ -2897,12 +2901,13 @@ fn all_nine_widgets_render_in_three_across_and_four_in_2x2_in_both_themes() {
                 assert!((r.width() - want_w).abs() < 0.01, "dark={dark}: 2x2 width {:?}", hook.tiles);
                 let expected_y = top + (i / 2) as f32 * (lw::TILE_H + lw::GAP);
                 assert!((r.min.y - expected_y).abs() < 0.01, "dark={dark}: 2x2 row for index {i}");
-                let title = match w {
+                let native_w = w.as_native().expect("native widget tile");
+                let title = match native_w {
                     Widget::Weather => "Weather · Madrid".to_string(),
-                    other => lw::widget_label(*other).to_string(),
+                    other => lw::widget_label(other).to_string(),
                 };
                 assert!(has_text(&texts, &title), "dark={dark} {w:?}: missing `{title}`");
-                assert_card_content(&texts, *w, dark);
+                assert_card_content(&texts, w.as_native().expect("native widget tile"), dark);
             }
         }
     }
@@ -2945,11 +2950,15 @@ fn drag_reorders_same_row_and_across_rows_with_threshold_and_persistence() {
     assert!(hook.drag_ghost.is_none() && hook.drag_lifted.is_none() && hook.drop_target.is_none(), "small jitter must not lift: {hook:?}");
     pointer_pos(&mut app, target.center());
     let hook = lw::hook(&app.ctx).unwrap();
-    assert_eq!(hook.drag_widget, Some(Widget::RecentCommand));
+    assert_eq!(hook.drag_widget.as_ref().and_then(|w| w.as_native()), Some(Widget::RecentCommand));
     assert_eq!(hook.drag_ghost, Some(source), "the original slot shows the dashed placeholder");
     let lifted = hook.drag_lifted.expect("dragged tile has a lifted clone");
     assert!((lifted.center() - target.center()).length() < 0.6, "clone follows the pointer: {lifted:?} vs {:?}", target.center());
-    assert_eq!(hook.drop_target.map(|(w, _)| w), Some(Widget::NowPlaying), "hovered slot is highlighted");
+    assert_eq!(
+        hook.drop_target.as_ref().map(|(w, _)| w).and_then(|w| w.as_native()),
+        Some(Widget::NowPlaying),
+        "hovered slot is highlighted"
+    );
     drag_release(&mut app, target.center());
     assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::Activity, Widget::NowPlaying, Widget::RecentCommand]);
     let saved: Settings = app.store.load("settings.json");
@@ -2965,7 +2974,7 @@ fn drag_reorders_same_row_and_across_rows_with_threshold_and_persistence() {
     pointer_pos(&mut app, target.center());
     let hook = lw::hook(&app.ctx).unwrap();
     assert_eq!(hook.drag_ghost, Some(source));
-    assert_eq!(hook.drop_target.map(|(w, _)| w), Some(Widget::Weather));
+    assert_eq!(hook.drop_target.as_ref().map(|(w, _)| w).and_then(|w| w.as_native()), Some(Widget::Weather));
     drag_release(&mut app, target.center());
     assert_eq!(
         app.settings.launcher_widgets.as_slice(),
@@ -3068,7 +3077,7 @@ fn drag_state_is_cleared_on_query_view_and_widget_removal() {
     let target = tile_rect(&app, Widget::NowPlaying).center();
     pointer_pos(&mut app, target);
     assert!(lw::widget_interaction_active(&app.ctx));
-    app.apply_home_action(lw::HomeAction::RemoveWidget(Widget::Activity));
+    app.apply_home_action(lw::HomeAction::RemoveWidget(Widget::Activity.into()));
     assert!(!lw::widget_interaction_active(&app.ctx), "removing a widget clears the drag state");
     assert_eq!(app.settings.launcher_widgets.as_slice(), &[Widget::RecentCommand, Widget::NowPlaying]);
 }
@@ -3279,7 +3288,7 @@ fn resize_coexists_with_body_click_dots_menu_and_edit_reorder() {
     click_compact(&mut app, dots.center());
     frame(&mut app);
     let hook = lw::hook(&app.ctx).unwrap();
-    assert_eq!(hook.menu, Some(Widget::Notes), "dots open the widget menu");
+    assert_eq!(hook.menu.as_ref().and_then(|w| w.as_native()), Some(Widget::Notes), "dots open the widget menu");
     assert_tiles_pack(&app, &[6, 6], "clicking dots does not resize");
     assert!(app.settings.launcher_widget_widths.is_empty());
 
@@ -3350,7 +3359,7 @@ fn resize_state_clears_on_menu_query_removal_hide_and_widgets_reset() {
     begin_edge_resize(&mut app, Widget::Notes, 4, true);
     pointer_pos(&mut app, Pos2::new(start.x + 4.0 * unit, start.y));
     assert!(lw::widget_interaction_active(&app.ctx));
-    app.apply_home_action(lw::HomeAction::RemoveWidget(Widget::RecentChats));
+    app.apply_home_action(lw::HomeAction::RemoveWidget(Widget::RecentChats.into()));
     assert!(!lw::widget_interaction_active(&app.ctx), "removing a widget clears the resize state");
     assert!(app.settings.launcher_widget_widths.is_empty());
 
@@ -3409,7 +3418,7 @@ fn menu_rows_order_disabled_states_and_clamped_anchor() {
     frame(&mut app);
     open_widget_menu(&mut app, Widget::MySchedule);
     let hook = lw::hook(&app.ctx).unwrap();
-    assert_eq!(hook.menu, Some(Widget::MySchedule));
+    assert_eq!(hook.menu.as_ref().and_then(|w| w.as_native()), Some(Widget::MySchedule));
     let keys: Vec<&str> = hook.menu_items.iter().map(|(k, _, _)| k.as_str()).collect();
     assert_eq!(keys, vec!["open", "move_left", "move_right", "widget_settings", "hide", "manage"]);
     let items: Vec<(&str, bool)> = hook.menu_items.iter().map(|(k, _, e)| (k.as_str(), *e)).collect();
@@ -5132,7 +5141,7 @@ fn github_cards_clip_at_three_units_and_resize_with_existing_keys() {
         for (text, rect) in &texts {
             if tile.contains(rect.center()) {
                 assert!(tile.expand(0.5).contains_rect(*rect), "{widget:?} text `{text}` spills out of {tile:?}: {rect:?}");
-                assert!(!rect.intersects(dots_rect(&app, *widget)), "{widget:?} text `{text}` overlaps dots");
+                assert!(!rect.intersects(dots_rect(&app, widget.clone())), "{widget:?} text `{text}` overlaps dots");
             }
         }
     }
@@ -5404,6 +5413,845 @@ fn github_widget_copy_is_translated_and_rendered_in_every_language() {
                 .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian") && !m.starts_with("http"))
                 .collect();
             assert!(misses.is_empty(), "{lang:?} GitHub widget strings without translation: {misses:?}");
+        });
+    }
+}
+
+// ---- T10: Raycast extension widgets in the launcher and Settings
+
+use crate::ext_widgets::{SpawnRequest, WidgetProcess, WidgetSpawner};
+use ferrocast_core::extensions::manifest::{self, Manifest};
+use ferrocast_core::extensions::node::NodeInfo;
+use ferrocast_core::extensions::protocol::{HostMsg, Node, RuntimeMsg};
+use ferrocast_core::extensions::sidecar::Event as ExtEvent;
+use ferrocast_core::extensions::storage;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+struct ExtTestDir(PathBuf);
+
+impl ExtTestDir {
+    fn new(prefix: &str) -> Self {
+        let p = std::env::temp_dir().join(format!("fc-t10-{prefix}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&p).unwrap();
+        ExtTestDir(p)
+    }
+}
+
+impl Drop for ExtTestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[derive(Clone, Default)]
+struct ExtHub {
+    launched: Arc<Mutex<Vec<SpawnRequest>>>,
+    sent: Arc<Mutex<std::collections::HashMap<u64, Vec<HostMsg>>>>,
+    alive: Arc<Mutex<std::collections::HashSet<u64>>>,
+}
+
+impl ExtHub {
+    fn spawner(&self) -> Box<dyn WidgetSpawner> {
+        Box::new(ExtSpawner { hub: self.clone() })
+    }
+    fn launches(&self) -> Vec<SpawnRequest> {
+        self.launched.lock().unwrap().clone()
+    }
+    fn sent(&self, id: u64) -> Vec<HostMsg> {
+        self.sent.lock().unwrap().get(&id).cloned().unwrap_or_default()
+    }
+}
+
+struct ExtSpawner {
+    hub: ExtHub,
+}
+
+struct ExtProcess {
+    id: u64,
+    hub: ExtHub,
+}
+
+impl WidgetSpawner for ExtSpawner {
+    fn spawn(&mut self, req: SpawnRequest) -> Result<Box<dyn WidgetProcess>, String> {
+        let id = req.session_id;
+        self.hub.launched.lock().unwrap().push(req);
+        self.hub.sent.lock().unwrap().entry(id).or_default();
+        self.hub.alive.lock().unwrap().insert(id);
+        Ok(Box::new(ExtProcess { id, hub: self.hub.clone() }))
+    }
+}
+
+impl WidgetProcess for ExtProcess {
+    fn send(&mut self, msg: &HostMsg) -> Result<(), String> {
+        if !self.hub.alive.lock().unwrap().contains(&self.id) {
+            return Err("closed".into());
+        }
+        self.hub.sent.lock().unwrap().entry(self.id).or_default().push(msg.clone());
+        Ok(())
+    }
+}
+
+impl Drop for ExtProcess {
+    fn drop(&mut self) {
+        self.hub.alive.lock().unwrap().remove(&self.id);
+    }
+}
+
+fn t10_node(t: &str, props: Value, children: Vec<Node>) -> Node {
+    Node { t: t.into(), p: props.as_object().cloned().unwrap_or_default(), c: children }
+}
+
+fn t10_manifest(dir: &ExtTestDir, body: &str, files: &[(&str, &str)]) -> Manifest {
+    std::fs::write(dir.0.join("package.json"), body).unwrap();
+    for (name, content) in files {
+        let p = dir.0.join(name);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(p, content).unwrap();
+    }
+    let mut m = manifest::parse_manifest(body).unwrap();
+    m.dir = dir.0.clone();
+    m
+}
+
+fn t10_pkg(widget_name: &str, widget_title: &str, widget_extra: &str) -> String {
+    format!(
+        r#"{{"name":"ext","title":"Tools","widgets":[{{"name":"{widget_name}","title":"{widget_title}","description":"Board card","icon":"icon.png"{widget_extra}}}]}}"#
+    )
+}
+
+struct ExtFixture {
+    app: App,
+    hub: ExtHub,
+    reference: WidgetRef,
+    _dir: ExtTestDir,
+    widget: String,
+}
+
+impl ExtFixture {
+    fn new(prefix: &str, pkg: &str, files: &[(&str, &str)], widget: &str) -> Self {
+        let dir = ExtTestDir::new(prefix);
+        let manifest = t10_manifest(&dir, pkg, files);
+        let mut app = compact_app();
+        app.ext.test_set_manifests(vec![manifest]);
+        app.ext.test_set_node(Some(NodeInfo { path: PathBuf::from("/nonexistent/node"), version: (22, 1, 0) }));
+        app.settings.run_raycast_extensions = true;
+        app.settings.compact_mode = true;
+        let reference = WidgetRef::extension("ext", widget).unwrap();
+        app.settings.launcher_widgets = Widgets::new([reference.clone()]);
+        let hub = ExtHub::default();
+        app.ext.widgets.set_spawner(hub.spawner());
+        ExtFixture { app, hub, reference, _dir: dir, widget: widget.to_string() }
+    }
+
+    fn start(&mut self, now: Instant) -> u64 {
+        self.app.ext_widgets_tick(now);
+        self.app.ext_widget_state(&self.reference).expect("state").session.expect("session")
+    }
+
+    fn send_card(&mut self, session: u64, tree: Node, now: Instant) {
+        self.app.ext_widget_event_at(session, ExtEvent::Msg(RuntimeMsg::Widget { widget: self.widget.clone(), tree }), now);
+    }
+
+    fn width(&mut self, units: u8) {
+        let key = self.reference.key();
+        self.app.settings.launcher_widget_widths.insert(key, units);
+    }
+
+    fn render(&mut self) -> Vec<(String, Rect)> {
+        compact_texts(&mut self.app, vec![])
+    }
+
+    fn text(&self, texts: &[(String, Rect)], want: &str) -> Option<Rect> {
+        texts.iter().find(|(t, _)| t == want).map(|(_, r)| *r)
+    }
+}
+
+fn t10_status(title: &str, subtitle: &str) -> Node {
+    t10_node("Widget.Status", json!({"isLoading": false, "title": title, "subtitle": subtitle, "icon": "star"}), vec![])
+}
+
+fn t10_card_action(id: &str, title: &str) -> Node {
+    t10_node("Action", json!({"_id": id, "title": title}), vec![])
+}
+
+#[test]
+fn t10_mixed_row_layout_resize_reorder_remove_and_height() {
+    let pkg = t10_pkg("board", "Board", "");
+    let mut f = ExtFixture::new("mixed", &pkg, &[("board.js", "//")], "board");
+    f.app.settings.launcher_widgets =
+        Widgets::new([WidgetRef::Native(Widget::RecentCommand), f.reference.clone(), WidgetRef::Native(Widget::Notes)]);
+    let now = Instant::now();
+    let session = f.start(now);
+    f.send_card(session, t10_status("Board Title", "Sub"), now + Duration::from_millis(10));
+    let _ = f.render();
+    let hook = lw::hook(&f.app.ctx).expect("compact hook");
+    assert_eq!(hook.tiles.len(), 3, "mixed native+extension row renders every card");
+    assert_eq!(hook.tiles[1].0, f.reference, "extension card sits in selection order");
+    let widths = [4u8, 4, 4];
+    assert_tiles_pack(&f.app, &widths, "mixed row");
+    let texts = f.render();
+    assert!(f.text(&texts, "Board Title").is_some(), "extension card content drawn: {texts:?}");
+
+    // Resize the extension card through the same edge-drag pipeline; the key is the WidgetRef key.
+    let rect = tile_rect(&f.app, f.reference.clone());
+    assert_eq!(rect, hook.tiles[1].1);
+    let pos = edge_handle_point(rect, true);
+    let unit = rect.width() / 4.0;
+    pointer_pos(&mut f.app, pos);
+    pointer_button(&mut f.app, pos, true);
+    pointer_pos(&mut f.app, Pos2::new(pos.x + 2.0 * unit, pos.y));
+    pointer_button(&mut f.app, Pos2::new(pos.x + 2.0 * unit, pos.y), false);
+    frame(&mut f.app);
+    let ext_key = f.reference.key();
+    assert_eq!(f.app.settings.launcher_widget_widths.get(&ext_key), Some(&6), "extension resize persists under WidgetRef::key");
+
+    // Reorder via the dots menu; move right then hide removes it and clears interaction state.
+    open_widget_menu(&mut f.app, f.reference.clone());
+    assert!(menu_item(&f.app, "move_right").1, "move right enabled for middle card");
+    click_menu_item(&mut f.app, "move_right");
+    assert_eq!(
+        f.app.settings.launcher_widgets.as_slice(),
+        &[WidgetRef::Native(Widget::RecentCommand), WidgetRef::Native(Widget::Notes), f.reference.clone(),]
+    );
+    open_widget_menu(&mut f.app, f.reference.clone());
+    assert!(menu_item(&f.app, "hide").1, "hide enabled for extension card");
+    click_menu_item(&mut f.app, "hide");
+    assert!(!f.app.settings.launcher_widgets.contains(f.reference.clone()), "extension card removed from selection");
+    assert!(!lw::widget_interaction_active(&f.app.ctx), "interaction state cleared on selection change");
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+}
+
+#[test]
+fn t10_settings_widgets_catalog_adds_moves_caps_disabled_and_removes_missing() {
+    let dir = ExtTestDir::new("catalog");
+    let body = t10_pkg("board", "Board", r#","preferences":[{"name":"token","type":"password","title":"API token"}]"#);
+    let manifest = t10_manifest(&dir, &body, &[("board.js", "//")]);
+    let mut app = widget_settings_app(Widgets::empty());
+    app.settings.run_raycast_extensions = true;
+    app.ext.test_set_manifests(vec![manifest]);
+    settle(&mut app);
+    let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
+    assert!(texts.iter().any(|t| t == "Tools · Board"), "catalog lists extension + widget title: {texts:?}");
+    assert!(texts.iter().any(|t| t == "Board card"), "catalog shows extension description: {texts:?}");
+
+    click_row_button(&mut app, "Tools · Board", "Add");
+    let ext = WidgetRef::extension("ext", "board").unwrap();
+    assert_eq!(app.settings.launcher_widgets.as_slice(), std::slice::from_ref(&ext));
+    click_row_button(&mut app, "Recent command", "Add");
+    render(&mut app, vec![]);
+    click_row_button(&mut app, "Tools · Board", "Move right");
+    assert_eq!(
+        app.settings.launcher_widgets.as_slice(),
+        &[WidgetRef::Native(Widget::RecentCommand), ext.clone()],
+        "extension move uses WidgetRef keys"
+    );
+    // cap four mixed cards
+    click_row_button(&mut app, "Activity", "Add");
+    click_row_button(&mut app, "Now Playing", "Add");
+    assert_eq!(app.settings.launcher_widgets.len(), 4);
+    let row = reach_settings_row(&mut app, "Notes");
+    let texts = render_texts(&mut app, vec![]);
+    let add_rect =
+        texts.iter().find(|(t, r)| t == "Add" && row.expand(2.0).contains_rect(*r)).map(|(_, r)| *r).expect("fifth row draws disabled Add");
+    click_at(&mut app, add_rect.center());
+    assert_eq!(app.settings.launcher_widgets.len(), 4, "mixed cap four rejects a fifth card");
+
+    // disabled extension still listed with a clear hint, selected entry still removable
+    click_row_button(&mut app, "Tools · Board", "Remove");
+    assert!(!app.settings.launcher_widgets.contains(ext.clone()));
+    let mut app2 = widget_settings_app(Widgets::new([ext.clone()]));
+    app2.settings.run_raycast_extensions = true;
+    app2.settings.raycast_extensions_disabled = vec!["ext".into()];
+    app2.ext.test_set_manifests(vec![t10_manifest(&dir, &body, &[("board.js", "//")])]);
+    settle(&mut app2);
+    let hint = tr("This extension is turned off in Settings → Integrations.").into_owned();
+    let texts: Vec<String> = render_texts(&mut app2, vec![]).into_iter().map(|(t, _)| t).collect();
+    assert!(texts.contains(&hint), "disabled extension hint visible: {texts:?}");
+    click_row_button(&mut app2, "Tools · Board", "Remove");
+    assert!(app2.settings.launcher_widgets.is_empty(), "disabled selected extension remains removable");
+
+    // missing selected extension entry remains visible and removable
+    let gone = WidgetRef::extension("gone", "card").unwrap();
+    let mut app3 = widget_settings_app(Widgets::new([gone.clone()]));
+    app3.settings.run_raycast_extensions = true;
+    settle(&mut app3);
+    let texts: Vec<String> = render_texts(&mut app3, vec![]).into_iter().map(|(t, _)| t).collect();
+    let unavailable = tr("Unavailable: the extension or widget is not installed.").into_owned();
+    assert!(texts.iter().any(|t| t == "gone · card"), "missing extension row title: {texts:?}");
+    assert!(texts.contains(&unavailable), "missing extension row hint: {texts:?}");
+    click_row_button(&mut app3, "gone · card", "Remove");
+    assert!(app3.settings.launcher_widgets.is_empty());
+    let _ = std::fs::remove_dir_all(&app.store.root);
+    let _ = std::fs::remove_dir_all(&app2.store.root);
+    let _ = std::fs::remove_dir_all(&app3.store.root);
+}
+
+#[test]
+fn t10_display_states_loading_setup_error_missing_disabled_and_cached() {
+    // Loading placeholder uses the manifest title.
+    let pkg = t10_pkg("board", "Board Widget", "");
+    let mut load = ExtFixture::new("loading", &pkg, &[("board.js", "//")], "board");
+    let now = Instant::now();
+    load.app.ext_widgets_tick(now);
+    let texts = load.render();
+    assert!(load.text(&texts, "Board Widget").is_some(), "manifest title on loading card: {texts:?}");
+    assert!(load.text(&texts, "Loading…").is_some(), "loading state localized: {texts:?}");
+
+    // SetupRequired offers Configure and opens the extension prefs form.
+    let pkg_req = t10_pkg("board", "Board", r#","preferences":[{"name":"token","type":"password","title":"API token","required":true}]"#);
+    let mut setup = ExtFixture::new("setup", &pkg_req, &[("board.js", "//")], "board");
+    setup.app.ext_widgets_tick(now);
+    let texts = setup.render();
+    assert!(setup.text(&texts, "Setup required").is_some(), "setup required title: {texts:?}");
+    let configure = setup.text(&texts, "Configure…").expect("Configure button");
+    click_compact(&mut setup.app, configure.center());
+    assert!(matches!(setup.app.view(), View::Settings));
+    assert_eq!(tab_of(&setup.app), Some(9), "Configure opens Settings → Integrations");
+    let edit = setup.app.ext.prefs_edit().expect("prefs form opens");
+    assert!(edit.values.contains_key("token"), "required pref field present: {:?}", edit.values);
+
+    // Runtime error offers Retry / Show error; Retry relaunches.
+    let mut err = ExtFixture::new("runtime-error", &pkg, &[("board.js", "//")], "board");
+    let session = err.start(now);
+    err.send_card(session, t10_status("Old", ""), now + Duration::from_millis(5));
+    err.app.ext_widget_event_at(
+        session,
+        ExtEvent::Msg(RuntimeMsg::WidgetError { widget: "board".into(), message: "boom".into() }),
+        now + Duration::from_millis(20),
+    );
+    let texts = err.render();
+    assert!(err.text(&texts, "Widget error").is_some(), "runtime error title: {texts:?}");
+    let retry = err.text(&texts, "Retry").expect("Retry button");
+    assert!(err.text(&texts, "Show error").is_some(), "Show error affordance");
+    let launches_before = err.hub.launches().len();
+    click_compact(&mut err.app, retry.center());
+    assert!(err.hub.launches().len() > launches_before, "Retry starts a fresh run");
+
+    // Missing extension shows unavailable state and can be removed from its dots menu.
+    let mut missing = ExtFixture::new("missing", &pkg, &[("board.js", "//")], "board");
+    missing.app.ext.test_set_manifests(vec![]);
+    missing.app.ext_widgets_tick(now);
+    let texts = missing.render();
+    assert!(missing.text(&texts, "Extension not installed").is_some(), "missing state: {texts:?}");
+    open_widget_menu(&mut missing.app, missing.reference.clone());
+    assert!(menu_item(&missing.app, "hide").1);
+
+    // Turned-off extension: clear disabled card, no spawn.
+    let mut disabled = ExtFixture::new("disabled", &pkg, &[("board.js", "//")], "board");
+    disabled.app.settings.raycast_extensions_disabled = vec!["ext".into()];
+    disabled.app.ext_widgets_tick(now);
+    assert!(disabled.hub.launches().is_empty(), "disabled extension never spawns a widget process");
+    let texts = disabled.render();
+    assert!(disabled.text(&texts, "Extension turned off").is_some(), "disabled card: {texts:?}");
+    assert!(
+        disabled.text(&texts, &tr("Enable Raycast extensions in Settings → Integrations to use this widget.")).is_some(),
+        "disabled hint: {texts:?}"
+    );
+
+    // Cached non-live card renders but refuses actions with a localized toast.
+    let mut cached = ExtFixture::new("cached", &pkg, &[("board.js", "//")], "board");
+    let session = cached.start(now);
+    cached.send_card(
+        session,
+        t10_node(
+            "Widget.Status",
+            json!({"isLoading": false, "title": "Cached Card"}),
+            vec![t10_node("ActionPanel", json!({}), vec![t10_card_action("card:0", "Run")])],
+        ),
+        now + Duration::from_millis(5),
+    );
+    cached.app.ext.widgets.stop_visible_sessions();
+    let texts = cached.render();
+    assert!(cached.text(&texts, "Cached Card").is_some(), "cached card content stays visible: {texts:?}");
+    assert!(cached.text(&texts, "Cached").is_some(), "cached marker shown");
+    let tile = tile_rect(&cached.app, cached.reference.clone());
+    click_compact(&mut cached.app, Pos2::new(tile.min.x + tile.width() * 0.5, tile.min.y + 80.0));
+    assert!(
+        !cached.hub.sent(session).iter().any(|m| matches!(m, HostMsg::Action { .. })),
+        "cached non-live card must not dispatch actions"
+    );
+    assert!(cached.app.toast.as_ref().is_some_and(|t| t.0.contains("not running")), "localized refusal toast: {:?}", cached.app.toast);
+    let _ = std::fs::remove_dir_all(&load.app.store.root);
+    let _ = std::fs::remove_dir_all(&setup.app.store.root);
+    let _ = std::fs::remove_dir_all(&err.app.store.root);
+    let _ = std::fs::remove_dir_all(&missing.app.store.root);
+    let _ = std::fs::remove_dir_all(&disabled.app.store.root);
+    let _ = std::fs::remove_dir_all(&cached.app.store.root);
+}
+
+#[test]
+fn t10_status_list_stats_gauges_render_at_three_and_twelve() {
+    let pkg = t10_pkg("board", "Board", "");
+    let mut f = ExtFixture::new("templates1", &pkg, &[("board.js", "//")], "board");
+    let now = Instant::now();
+    let session = f.start(now);
+    let list_items = |layout: &str, labels: &[&str]| -> Node {
+        let mut children = vec![t10_node("ActionPanel", json!({}), vec![])];
+        for (i, label) in labels.iter().enumerate() {
+            children.push(t10_node(
+                "Widget.List.Item",
+                json!({"id": format!("i{i}"), "title": label, "subtitle": {"value": format!("sub{i}"), "color": "green"},
+                    "icon": "star.png", "accessories": [{"text": "9+"}]}),
+                vec![],
+            ));
+        }
+        t10_node("Widget.List", json!({"isLoading": false, "title": "Items", "layout": layout}), children)
+    };
+    // Status at 3 units and 12 units
+    f.width(3);
+    f.send_card(session, t10_status("StatusTitle", "StatusSub"), now + Duration::from_millis(5));
+    let texts = f.render();
+    assert!(f.text(&texts, "StatusTitle").is_some() && f.text(&texts, "StatusSub").is_some(), "status texts: {texts:?}");
+    let tile = tile_rect(&f.app, f.reference.clone());
+    for (t, r) in &texts {
+        if tile.expand(1.0).contains(r.center()) {
+            assert!(tile.expand(1.0).contains_rect(*r), "status text {t:?} at {r:?} escaped tile {tile:?}");
+        }
+    }
+    f.width(12);
+    let texts = f.render();
+    assert!(f.text(&texts, "StatusTitle").is_some());
+
+    // List tiles counts: 3 -> 1 item, 12 -> 4 items
+    let labels: Vec<String> = (1..=10).map(|i| format!("Item{i}")).collect();
+    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+    f.width(3);
+    f.send_card(session, list_items("tiles", &refs), now + Duration::from_millis(10));
+    let texts = f.render();
+    assert!(f.text(&texts, "Item1").is_some(), "3-unit tiles shows first item");
+    assert!(f.text(&texts, "Item2").is_none(), "3-unit tiles shows one tile: {texts:?}");
+    assert!(f.text(&texts, "sub0").is_some() && f.text(&texts, "9+").is_some(), "subtitle and accessory drawn");
+    f.width(12);
+    let texts = f.render();
+    for i in 1..=4 {
+        assert!(f.text(&texts, &format!("Item{i}")).is_some(), "12-unit tiles shows item {i}");
+    }
+    assert!(f.text(&texts, "Item5").is_none(), "12-unit tiles shows four tiles max");
+
+    // List rows counts: 3 -> 3, 12 -> 9
+    f.width(3);
+    f.send_card(session, list_items("rows", &refs), now + Duration::from_millis(15));
+    let texts = f.render();
+    for i in 1..=3 {
+        assert!(f.text(&texts, &format!("Item{i}")).is_some(), "3-unit rows shows item {i}");
+    }
+    assert!(f.text(&texts, "Item4").is_none(), "3-unit rows max three: {texts:?}");
+    f.width(12);
+    let texts = f.render();
+    for i in 1..=9 {
+        assert!(f.text(&texts, &format!("Item{i}")).is_some(), "12-unit rows shows item {i}");
+    }
+    assert!(f.text(&texts, "Item10").is_none(), "12-unit rows max nine");
+
+    // Empty list state uses Widget.EmptyState.
+    let empty = t10_node(
+        "Widget.List",
+        json!({"isLoading": false, "layout": "rows"}),
+        vec![t10_node("Widget.EmptyState", json!({"title": "Nothing here", "subtitle": "Add some items"}), vec![])],
+    );
+    f.send_card(session, empty, now + Duration::from_millis(20));
+    let texts = f.render();
+    assert!(f.text(&texts, "Nothing here").is_some() && f.text(&texts, "Add some items").is_some());
+
+    // Stats 1..4 by width
+    let stat_children = (1..=4)
+        .map(|i| {
+            t10_node(
+                "Widget.Stats.Item",
+                json!({"title": format!("Stat{i}"), "value": format!("V{i}"), "fraction": 0.5, "color": "red"}),
+                vec![],
+            )
+        })
+        .collect();
+    let stats = t10_node("Widget.Stats", json!({"isLoading": false}), stat_children);
+    f.width(3);
+    f.send_card(session, stats.clone(), now + Duration::from_millis(25));
+    let texts = f.render();
+    assert!(f.text(&texts, "V1").is_some() && f.text(&texts, "Stat1").is_some());
+    assert!(f.text(&texts, "V2").is_none(), "3-unit stats shows one stat: {texts:?}");
+    f.width(12);
+    let texts = f.render();
+    for i in 1..=4 {
+        assert!(f.text(&texts, &format!("V{i}")).is_some(), "12-unit stats shows stat {i}");
+    }
+
+    // Gauges ring + dial
+    let gauges = |variant: &str| -> Node {
+        t10_node(
+            "Widget.Gauges",
+            json!({"isLoading": false, "variant": variant}),
+            vec![
+                t10_node(
+                    "Widget.Gauges.Item",
+                    json!({"title": "Disk", "value": "75%", "subtitle": "used", "fraction": 0.75, "color": "blue"}),
+                    vec![],
+                ),
+                t10_node(
+                    "Widget.Gauges.Item",
+                    json!({"title": "CPU", "value": "20%", "fraction": 0.2, "color": "green", "isStale": true}),
+                    vec![],
+                ),
+            ],
+        )
+    };
+    f.width(3);
+    f.send_card(session, gauges("ring"), now + Duration::from_millis(30));
+    let texts = f.render();
+    assert!(f.text(&texts, "Disk").is_some() && f.text(&texts, "75%").is_some());
+    assert!(f.text(&texts, "CPU").is_none(), "3-unit gauge shows one gauge");
+    f.width(12);
+    f.send_card(session, gauges("dial"), now + Duration::from_millis(35));
+    let texts = f.render();
+    assert!(f.text(&texts, "Disk").is_some() && f.text(&texts, "CPU").is_some(), "12-unit dial shows both gauges");
+    let details = compact_details(&mut f.app, vec![]);
+    assert!(!details.circles.is_empty() || !details.paths.is_empty(), "gauges draw arcs/needles");
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+}
+
+#[test]
+fn t10_charts_media_timer_and_clipping_render() {
+    let pkg = t10_pkg("board", "Board", "");
+    let mut f = ExtFixture::new("templates2", &pkg, &[("board.js", "//")], "board");
+    let now_ms = 1_700_000_000_000i64;
+    freeze_home_now(&mut f.app, 1_700_000_000);
+    let now = Instant::now();
+    let session = f.start(now);
+
+    // Charts: plain gap, min/max/reference, color, accessories; 1 chart at 3 units, 2 at 12.
+    let chart_children = |extra_title: &str| -> Vec<Node> {
+        vec![
+            t10_node(
+                "Widget.Charts.Item",
+                json!({"title": "ChartA", "points": [1.0, 2.0, null, 3.0, 4.0], "min": 0.0, "max": 4.0, "referenceLine": 2.0,
+                    "color": "#FF0000", "accessories": ["acc"]}),
+                vec![],
+            ),
+            t10_node(
+                "Widget.Charts.Item",
+                json!({"title": extra_title, "points": [{"time": now_ms - 2000, "value": 5.0}, {"time": now_ms, "value": 2.0}],
+                    "color": "blue"}),
+                vec![],
+            ),
+        ]
+    };
+    let charts = t10_node("Widget.Charts", json!({"isLoading": false}), chart_children("ChartB"));
+    f.width(3);
+    f.send_card(session, charts.clone(), now + Duration::from_millis(5));
+    let texts = f.render();
+    assert!(f.text(&texts, "ChartA").is_some(), "chart title drawn");
+    assert!(f.text(&texts, "ChartB").is_none(), "3-unit chart shows one chart: {texts:?}");
+    assert!(f.text(&texts, "acc").is_some(), "chart accessories line drawn");
+    let details = compact_details(&mut f.app, vec![]);
+    assert!(!details.paths.is_empty(), "chart line/gap/dashed reference draws paths");
+    assert!(
+        details.paths.iter().any(|p| p.stroke.color == egui::epaint::ColorMode::Solid(Color32::from_rgb(255, 0, 0))),
+        "chart color parsed from hex"
+    );
+    f.width(12);
+    let texts = f.render();
+    assert!(f.text(&texts, "ChartA").is_some() && f.text(&texts, "ChartB").is_some(), "12-unit charts shows both");
+
+    // Media playing extrapolates progress; controls dispatch media action ids.
+    let media_tree = |playing: bool, with_media: bool| -> Node {
+        let props = if with_media {
+            json!({"isLoading": false, "media": {"title": "Track", "artist": "Artist", "position": 30.0,
+                "observedAt": now_ms - 5000, "isPlaying": playing, "duration": 120.0, "artwork": "cover.png", "appIcon": "app.png"}})
+        } else {
+            json!({"isLoading": false})
+        };
+        let mut children = Vec::new();
+        if !with_media {
+            children.push(t10_node("Widget.EmptyState", json!({"title": "Nothing playing", "subtitle": "Play some music"}), vec![]));
+        }
+        children.push(t10_node(
+            "ActionPanel",
+            json!({}),
+            vec![
+                t10_node(
+                    "Action.TogglePlayback",
+                    json!({"_id": "media:toggle", "title": "Pause", "shortcut": {"modifiers": ["cmd"], "key": "p"}}),
+                    vec![],
+                ),
+                t10_node("Action.NextTrack", json!({"_id": "media:next", "title": "Next Track"}), vec![]),
+                t10_node("Action.PreviousTrack", json!({"_id": "media:previous", "title": "Previous Track"}), vec![]),
+            ],
+        ));
+        t10_node("Widget.Media", props, children)
+    };
+    f.width(12);
+    f.send_card(session, media_tree(true, true), now + Duration::from_millis(10));
+    let texts = f.render();
+    assert!(f.text(&texts, "Track").is_some() && f.text(&texts, "Artist").is_some(), "media texts: {texts:?}");
+    assert!(f.text(&texts, "0:35 / 2:00").is_some(), "playing extrapolates 5s: {texts:?}");
+    let hook = lw::hook(&f.app.ctx).expect("hook");
+    let (_, frac) = hook.progress.expect("media progress");
+    assert!((frac - 35.0 / 120.0).abs() < 0.02, "progress fraction {frac}");
+    // click play/pause control (leftmost of the three controls, since they lay out right-to-left from previous)
+    let control = hook.progress.expect("progress rect").0;
+    let before = f.hub.sent(session).iter().filter(|m| matches!(m, HostMsg::Action { .. })).count();
+    click_compact(&mut f.app, Pos2::new(control.min.x + 10.0, control.min.y - 2.0));
+    let sent = f.hub.sent(session);
+    assert!(
+        sent.iter()
+            .skip(before)
+            .any(|m| matches!(m, HostMsg::Action { id, .. } if id == "media:toggle" || id == "media:next" || id == "media:previous")),
+        "media control dispatches synthetic action id: {sent:?}"
+    );
+    // paused does not extrapolate
+    f.send_card(session, media_tree(false, true), now + Duration::from_millis(15));
+    let texts = f.render();
+    assert!(f.text(&texts, "0:30 / 2:00").is_some(), "paused holds position: {texts:?}");
+    // empty media state
+    f.send_card(session, media_tree(false, false), now + Duration::from_millis(20));
+    let texts = f.render();
+    assert!(f.text(&texts, "Nothing playing").is_some() && f.text(&texts, "Play some music").is_some());
+
+    // Timer countdown / stopwatch / paused / empty
+    let timer = |props: Value, children: Vec<Node>| -> Node { t10_node("Widget.Timer", props, children) };
+    f.send_card(
+        session,
+        timer(json!({"isLoading": false, "title": "Bake", "endsAt": now_ms + 65_000, "duration": 120.0, "color": "blue"}), vec![]),
+        now + Duration::from_millis(25),
+    );
+    let texts = f.render();
+    assert!(f.text(&texts, "Bake").is_some() && f.text(&texts, "1:05").is_some(), "countdown m:ss: {texts:?}");
+    let details = compact_details(&mut f.app, vec![]);
+    assert!(details.rects.iter().any(|r| r.rect.width() > 10.0 && r.rect.height() <= 6.0), "timer progress bar drawn");
+    f.send_card(
+        session,
+        timer(json!({"isLoading": false, "title": "Run", "startedAt": now_ms - 3_661_000}), vec![]),
+        now + Duration::from_millis(30),
+    );
+    let texts = f.render();
+    assert!(f.text(&texts, "1:01:01").is_some(), "stopwatch h:mm:ss: {texts:?}");
+    f.send_card(
+        session,
+        timer(json!({"isLoading": false, "title": "Run", "startedAt": now_ms - 3_661_000, "pausedAt": now_ms - 1000}), vec![]),
+        now + Duration::from_millis(35),
+    );
+    let texts = f.render();
+    assert!(f.text(&texts, "1:01:00").is_some(), "paused freezes: {texts:?}");
+    f.send_card(
+        session,
+        timer(
+            json!({"isLoading": false, "title": "Timer"}),
+            vec![t10_node("Widget.EmptyState", json!({"title": "No timer", "subtitle": "Start one"}), vec![])],
+        ),
+        now + Duration::from_millis(40),
+    );
+    let texts = f.render();
+    assert!(f.text(&texts, "No timer").is_some() && f.text(&texts, "Start one").is_some());
+
+    // 3-unit clipping for long text.
+    f.width(3);
+    f.send_card(
+        session,
+        t10_status("A very long status title that cannot possibly fit", "And a very long subtitle too"),
+        now + Duration::from_millis(45),
+    );
+    let texts = f.render();
+    let tile = tile_rect(&f.app, f.reference.clone());
+    for (t, r) in &texts {
+        if tile.expand(1.5).contains(r.center()) {
+            assert!(tile.expand(1.5).contains_rect(*r), "3-unit text {t:?} at {r:?} exceeds tile {tile:?}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+}
+
+#[test]
+fn t10_card_actions_items_hotkeys_submenu_menu_and_cached_disabled() {
+    let pkg = t10_pkg("board", "Board", "");
+    let mut f = ExtFixture::new("actions", &pkg, &[("board.js", "//")], "board");
+    f.app.settings.launcher_widgets = Widgets::new([f.reference.clone(), WidgetRef::Native(Widget::Notes)]);
+    let now = Instant::now();
+    let session = f.start(now);
+    let first = t10_node(
+        "Widget.List.Item",
+        json!({"id": "i1", "title": "First"}),
+        vec![t10_node("ActionPanel", json!({}), vec![t10_card_action("card:1", "Do One")])],
+    );
+    let second = t10_node("Widget.List.Item", json!({"id": "i2", "title": "Second"}), vec![]);
+    let tree = t10_node(
+        "Widget.List",
+        json!({"isLoading": false, "layout": "rows"}),
+        vec![
+            t10_node(
+                "ActionPanel",
+                json!({}),
+                vec![
+                    t10_card_action("card:0", "Card Action"),
+                    t10_node("ActionPanel.Submenu", json!({"title": "More"}), vec![t10_card_action("sub:0", "Sub Action")]),
+                ],
+            ),
+            first,
+            second,
+        ],
+    );
+    f.width(12);
+    f.send_card(session, tree, now + Duration::from_millis(5));
+    let texts = f.render();
+    let actions = |hub: &ExtHub| -> Vec<String> {
+        hub.sent(session)
+            .into_iter()
+            .filter_map(|m| match m {
+                HostMsg::Action { id, .. } => Some(id),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(actions(&f.hub).is_empty());
+    // Item with actions runs its own first action.
+    let first_rect = f.text(&texts, "First").expect("first row text");
+    click_compact(&mut f.app, first_rect.center());
+    assert_eq!(actions(&f.hub), vec!["card:1".to_string()], "item click dispatches item action");
+    // Item without actions falls back to the card primary action.
+    let texts = f.render();
+    let second_rect = f.text(&texts, "Second").expect("second row text");
+    click_compact(&mut f.app, second_rect.center());
+    assert_eq!(actions(&f.hub), vec!["card:1".to_string(), "card:0".to_string()], "fallback card primary");
+
+    // Cmd+1 while hovering the extension card dispatches the first item action.
+    let tile = tile_rect(&f.app, f.reference.clone());
+    let _ = render_compact(&mut f.app, vec![Event::PointerMoved(tile.center())]);
+    let key_ev = Event::Key { key: Key::Num1, physical_key: Some(Key::Num1), pressed: true, repeat: false, modifiers: Modifiers::COMMAND };
+    let _ = render_compact(&mut f.app, vec![Event::PointerMoved(tile.center()), key_ev]);
+    assert_eq!(actions(&f.hub).last().map(String::as_str), Some("card:1"), "Cmd+1 dispatches first item action");
+
+    // Dots menu lists card actions, submenu entries and built-in move/hide/manage; dispatch by id.
+    open_widget_menu(&mut f.app, f.reference.clone());
+    let texts = f.render();
+    for label in ["Card Action", "More", "Sub Action"] {
+        assert!(f.text(&texts, label).is_some(), "menu shows {label}: {texts:?}");
+    }
+    assert!(menu_item(&f.app, "card:0").1 && menu_item(&f.app, "sub:0").1);
+    assert!(menu_item(&f.app, "move_left").1 || menu_item(&f.app, "move_right").1);
+    assert!(menu_item(&f.app, "hide").1 && menu_item(&f.app, "manage").1);
+    click_menu_item(&mut f.app, "sub:0");
+    assert_eq!(actions(&f.hub).last().map(String::as_str), Some("sub:0"), "submenu action dispatches by id");
+
+    // Cached: menu actions disabled and body clicks refused without sending.
+    f.app.ext.widgets.stop_visible_sessions();
+    let _ = f.render();
+    open_widget_menu(&mut f.app, f.reference.clone());
+    let _ = f.render();
+    assert!(!menu_item(&f.app, "card:0").1, "cached card menu action disabled");
+    assert!(!menu_item(&f.app, "sub:0").1, "cached submenu action disabled");
+    let _ = render_compact(
+        &mut f.app,
+        vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }],
+    );
+    let _ = f.render();
+    let before = actions(&f.hub).len();
+    let cached_center = tile_rect(&f.app, f.reference.clone()).center();
+    click_compact(&mut f.app, cached_center);
+    assert_eq!(actions(&f.hub).len(), before, "cached click dispatches nothing");
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+}
+
+#[test]
+fn t10_widget_prefs_are_editable_saved_merged_and_reload_the_manager() {
+    let pkg =
+        t10_pkg("board", "Board", r#","preferences":[{"name":"widgetpref","type":"textfield","title":"Widget Pref","required":true}]"#);
+    // Add an extension-level preference too.
+    let pkg = pkg.replace(
+        r#"{"name":"ext","title":"Tools","widgets""#,
+        r#"{"name":"ext","title":"Tools","preferences":[{"name":"token","type":"password","title":"Ext Token","required":true}],"widgets""#,
+    );
+    let mut f = ExtFixture::new("prefs", &pkg, &[("board.js", "//")], "board");
+    let now = Instant::now();
+    f.app.ext_widgets_tick(now);
+    let st = f.app.ext_widget_state(&f.reference).unwrap();
+    assert_eq!(
+        st.status,
+        crate::ext_widgets::WidgetStatus::Error(crate::ext_widgets::WidgetErrorKind::SetupRequired(vec![
+            "Ext Token".into(),
+            "Widget Pref".into()
+        ]))
+    );
+    assert!(f.hub.launches().is_empty());
+    f.app.ext_open_prefs("ext", "");
+    let edit = f.app.ext.prefs_edit().expect("prefs form");
+    assert!(
+        edit.values.contains_key("token") && edit.values.contains_key("widgetpref"),
+        "both extension and widget prefs listed: {:?}",
+        edit.values
+    );
+    f.app.ext.prefs_edit_mut().unwrap().values.insert("token".into(), json!("secret"));
+    f.app.ext.prefs_edit_mut().unwrap().values.insert("widgetpref".into(), json!("board-x"));
+    f.app.ext_save_prefs();
+    let saved = storage::load_preferences(&f.app.store.root, "ext");
+    assert_eq!(saved["token"], json!("secret"));
+    assert_eq!(saved["widgetpref"], json!("board-x"));
+    // Saving prefs ticks the manager: missing required is cleared and a fresh launch carries merged values.
+    let launch_count = f.hub.launches().len();
+    assert!(launch_count >= 1, "prefs save triggers reload/launch: {launch_count}");
+    let launches = f.hub.launches();
+    let req = launches.last().unwrap();
+    match &req.launch {
+        HostMsg::Launch { preferences, .. } => {
+            assert_eq!(preferences["token"], json!("secret"));
+            assert_eq!(preferences["widgetpref"], json!("board-x"));
+        }
+        other => panic!("expected Launch, got {other:?}"),
+    }
+    let st = f.app.ext_widget_state(&f.reference).unwrap();
+    assert!(!matches!(st.status, crate::ext_widgets::WidgetStatus::Error(crate::ext_widgets::WidgetErrorKind::SetupRequired(_))));
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+}
+
+#[test]
+fn t10_extension_widget_host_strings_are_translated_and_rendered_in_every_language() {
+    use ferrocast_core::i18n::{take_misses, with_language, Lang};
+    const KEYS: &[&str] = &[
+        "Extension turned off",
+        "Extension not installed",
+        "Widget not found",
+        "Widget file missing",
+        "Setup required",
+        "Widget timed out",
+        "Widget error",
+        "Could not start widget",
+        "Widget stopped",
+        "Configure…",
+        "Show error",
+        "Cached",
+        "No items",
+        "No media playing",
+        "No timer set",
+        "This extension is turned off in Settings → Integrations.",
+        "Raycast widget extension",
+        "Unavailable: the extension or widget is not installed.",
+        "Enable Raycast extensions in Settings → Integrations to use this widget.",
+        "That widget is not running yet",
+        "Missing preferences: {names}",
+    ];
+    for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
+        for key in KEYS {
+            assert_ne!(with_language(lang, || tr(key).into_owned()), *key, "{lang:?} missing {key:?}");
+        }
+        with_language(lang, || {
+            let pkg =
+                t10_pkg("board", "Board", r#","preferences":[{"name":"token","type":"password","title":"API token","required":true}]"#);
+            let mut f = ExtFixture::new("i18n", &pkg, &[("board.js", "//")], "board");
+            let _ = take_misses();
+            f.app.ext_widgets_tick(Instant::now());
+            let texts = f.render();
+            assert!(f.text(&texts, &tr("Setup required")).is_some(), "{lang:?}: {texts:?}");
+            assert!(f.text(&texts, &tr("Configure…")).is_some(), "{lang:?}: {texts:?}");
+            open_widget_menu(&mut f.app, f.reference.clone());
+            let _ = f.render();
+            let _ = f.render();
+            let misses: Vec<String> = take_misses()
+                .into_iter()
+                .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian") && !m.starts_with("http"))
+                .collect();
+            assert!(misses.is_empty(), "{lang:?} extension widget strings without translation: {misses:?}");
+            let _ = std::fs::remove_dir_all(&f.app.store.root);
         });
     }
 }

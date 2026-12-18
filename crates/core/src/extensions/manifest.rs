@@ -306,6 +306,20 @@ impl Manifest {
         self.preferences.iter().chain(&widget.preferences).filter(|p| seen.insert(p.name.as_str())).collect()
     }
 
+    /// Every preference editable from Settings → Integrations: extension, command and widget
+    /// preferences, extension level first and each name once. A name shared by an extension and a
+    /// widget keeps the extension-level field (same override rule as [`Self::widget_preferences`]);
+    /// its single stored value feeds both.
+    pub fn settings_preferences(&self) -> Vec<&PrefSpec> {
+        let mut seen = std::collections::HashSet::new();
+        self.preferences
+            .iter()
+            .chain(self.commands.iter().flat_map(|c| &c.preferences))
+            .chain(self.widgets.iter().flat_map(|w| &w.preferences))
+            .filter(|p| seen.insert(p.name.as_str()))
+            .collect()
+    }
+
     /// Values `getPreferenceValues()` returns for a widget: the manifest defaults (extension then
     /// widget level), overridden by `saved`.
     pub fn widget_preference_values(&self, widget: &WidgetSpec, saved: &Map<String, Value>) -> Map<String, Value> {
@@ -772,6 +786,25 @@ mod tests {
             let _ = std::fs::remove_file(&outside);
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn settings_preferences_merge_widget_prefs_and_keep_extension_fields_on_name_collisions() {
+        let m = parse_manifest(
+            r#"{"name":"e","title":"E","preferences":[{"name":"shared","type":"textfield","title":"Shared"}],
+            "commands":[{"name":"c","title":"C","mode":"view","preferences":[{"name":"cmd","type":"checkbox","title":"Cmd"}]}],
+            "widgets":[{"name":"w","title":"W","preferences":[{"name":"shared","type":"password","title":"Widget Shared"},{"name":"wp","type":"textfield","title":"Widget Pref"}]}]}"#,
+        )
+        .unwrap();
+        let names: Vec<&str> = m.settings_preferences().iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["shared", "cmd", "wp"]);
+        let shared = m.settings_preferences().into_iter().find(|p| p.name == "shared").unwrap();
+        assert_eq!(shared.title, "Shared", "extension-level field wins a name collision");
+        // widget_preference_values still merges extension then widget defaults and saved values.
+        let w = &m.widgets[0];
+        let saved = Map::from_iter([("wp".to_string(), serde_json::json!("saved"))]);
+        let vals = m.widget_preference_values(w, &saved);
+        assert_eq!(vals.get("wp"), Some(&serde_json::json!("saved")));
     }
 
     #[test]
