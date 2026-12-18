@@ -7464,6 +7464,7 @@ impl App {
         let mut markets_save = false;
         let mut markets_reset = false;
         let mut edit_widgets_act = false;
+        let mut open_widget_repo = false;
         let edit_mode_active = self.widget_runtime.edit;
         let mut reset_req: Option<usize> = None;
         let themes_all = self.custom_themes.clone();
@@ -8146,6 +8147,12 @@ impl App {
                         });
                         ui.add_space(10.0);
                         note(ui, pal, "Shown under the search bar while Compact mode is on. Add, remove or reorder the cards here. Use Edit widgets to drag tiles or move them with the move buttons; each tile's … menu holds its options. Press Esc in the launcher to leave edit mode. Up to four widgets are shown at once.");
+                        ui.add_space(14.0);
+                        section(ui, pal, "Widget repository");
+                        note(ui, pal, "Browse the widget repository and install a package with its Install button. Ferrocast opens it through its ferrocast:// link and adds it here.");
+                        if small_btn(ui, pal, "Browse widget repository") {
+                            open_widget_repo = true;
+                        }
                         ui.add_space(14.0);
                         section(ui, pal, "Weather");
                         {
@@ -9378,6 +9385,9 @@ impl App {
         }
         if notion_open {
             open_detached(&["https://www.notion.so/my-integrations".as_ref()]);
+        }
+        if open_widget_repo {
+            notion_io::open_url("https://ferrocast.app/widgets/");
         }
         if github_save {
             let typed = std::mem::take(&mut self.github_token);

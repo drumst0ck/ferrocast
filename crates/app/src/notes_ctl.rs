@@ -1056,6 +1056,7 @@ impl NotesCtl {
                 Some(n) if n.deleted_at.is_some() => Out { toast: Some(NOTE_IN_TRASH.into()), ..Out::default() },
                 Some(_) => self.open_and_show(d, &id),
             },
+            Route::WidgetInstall(_) => Out::default(),
         }
     }
 
@@ -1482,7 +1483,16 @@ pub fn install_callbacks(bus: &Bus) {
     notes::set_emoji_provider(Box::new(emoji_matches));
     // before the first frame, so a cold launch through a URL still delivers; the closure only sends
     let b = bus.clone();
-    ferrocast_macos::url_scheme::install(Box::new(move |r| b.send(Msg::Notes(NMsg::Url(r)))));
+    ferrocast_macos::url_scheme::install(Box::new(move |r| b.send(route_msg(r))));
+}
+
+/// Turn a parsed `ferrocast://` route into the app message that handles it. Widget install links go
+/// straight to the installer; every Notes route keeps going through the Notes controller.
+pub(crate) fn route_msg(route: Route) -> Msg {
+    match route {
+        Route::WidgetInstall(url) => Msg::WidgetInstall(url),
+        other => Msg::Notes(NMsg::Url(other)),
+    }
 }
 
 // ---------------------------------------------------------------- test double

@@ -71,6 +71,7 @@ pub mod waveform;
 pub mod weather;
 pub mod wheel;
 pub mod widgets;
+pub mod widgets_store;
 pub mod xlsx;
 
 #[cfg(test)]

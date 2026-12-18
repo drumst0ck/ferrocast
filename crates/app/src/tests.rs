@@ -19356,3 +19356,165 @@ fn show_asks_for_a_background_check() {
     app.show();
     assert!(app.update_attempt_at.is_some());
 }
+
+// ---- T12: widget installer deep link, result handling and repository link
+
+fn wait_for_widget_install(app: &mut App) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        app.drain();
+        if app.ext.widget_install_running.is_none() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "widget install worker did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn widget_install_fake_pkg(root: &std::path::Path, name: &str, title: &str, widget: &str) {
+    let dir = ferrocast_core::storage::widgets_extensions_dir(root).join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest = format!(r#"{{"name":"{name}","title":"{title}","widgets":[{{"name":"{widget}","title":"{widget}"}}]}}"#);
+    std::fs::write(dir.join("package.json"), manifest).unwrap();
+    std::fs::write(dir.join(format!("{widget}.js")), b"module.exports = {};").unwrap();
+}
+
+#[test]
+fn widgets_install_route_forwarding_keeps_notes_routes() {
+    use crate::notes_ctl::{route_msg, NMsg};
+    use ferrocast_macos::url_scheme::Route;
+    match route_msg(Route::WidgetInstall("https://ferrocast.app/widgets/a.zip".into())) {
+        Msg::WidgetInstall(url) => assert_eq!(url, "https://ferrocast.app/widgets/a.zip"),
+        _ => panic!("widget install route must become Msg::WidgetInstall"),
+    }
+    match route_msg(Route::Note("abc".into())) {
+        Msg::Notes(NMsg::Url(Route::Note(id))) => assert_eq!(id, "abc"),
+        _ => panic!("notes route must keep going through Notes"),
+    }
+}
+
+#[test]
+fn widgets_install_success_rescans_toasts_and_preserves_the_view_stack() {
+    let mut app = fixture();
+    let root = app.store.root.clone();
+    app.settings.run_raycast_extensions = true;
+    let root2 = root.clone();
+    app.ext.widget_installer = Some(Arc::new(move |url, data_root| {
+        assert_eq!(url, "https://ferrocast.app/widgets/repo-widget.zip");
+        assert_eq!(data_root, root2);
+        widget_install_fake_pkg(data_root, "repo-widget", "Repo Widget", "board");
+        Ok(ferrocast_core::widgets_store::InstallSummary {
+            extension_name: "repo-widget".into(),
+            title: "Repo Widget".into(),
+            widgets: vec!["board".into()],
+        })
+    }));
+    app.stack = vec![View::Root, View::Settings];
+    app.query = "typed query".into();
+    app.selected = 0;
+    app.visible = true;
+    app.bus.send(Msg::WidgetInstall("https://ferrocast.app/widgets/repo-widget.zip".into()));
+    wait_for_widget_install(&mut app);
+    assert_eq!(app.query, "typed query", "installing does not touch the launcher query");
+    assert!(matches!(app.stack.as_slice(), [View::Root, View::Settings]), "installing does not alter the view stack");
+    assert!(app.visible, "the launcher stays visible");
+    let found = app.ext.manifests().iter().find(|m| m.name == "repo-widget").expect("installed manifest rescanned");
+    assert_eq!(found.widgets.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), vec!["board"]);
+    assert_eq!(
+        toast_text(&app),
+        ferrocast_core::i18n::trf("Installed {title}. Add it in Settings → Widgets.", &[("title", "Repo Widget")])
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn widgets_install_failure_toasts_localized_machine_error_without_leaking_details() {
+    use ferrocast_core::i18n::{with_language, Lang};
+    with_language(Lang::Es, || {
+        let mut app = fixture();
+        let root = app.store.root.clone();
+        app.ext.widget_installer = Some(Arc::new(|_url, _root| {
+            Err(ferrocast_core::widgets_store::InstallError::DownloadFailed(
+                "https://user:pass@example.com/pkg.zip?token=super-secret".into(),
+            ))
+        }));
+        app.stack = vec![View::Root, View::Settings];
+        app.bus.send(Msg::WidgetInstall("https://ferrocast.app/widgets/bad.zip".into()));
+        wait_for_widget_install(&mut app);
+        assert_eq!(toast_text(&app), "No se pudo descargar el widget");
+        let toast = toast_text(&app);
+        assert!(!toast.contains("secret") && !toast.contains("token") && !toast.contains("pass") && !toast.contains("example.com"));
+        assert!(matches!(app.stack.as_slice(), [View::Root, View::Settings]), "a failure leaves the view stack alone");
+        let _ = std::fs::remove_dir_all(root);
+    });
+}
+
+#[test]
+fn widgets_install_rejects_non_https_before_spawning_and_debounces_duplicates() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let mut app = fixture();
+    let root = app.store.root.clone();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (c2, gate) = (calls.clone(), Arc::new((Mutex::new(false), std::sync::Condvar::new())));
+    let gate2 = gate.clone();
+    app.ext.widget_installer = Some(Arc::new(move |_url, _root| {
+        c2.fetch_add(1, Ordering::SeqCst);
+        let (lock, cv) = &*gate2;
+        let mut released = lock.lock().unwrap();
+        while !*released {
+            released = cv.wait(released).unwrap();
+        }
+        Ok(ferrocast_core::widgets_store::InstallSummary {
+            extension_name: "dup-ext".into(),
+            title: "Dup Ext".into(),
+            widgets: vec!["w".into()],
+        })
+    }));
+
+    // invalid URL: no worker, localized error immediately
+    app.bus.send(Msg::WidgetInstall("http://ferrocast.app/widgets/a.zip".into()));
+    app.drain();
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "invalid URL never reaches the installer");
+    assert_eq!(toast_text(&app), "Widget install failed: invalid link");
+    assert!(app.ext.widget_install_running.is_none());
+
+    let url = "https://ferrocast.app/widgets/dup.zip".to_string();
+    app.bus.send(Msg::WidgetInstall(url.clone()));
+    app.drain();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while calls.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < deadline, "installer did not start");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // a duplicate while the first is still running is ignored
+    app.bus.send(Msg::WidgetInstall(url));
+    app.drain();
+    std::thread::sleep(Duration::from_millis(30));
+    app.drain();
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "one installer call for duplicate links");
+
+    {
+        let (lock, cv) = &*gate;
+        *lock.lock().unwrap() = true;
+        cv.notify_all();
+    }
+    wait_for_widget_install(&mut app);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn widgets_install_settings_links_to_the_widget_repository_and_keeps_existing_rows() {
+    let _ = notion_io::take_opened();
+    let mut app = settings_app(WIDGETS_TAB, egui::ThemePreference::Dark);
+    settle(&mut app);
+    let rows = drawn_rows(&app);
+    assert!(rows.contains(&(WIDGETS_TAB, "Compact mode".to_string())), "existing widget rows stay: {rows:?}");
+    assert!(rows.contains(&(WIDGETS_TAB, "Weather".to_string())));
+    click_small_btn_label(&mut app, "Browse widget repository");
+    assert_eq!(notion_io::take_opened(), vec!["https://ferrocast.app/widgets/".to_string()]);
+    // the localized hint is drawn next to the button
+    let texts = render_texts(&mut app, vec![]);
+    let hint = ferrocast_core::i18n::tr("Browse the widget repository and install a package with its Install button. Ferrocast opens it through its ferrocast:// link and adds it here.");
+    assert!(texts.iter().any(|(t, _)| t == hint.as_ref()), "{:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>());
+}

@@ -1033,6 +1033,7 @@ fn home_now(app: &App) -> i64 {
     now_secs()
 }
 
+/// Injectable widget package installer seam: production downloads with the core curl adapter.
 pub struct App {
     /// iCloud sync state (see `sync_ctl`).
     sync: SyncCtl,
@@ -4455,6 +4456,8 @@ impl App {
                 // a URL comes from outside: the launcher steps aside like for any Notes command
                 Msg::Notes(m @ crate::notes_ctl::NMsg::Url(_)) => self.open_notes_window(|c, d| c.handle(m, d)),
                 Msg::Notes(m) => self.notes_do(|c, d| c.handle(m, d)),
+                Msg::WidgetInstall(url) => self.widget_install_start(url),
+                Msg::WidgetInstalled { url, result } => self.widget_installed(&url, result),
                 Msg::UpdateChecked { manual, result } => {
                     let exe = instance::running_exe().unwrap_or_default();
                     self.handle_update_checked(

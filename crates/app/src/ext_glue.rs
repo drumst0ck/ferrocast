@@ -294,7 +294,18 @@ pub struct ExtState {
     prefs: Option<PrefsEdit>,
     /// Host lifecycle of selected extension widgets (T9).
     pub(crate) widgets: crate::ext_widgets::WidgetManager,
+    /// Widget package installer override (tests); `None` uses the production core downloader.
+    pub(crate) widget_installer: Option<WidgetInstaller>,
+    /// URL of the widget install running off the UI thread, if any (debounces duplicate links).
+    pub(crate) widget_install_running: Option<String>,
 }
+
+/// Injectable widget package installer seam: production downloads with the core curl adapter.
+pub(crate) type WidgetInstaller = std::sync::Arc<
+    dyn Fn(&str, &std::path::Path) -> Result<ferrocast_core::widgets_store::InstallSummary, ferrocast_core::widgets_store::InstallError>
+        + Send
+        + Sync,
+>;
 
 /// What the user is editing in the preferences form of an extension.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -465,6 +476,66 @@ impl App {
         self.ext.loaded = false;
         self.ext.manifests.clear();
         self.rebuild();
+    }
+
+    /// Start installing a widget package from a `ferrocast://widgets/install?url=` link. Validates
+    /// the URL first, debounces while another install is running, then downloads and installs off
+    /// the UI thread so the launcher stays responsive.
+    pub(crate) fn widget_install_start(&mut self, url: String) {
+        if let Err(e) = ferrocast_core::widgets_store::validate_install_url(&url) {
+            self.widget_install_toast(e.user_message());
+            return;
+        }
+        if self.ext.widget_install_running.is_some() {
+            return;
+        }
+        self.ext.widget_install_running = Some(url.clone());
+        let installer = self.ext.widget_installer.clone().unwrap_or_else(|| {
+            std::sync::Arc::new(|url: &str, root: &std::path::Path| ferrocast_core::widgets_store::install_from_url(url, root))
+        });
+        let root = self.store.root.clone();
+        let bus = self.bus.clone();
+        std::thread::spawn(move || {
+            let result = installer(&url, &root);
+            bus.send(Msg::WidgetInstalled { url, result });
+        });
+    }
+
+    /// Result of a background widget package install: rescan discovered extensions on success and
+    /// report a localized toast; failures map machine errors to a concise localized message and
+    /// never include raw URLs or credentials.
+    pub(crate) fn widget_installed(
+        &mut self,
+        url: &str,
+        result: Result<ferrocast_core::widgets_store::InstallSummary, ferrocast_core::widgets_store::InstallError>,
+    ) {
+        if self.ext.widget_install_running.as_deref() == Some(url) {
+            self.ext.widget_install_running = None;
+        }
+        match result {
+            Ok(summary) => {
+                self.ext_log(&format!("installed widget extension {} ({})", summary.extension_name, summary.widgets.join(", ")));
+                self.ext_settings_changed();
+                self.ext_widgets_tick(Instant::now());
+                let msg = trf("Installed {title}. Add it in Settings → Widgets.", &[("title", &summary.title)]);
+                self.widget_install_toast(msg);
+            }
+            Err(e) => {
+                self.ext_log("widget install failed");
+                self.widget_install_toast(e.user_message());
+            }
+        }
+    }
+
+    /// Show an install result as a toast; when the launcher is hidden also raise a notification so
+    /// the user sees the result without opening it.
+    fn widget_install_toast(&mut self, msg: String) {
+        if self.visible {
+            self.toast(msg);
+        } else {
+            self.toast(msg.clone());
+            services::notify("Ferrocast", &msg);
+        }
     }
 
     /// Is this extension switched on (they all are until the user turns one off)?

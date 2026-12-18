@@ -186,6 +186,13 @@ pub enum Msg {
     ShelfChanged(Vec<PathBuf>),
     /// The Notes window or its palette reported something (see `notes_ctl`).
     Notes(crate::notes_ctl::NMsg),
+    /// A `ferrocast://widgets/install?url=` link arrived: install the widget package off the UI thread.
+    WidgetInstall(String),
+    /// Result of a widget package install started by `WidgetInstall`.
+    WidgetInstalled {
+        url: String,
+        result: Result<ferrocast_core::widgets_store::InstallSummary, ferrocast_core::widgets_store::InstallError>,
+    },
     /// Another wheel key was tapped while the wheel was open.
     WheelSwitch(ferrocast_core::wheel::WheelKind),
     /// The mouse was released while the wheel was open.

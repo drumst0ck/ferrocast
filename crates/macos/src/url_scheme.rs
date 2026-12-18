@@ -14,9 +14,12 @@ use objc2_foundation::{NSAppleEventManager, NSObjectProtocol, NSString};
 
 const SCHEME: &str = "ferrocast";
 const HOST: &str = "notes";
+const WIDGETS_HOST: &str = "widgets";
 const MAX_ID_LEN: usize = 64;
-/// Longest URL looked at at all; anything longer cannot be a valid route.
+/// Longest Notes URL looked at; anything longer cannot be a valid Notes route.
 const MAX_URL_LEN: usize = 128;
+/// Longest `ferrocast://widgets/install?url=...` URL looked at.
+const MAX_WIDGET_ROUTE_LEN: usize = 4096;
 
 /// Where a `ferrocast://` URL points.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +30,8 @@ pub enum Route {
     NewNote,
     /// `ferrocast://notes`: toggle the Notes window.
     Notes,
+    /// `ferrocast://widgets/install?url=<https zip url>`: install a widget package.
+    WidgetInstall(String),
 }
 
 /// The Quicklink URL that opens the note `id`.
@@ -38,9 +43,62 @@ fn valid_id(id: &str) -> bool {
     (1..=MAX_ID_LEN).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Strict single-pass percent decoding; malformed escapes or invalid UTF-8 return `None`.
+fn percent_decode_strict(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = hex_val(bytes[i + 1])?;
+            let lo = hex_val(bytes[i + 2])?;
+            out.push((hi << 4) | lo);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// `ferrocast://widgets/install?url=<percent-encoded https url>`: exactly one `url` query
+/// parameter, no extra parameters or fragment, bounded lengths, https-only decoded URL.
+fn parse_widget_install(path: &str) -> Option<Route> {
+    let query = path.strip_prefix("install?")?;
+    if query.is_empty() || query.contains('&') || query.contains('#') {
+        return None;
+    }
+    let (key, raw) = query.split_once('=')?;
+    if key != "url" || raw.is_empty() {
+        return None;
+    }
+    if raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    let decoded = percent_decode_strict(raw)?;
+    if decoded.is_empty() || decoded.len() > ferrocast_core::widgets_store::MAX_INSTALL_URL_LEN {
+        return None;
+    }
+    ferrocast_core::widgets_store::validate_install_url(&decoded).ok()?;
+    Some(Route::WidgetInstall(decoded))
+}
+
 /// Parse a `ferrocast://` URL. Returns `None` for anything that is not exactly a known route.
 pub fn parse(url: &str) -> Option<Route> {
-    if url.len() > MAX_URL_LEN {
+    if url.len() > MAX_WIDGET_ROUTE_LEN {
         return None;
     }
     let (scheme, rest) = url.split_once("://")?;
@@ -51,17 +109,23 @@ pub fn parse(url: &str) -> Option<Route> {
         Some((h, p)) => (h, Some(p)),
         None => (rest, None),
     };
-    if !host.eq_ignore_ascii_case(HOST) {
-        return None;
+    if host.eq_ignore_ascii_case(HOST) {
+        if url.len() > MAX_URL_LEN {
+            return None;
+        }
+        return match path {
+            None => Some(Route::Notes),
+            // A trailing slash on the bare host is tolerated, nothing else after it.
+            Some("") => Some(Route::Notes),
+            Some(id) if id.eq_ignore_ascii_case("new") => Some(Route::NewNote),
+            Some(id) if valid_id(id) => Some(Route::Note(id.to_string())),
+            Some(_) => None,
+        };
     }
-    match path {
-        None => Some(Route::Notes),
-        // A trailing slash on the bare host is tolerated, nothing else after it.
-        Some("") => Some(Route::Notes),
-        Some(id) if id.eq_ignore_ascii_case("new") => Some(Route::NewNote),
-        Some(id) if valid_id(id) => Some(Route::Note(id.to_string())),
-        Some(_) => None,
+    if host.eq_ignore_ascii_case(WIDGETS_HOST) {
+        return parse_widget_install(path?);
     }
+    None
 }
 
 type UrlCb = Rc<dyn Fn(Route)>;
@@ -371,5 +435,120 @@ mod tests {
             }
         }
         assert!(i.install().is_empty());
+    }
+    // ---- Widget install deep link (T12, S4)
+
+    const ZIP_URL: &str = "https://ferrocast.app/widgets/hacker-news.zip";
+    const ZIP_URL_ENCODED: &str = "https%3A%2F%2Fferrocast.app%2Fwidgets%2Fhacker-news.zip";
+
+    #[test]
+    fn parses_widget_install_urls_including_the_web_repository_package() {
+        assert_eq!(parse(&format!("ferrocast://widgets/install?url={ZIP_URL_ENCODED}")), Some(Route::WidgetInstall(ZIP_URL.to_string())));
+        assert_eq!(
+            parse("ferrocast://widgets/install?url=https%3A%2F%2Fexample.com%3A8443%2Fpkg.zip%3Ftoken%3Da%26v%3D2"),
+            Some(Route::WidgetInstall("https://example.com:8443/pkg.zip?token=a&v=2".to_string()))
+        );
+        // host and scheme keep their existing case-insensitivity
+        assert_eq!(parse(&format!("FERROCAST://Widgets/install?url={ZIP_URL_ENCODED}")), Some(Route::WidgetInstall(ZIP_URL.to_string())));
+        // path stays exact
+        assert_eq!(parse(&format!("ferrocast://widgets/Install?url={ZIP_URL_ENCODED}")), None);
+    }
+
+    #[test]
+    fn widget_install_rejects_non_https_decoded_urls() {
+        for bad in [
+            "http%3A%2F%2Fexample.com%2Fa.zip",
+            "file%3A%2F%2F%2Fetc%2Fpasswd",
+            "ftp%3A%2F%2Fexample.com%2Fa.zip",
+            "data%3Atext%2Fplain%2Chi",
+            "javascript%3Aalert(1)",
+            "https%3A%2F%2F",
+            "https%3A%2F%2F%2Fa.zip",
+            "https%3A%2F%2Fuser%3Apass%40example.com%2Fa.zip",
+            "https%3A%2F%2Fuser%40example.com%2Fa.zip",
+            "https%3A%2F%2Fexample.com%2Fa%20b.zip",
+            "https%3A%2F%2Fexample.com%2Fa%0A.zip",
+            "https%3A%2F%2Fexample.com%5Ca.zip",
+            "https%3A%2F%2F-bad.example%2Fa.zip",
+        ] {
+            let url = format!("ferrocast://widgets/install?url={bad}");
+            assert_eq!(parse(&url), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn widget_install_rejects_malformed_route_shapes() {
+        for bad in [
+            "ferrocast://widgets/install",
+            "ferrocast://widgets/install?",
+            "ferrocast://widgets/install?url=",
+            "ferrocast://widgets/install?url",
+            "ferrocast://widgets/install?foo=https%3A%2F%2Fexample.com%2Fa.zip",
+            "ferrocast://widgets/install?url=https%3A%2F%2Fexample.com%2Fa.zip&x=1",
+            "ferrocast://widgets/install?url=https%3A%2F%2Fexample.com%2Fa.zip&url=https%3A%2F%2Fexample.com%2Fb.zip",
+            "ferrocast://widgets/install?url=https%3A%2F%2Fexample.com%2Fa.zip#frag",
+            "ferrocast://widgets/install/extra?url=https%3A%2F%2Fexample.com%2Fa.zip",
+            "ferrocast://widgets?url=https%3A%2F%2Fexample.com%2Fa.zip",
+            "ferrocast://widgets/",
+            "ferrocast://widgets/other?url=https%3A%2F%2Fexample.com%2Fa.zip",
+            "ferrocast://widgets/install?url=%",
+            "ferrocast://widgets/install?url=%2",
+            "ferrocast://widgets/install?url=%GG",
+            "ferrocast://widgets/install?url=https%3A%2F%2Fexample.com%2Fa%ZZ.zip",
+            "ferrocast://widgets/install?url=https%3A%2F%2Fexample.com%2Fa.zip\n",
+        ] {
+            assert_eq!(parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn widget_install_enforces_length_bounds() {
+        let host_path = "https://example.com/";
+        let fit = 2048 - host_path.len();
+        let max_url = format!("{host_path}{}", "a".repeat(fit));
+        assert_eq!(max_url.len(), 2048);
+        let route = format!("ferrocast://widgets/install?url={}", encode_for_test(&max_url));
+        assert!(route.len() <= 4096, "{}", route.len());
+        assert_eq!(parse(&route), Some(Route::WidgetInstall(max_url.clone())));
+
+        let too_long_url = format!("{host_path}{}", "a".repeat(fit + 1));
+        let route = format!("ferrocast://widgets/install?url={}", encode_for_test(&too_long_url));
+        assert_eq!(parse(&route), None, "url over 2048");
+
+        // a valid URL but total route > 4096: pad with percent-encoded harmless bytes in the path
+        // (decoded URL stays under 2048, route exceeds the route cap)
+        let mut encoded = String::new();
+        for b in b"https://example.com/" {
+            encoded.push_str(&format!("%{b:02X}"));
+        }
+        while encoded.len() < 4096 {
+            encoded.push_str("%41");
+        }
+        let huge_route = format!("ferrocast://widgets/install?url={encoded}");
+        assert!(huge_route.len() > 4096);
+        assert_eq!(parse(&huge_route), None, "route over 4096");
+    }
+
+    #[test]
+    fn notes_routes_are_preserved_alongside_widget_install() {
+        assert_eq!(parse(&note_url(ID)), Some(Route::Note(ID.to_string())));
+        assert_eq!(parse("ferrocast://notes/new"), Some(Route::NewNote));
+        assert_eq!(parse("ferrocast://notes"), Some(Route::Notes));
+        assert_eq!(parse("ferrocast://notes/"), Some(Route::Notes));
+        assert_eq!(parse("ferrocast://notes/abc?text=hi"), None);
+        assert_eq!(parse("ferrocast://notes/abc#frag"), None);
+        assert_eq!(parse(&format!("ferrocast://notes/{}", "a".repeat(129))), None);
+    }
+
+    fn encode_for_test(s: &str) -> String {
+        s.bytes()
+            .map(|b| {
+                if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                    (b as char).to_string()
+                } else {
+                    format!("%{b:02X}")
+                }
+            })
+            .collect()
     }
 }
