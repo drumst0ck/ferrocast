@@ -24,7 +24,8 @@ In Settings → General, open **Launcher font** to search the fonts installed on
 
 - The launcher hotkey (default <kbd>⌥</kbd> <kbd>Space</kbd>) and per-command hotkeys. A hotkey needs <kbd>⌘</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd> (<kbd>⇧</kbd> alone is not enough, except on F keys), and one already used by another command is refused.
 - Appearance (Settings → General): System, Dark or Light, or your own colours with a live preview, contrast warnings and export/import as a file (see [Custom themes](/docs/launcher/themes/)).
-- Compact mode and the launcher widgets (Settings → Widgets): keeps the launcher inside a translucent Obsidian Glass shell with a single search bar header and rich local widget cards underneath. Typing keeps the same single-bar header and replaces the cards with normal search results below. The search bar holds the Ferrocast logo, the search field, a usage pill (how many cards are active) and Quick AI. In Settings → Widgets → **Launcher widgets** you can add, remove and reorder up to four cards; the selection and order are saved on this Mac. See [Launcher widgets](#launcher-widgets) below.
+- Compact mode and the launcher widgets (Settings → Widgets): keeps the launcher inside a translucent Obsidian Glass shell with a single search bar header and rich local widget cards underneath. Typing keeps the same single-bar header and replaces the cards with normal search results below. The search bar holds the Ferrocast logo, the search field, a usage pill (how many cards are active) and Quick AI. In Settings → Widgets → **Launcher widgets** you can add, remove and reorder up to four cards and resize them; the selection, order and widths are saved with your settings. See [Launcher widgets](#launcher-widgets) below and [Launcher widgets](/docs/launcher/widgets/) for resizing, GitHub and extension widgets.
+- Settings → Integrations → **GitHub** stores a GitHub personal access token in the macOS Keychain (service `ferrocast-github`) or falls back to `gh auth token`; it never enters settings or sync. Integrations also holds the preferences for Raycast extensions and their widget preferences.
 - Launch at login through a LaunchAgent; it applies at the next login.
 - The drag-wheel keys and on/off in Settings → General (see [Drag wheel](/docs/files/drag-wheel/)).
 - Settings → General → Notch player turns on the now-playing pill at the notch for any app that reports to macOS Now Playing (off by default; see [Notch player](/docs/launcher/notch-player/)).
@@ -37,15 +38,17 @@ In Settings → General, open **Launcher font** to search the fonts installed on
 
 ## Launcher widgets
 
-Compact mode shows one to three cards in a single equal-width row, or four cards in a 2×2 grid inside a translucent, rounded **Obsidian Glass** shell. The window grows with the rows; when you type, the same single-row header stays and the cards give way to normal search results below. The single-row header is one search bar with the Ferrocast logo inside on the left, the search field and Quick AI, and a usage pill (for example, **2 of 4**); the wordmark and the header pencil are gone. The normal compact home has no footer hint text; the drag, move-button and <kbd>Esc</kbd> hint appears only while edit mode is active.
+Compact mode shows one to three cards in a single row, or four cards in two rows, inside a translucent, rounded **Obsidian Glass** shell. Cards are 160 px tall and pack into rows of 12 units; by default one to three share a row equally and four form a 2×2 grid, and any card can be resized independently. The window grows with the rows; when you type, the same single-row header stays and the cards give way to normal search results below. The single-row header is one search bar with the Ferrocast logo inside on the left, the search field and Quick AI, and a usage pill (for example, **2 of 4**); the wordmark and the header pencil are gone. The normal compact home has no footer hint text; the drag, move-button and <kbd>Esc</kbd> hint appears only while edit mode is active.
 
 Each card is a distinct translucent tile with a live preview of your local data. **Up to four widgets** can be selected at once; once four are active, **Add** is disabled until you remove one. Click a card to open its detail sheet with **Back** and <kbd>Esc</kbd>.
 
-**Editing and reordering.** Enter edit mode from Settings → Widgets → **Launcher widgets** with the **Widget order** pencil **Edit widgets** button; Settings closes and the compact launcher returns with the move buttons visible (turning Compact mode on if it was off). While editing, the header shows no Done button. Drag a tile onto another to reorder the cards, or use the left and right move buttons on each tile. Move buttons are the keyboard and accessibility alternative to dragging, and <kbd>Esc</kbd> exits edit mode or cancels a drag without changing the order. The order is saved on this Mac and matches the rows in Settings → Widgets → **Launcher widgets**. If you hide the last widget, edit mode closes; when no cards are selected, Settings offers no edit action.
+**Resizing.** Hover the left or right outer edge of a card; the pointer changes to a horizontal resize cursor. Drag to make that card narrower or wider. Widths snap to the Raycast 12-unit sizes **3, 4, 6, 8, 9 or 12** units, cards reflow into rows as you drag, and every card stays 160 px tall. The width is saved per widget in your settings (and synced when Sync with iCloud is on); <kbd>Esc</kbd> cancels a drag without saving, and **Reset this tab** restores the default widths together with the other Widgets settings. Resize handles sit on the outer edges and coexist with edit-mode reordering, the … menu and card clicks.
+
+**Editing and reordering.** Enter edit mode from Settings → Widgets → **Launcher widgets** with the **Widget order** pencil **Edit widgets** button; Settings closes and the compact launcher returns with the move buttons visible (turning Compact mode on if it was off). While editing, the header shows no Done button. Drag a tile onto another to reorder the cards, or use the left and right move buttons on each tile. Move buttons are the keyboard and accessibility alternative to dragging, and <kbd>Esc</kbd> exits edit mode or cancels a drag without changing the order. The order is saved with your settings (and synced when Sync with iCloud is on) and matches the rows in Settings → Widgets → **Launcher widgets**. If you hide the last widget, edit mode closes; when no cards are selected, Settings offers no edit action.
 
 **Dots menu.** The … button on each tile opens its glass menu with **Open**, **Move left**, **Move right**, **Widget settings…** when that widget has settings (Weather, Now Playing, Markets, and calendar permissions for My Schedule or Next Event), **Hide widget**, and **Manage widgets…**. **Manage widgets…** opens Settings → Widgets → Launcher widgets. Menus close with <kbd>Esc</kbd> or a click outside, returning focus to the … button.
 
-Nine widgets are available:
+Twelve built-in widgets are available:
 
 | Widget | What it shows |
 | --- | --- |
@@ -58,6 +61,19 @@ Nine widgets are available:
 | My Schedule | Upcoming calendar events on a 5-day strip and day timeline, with the following event |
 | Next Event | Your next or ongoing event with local time, location, countdown and meeting action |
 | Markets | Combined stocks and crypto card with quote previews, daily change and sparklines; the detail sheet splits the **Stocks** and **Crypto** sections |
+| GitHub Pull Requests | Open pull requests authored by you, review requested or assigned to you |
+| GitHub Notifications | Unread GitHub notifications |
+| GitHub Repositories | Your recently updated repositories |
+
+### GitHub widgets
+
+Settings → Integrations → **GitHub** configures the three GitHub widgets. Paste a GitHub personal access token and choose **Save token**: the token is stored in the macOS Keychain under the service `ferrocast-github`, never in settings, sync or logs. Without a saved token Ferrocast uses the token printed by `gh auth token`. Use a token with the `repo` scope for private repositories and pull request search and the `notifications` scope for unread notifications; missing scopes show an actionable message. The GitHub account row shows whether the Keychain token, GitHub CLI or no account is in use.
+
+The cards have loading, empty, signed-out and error states. Click a card for its detail sheet with up to 20 items, **Open on GitHub**, **Copy URL**, **Refresh** or **Retry**, and **GitHub settings** when setup is needed. Results are cached in memory and refreshed by the background widget tick (5 minutes for fresh data, 60 seconds after an error); saving or clearing the token refreshes them. See [Launcher widgets](/docs/launcher/widgets/) for scopes and privacy details.
+
+### Raycast-compatible widget extensions
+
+Raycast extensions that declare a `widgets` array contribute launcher widgets. Ferrocast discovers them in `~/.config/raycast/extensions` and in `<data dir>/widgets`; a copy in Ferrocast's widgets folder wins when names collide. Turn on **Run Raycast extensions** in Settings → Integrations to discover them and to see extension widgets listed under Settings → Widgets → **Launcher widgets**. They share the cap of four cards with the built-in widgets. Extension widgets with preferences show **Configure…**, which opens the same preferences form as **Preferences…** in Settings → Integrations. A selected extension widget whose extension is turned off or missing stays listed with a hint so you can remove it. Extension and widget names must use lowercase letters, digits, `-` or `_`. The Widgets tab links to the [widget repository](https://ferrocast.app/widgets/); see [Launcher widgets](/docs/launcher/widgets/) for authoring and installation.
 
 ### Weather and calendar setup
 
@@ -81,6 +97,7 @@ Launch at login is applied at the next login. Failed saves are reported.
 
 ## Related
 
+- [Launcher widgets](/docs/launcher/widgets/)
 - [Notes](/docs/launcher/notes/)
 - [Keyboard shortcuts](/docs/launcher/keyboard-shortcuts/)
 - [Data and privacy](/docs/reference/data-and-privacy/)

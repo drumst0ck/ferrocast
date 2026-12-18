@@ -21,7 +21,7 @@ Lanzador de código abierto para macOS, escrito en Rust. Busca, calcula, pega y 
 | **Huella** | Un proceso en reposo ([método de medición](https://ferrocast.app/es/#bench)) |
 | **Cuenta** | Ninguna; sin plan de pago |
 | **Archivos** | 275 pares entre 46 formatos de entrada, 26 herramientas y 7 acciones — todo en local |
-| **Lanzador** | Búsqueda, calculadora, portapapeles, snippets, quicklinks, ~40 comandos de ventanas, Script Commands compatibles con Raycast |
+| **Lanzador** | Búsqueda, calculadora, portapapeles, snippets, quicklinks, widgets redimensionables del lanzador con GitHub, ~40 comandos de ventanas, Script Commands y extensiones compatibles con Raycast |
 | **Ask AI** | [Ollama](https://ollama.com/) en tu Mac por defecto; proveedores en la nube opcionales |
 | **Privacidad** | Las conversiones se quedan en disco; consulta [datos y privacidad](https://ferrocast.app/es/docs/reference/data-and-privacy/) para uso de red (divisas, IA opcional) |
 | **Instalación** | [DMG](https://github.com/drumst0ck/ferrocast/releases/latest/download/Ferrocast.dmg) o Homebrew (abajo); la primera apertura del DMG puede pedir **Abrir igualmente** en Ajustes del Sistema |
@@ -54,6 +54,7 @@ Ejecuta antes `brew tap`: Homebrew se niega a cargar fórmulas de un tap que no 
 - **Script Commands** compatibles con los metadatos de Raycast (full, compact, silent, inline).
 - **[Gestión de ventanas](https://ferrocast.app/es/gestion-de-ventanas-mac/)** con unos 40 diseños, más Kill Process, temporizadores, notas, emoji y Quick Look.
 - **Notas**: notas flotantes en Markdown con imágenes (pegar, arrastrar o Insert Image…; PNG, JPEG, GIF, HEIC y WebP de hasta 20 MB), menú `/`, notas fijadas, exportación, enlaces `ferrocast://`, comandos de IA y dictado. Las notas de una bóveda de Obsidian no se editan en esa ventana.
+- **[Widgets del lanzador](https://ferrocast.app/es/docs/launcher/widgets/)**: redimensiona las tarjetas arrastrando su borde izquierdo o derecho (se ajustan a 3, 4, 6, 8, 9 o 12 unidades, hasta cuatro tarjetas), con los widgets integrados GitHub Pull Requests, GitHub Notifications y GitHub Repositories (token en el Llavero de macOS o `gh auth token`) y widgets personalizados compatibles con Raycast. Instala widgets desde el [repositorio de widgets](https://ferrocast.app/es/widgets/) mediante `ferrocast://widgets/install?url=` o añade tu propia extensión.
 - **Idiomas de la interfaz**: inglés, español, alemán, francés, portugués de Brasil, japonés y chino simplificado. Sigue el orden de idiomas de macOS, o Ajustes → General → Idioma. Se guarda en cada Mac y no se sincroniza. Lo que no está traducido vuelve al inglés. Los nombres que escribes y la interfaz de las extensiones de Raycast no se traducen.
 - **[Ask AI](https://ferrocast.app/es/ia-local-mac/)** con Ollama, cualquier servidor compatible con OpenAI, la API de Anthropic, OpenCode Go, DeepSeek, Claude Code o Sign in with ChatGPT.
 
@@ -90,21 +91,21 @@ Ferrocast es **independiente** y no está afiliado a [Raycast](https://www.rayca
 | **Script Commands** | Metadatos compatibles con Raycast (full, compact, silent, inline) | Los Script Commands existentes funcionan tal cual ([guía de migración](https://ferrocast.app/es/docs/getting-started/migrating-from-raycast/)) |
 | **Snippets** | Importación desde una exportación JSON de Raycast | Los quicklinks se recrean a mano |
 | **Conversión y herramientas de archivo** | 275 pares de conversión en local y 26 herramientas de archivo integradas | No está documentado en este repositorio para Raycast ni para Alfred |
-| **Extensiones y sincronización** | Sin tienda de extensiones propia. Las extensiones que ya instalaste con Raycast pueden ejecutarse (parcial, desactivado por defecto, Node.js 22+). Sincronización opcional por iCloud Drive, desactivada por defecto | Aún no están soportados: comandos de la barra de menús, OAuth, funciones de IA de las extensiones, selector de archivos y accesorio de enlace. Tampoco se incluye: Search Menu Bar Items ni contexto de IA desde la selección o la pantalla ([guía de migración](https://ferrocast.app/es/docs/getting-started/migrating-from-raycast/), [extensiones](https://ferrocast.app/es/docs/launcher/raycast-extensions/), [sincronización](https://ferrocast.app/es/docs/launcher/sync/)) |
+| **Extensiones, widgets y sincronización** | Es independiente y no está afiliado a Raycast; nunca contacta con la Store de Raycast. Un [repositorio de widgets](https://ferrocast.app/es/widgets/) propio y reducido distribuye widgets instalables compatibles con Raycast, y las extensiones que ya instalaste con Raycast pueden ejecutarse (parcial, desactivado por defecto, Node.js 22+), incluidos widgets de la API de widgets de Raycast. Sincronización opcional por iCloud Drive, desactivada por defecto | Aún no están soportados: comandos de la barra de menús, inicio de sesión OAuth, funciones de IA de las extensiones, selector de archivos y accesorio de enlace. El soporte de widgets es parcial: sin formularios, selector de fechas, navegación ni OAuth interactivo. Tampoco se incluye: Search Menu Bar Items ni contexto de IA desde la selección o la pantalla ([guía de migración](https://ferrocast.app/es/docs/getting-started/migrating-from-raycast/), [extensiones](https://ferrocast.app/es/docs/launcher/raycast-extensions/), [widgets](https://ferrocast.app/es/docs/launcher/widgets/), [sincronización](https://ferrocast.app/es/docs/launcher/sync/)) |
 
 Más: [Alternativa a Raycast](https://ferrocast.app/es/alternativa-a-raycast/) · [Raycast vs Alfred vs Spotlight](https://ferrocast.app/es/raycast-vs-alfred-vs-spotlight/) · [Alternativa a Alfred](https://ferrocast.app/es/alternativa-a-alfred/)
 
 ## Qué falta todavía
 
-- Una **tienda de extensiones propia**. Ferrocast no contacta con la Store de Raycast y no está afiliado a Raycast.
-- **Compatibilidad completa con las extensiones de Raycast.** En una prueba, funcionaron 34 de 40 comandos de vista de 20 extensiones populares. Aún no están soportados los comandos de la barra de menús, el inicio de sesión OAuth, las funciones de IA, el selector de archivos y el accesorio de enlace.
+- **Una tienda de extensiones completa.** Ferrocast es independiente y no contacta con la Store de Raycast. Su repositorio de widgets es un catálogo propio y reducido que se mantiene mediante pull requests a este repositorio, no una tienda completa de Raycast.
+- **Compatibilidad completa con las extensiones y los widgets de Raycast.** En una prueba, funcionaron 34 de 40 comandos de vista de 20 extensiones populares. Aún no están soportados los comandos de la barra de menús, el inicio de sesión OAuth, las funciones de IA, el selector de archivos y el accesorio de enlace. Los widgets admiten las plantillas de la API de widgets de Raycast y las acciones habituales, pero no `Action.Push`, formularios, selector de fechas, navegación ni OAuth interactivo.
 - **Search Menu Bar Items** y **contexto de IA** desde la selección o la pantalla.
 
 ## Ask AI y privacidad
 
 De serie, Ask AI habla con Ollama en tu propio Mac. Puedes apuntarlo a LM Studio, OpenAI, la API de Anthropic, OpenCode Go o DeepSeek (cada clave va a su propio elemento del Keychain), o usar Claude Code con tu plan de Claude. Sign in with ChatGPT usa el mismo flujo que la CLI Codex de OpenAI; OpenAI no ha autorizado el uso por terceros, así que la API con clave es la vía correcta.
 
-Los datos viven en `~/Library/Application Support/Ferrocast` como JSON sin cifrar (`FERROCAST_DATA_DIR` cambia la ruta). Con la sincronización con iCloud activada (Ajustes → Advanced, desactivada por defecto), los ajustes, snippets, quicklinks, notas, el historial del portapapeles, los chats de Ask AI y los temas propios también se copian a iCloud Drive. Las claves del Llavero se quedan en cada Mac.
+Los datos viven en `~/Library/Application Support/Ferrocast` como JSON sin cifrar (`FERROCAST_DATA_DIR` cambia la ruta). Con la sincronización con iCloud activada (Ajustes → Advanced, desactivada por defecto), los ajustes, snippets, quicklinks, notas, el historial del portapapeles, los chats de Ask AI, los temas propios, la selección de widgets y sus anchos también se copian a iCloud Drive. Las claves del Llavero y el token de GitHub se quedan en cada Mac; el código de los widgets instalados, las preferencias de extensiones y la caché de tarjetas de widgets son locales, y los widgets de GitHub contactan con `api.github.com` con el token del Llavero o `gh auth token`.
 
 ## Compilar desde el código
 

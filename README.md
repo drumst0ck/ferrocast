@@ -21,7 +21,7 @@ Fast, open-source launcher for macOS, written in Rust. Search, calculate, paste 
 | **Footprint** | One process at idle ([measured method](https://ferrocast.app/#bench)) |
 | **Account** | None; no subscription tier |
 | **File conversion** | 275 pairs across 46 input formats, 26 tools, 7 actions — all local |
-| **Launcher** | Search, calculator, clipboard, snippets, quicklinks, ~40 window commands, Raycast-compatible Script Commands |
+| **Launcher** | Search, calculator, clipboard, snippets, quicklinks, resizable launcher widgets including GitHub, ~40 window commands, Raycast-compatible Script Commands and extensions |
 | **Ask AI** | [Ollama](https://ollama.com/) on your Mac by default; optional cloud providers |
 | **Privacy** | Conversions stay on disk; see [data and privacy](https://ferrocast.app/docs/reference/data-and-privacy/) for network use (currency rates, optional AI) |
 | **Install** | [DMG](https://github.com/drumst0ck/ferrocast/releases/latest/download/Ferrocast.dmg) or Homebrew (below); first DMG open may need **Open Anyway** in System Settings |
@@ -54,6 +54,7 @@ Run `brew tap` first: Homebrew refuses to load formulae from a tap you have not 
 - **Script Commands** compatible with Raycast metadata (full, compact, silent, inline).
 - **[Window management](https://ferrocast.app/mac-window-management/)** with about 40 layouts, plus Kill Process, timers, notes, emoji and Quick Look.
 - **Notes**: floating Markdown notes with images (paste, drag or Insert Image…; PNG, JPEG, GIF, HEIC and WebP up to 20 MB), a `/` menu, pinning, export, `ferrocast://` links, AI commands and dictation. Obsidian vault notes are not edited in that window.
+- **[Launcher widgets](https://ferrocast.app/docs/launcher/widgets/)**: resize cards by dragging their left or right edge (snapping to 3, 4, 6, 8, 9 or 12 units, up to four cards), including built-in GitHub Pull Requests, GitHub Notifications and GitHub Repositories (token in the macOS Keychain or `gh auth token`) and Raycast-compatible custom widgets. Install widgets from the [widget repository](https://ferrocast.app/widgets/) through `ferrocast://widgets/install?url=` or add your own extension.
 - **Interface languages**: English, Spanish, German, French, Brazilian Portuguese, Japanese and Simplified Chinese. Follows the macOS language order, or Settings → General → Language. Kept on each Mac, not synced. Untranslated text falls back to English. Names you type and Raycast extension UI are never translated.
 - **[Ask AI](https://ferrocast.app/local-ai-launcher/)** with Ollama, any OpenAI-compatible server, the Anthropic API, OpenCode Go, DeepSeek, Claude Code, or Sign in with ChatGPT.
 
@@ -90,21 +91,21 @@ Ferrocast is **independent** and not affiliated with [Raycast](https://www.rayca
 | **Script Commands** | Raycast-compatible metadata (full, compact, silent, inline) | Existing Script Commands run as they are ([migration guide](https://ferrocast.app/docs/getting-started/migrating-from-raycast/)) |
 | **Snippets** | Import from a Raycast JSON export | Quicklinks are recreated by hand |
 | **File conversion & tools** | 275 local conversion pairs and 26 file tools built in | Not documented in this repo for Raycast or Alfred |
-| **Extensions & sync** | No extension store of its own. Extensions you already installed with Raycast can run (partial, off by default, Node.js 22+). Opt-in iCloud Drive sync, off by default | Not supported yet: menu bar commands, OAuth, AI extension features, file picker, link accessory. Also not included: Search Menu Bar Items, AI context from selection or screen ([migration guide](https://ferrocast.app/docs/getting-started/migrating-from-raycast/), [extensions](https://ferrocast.app/docs/launcher/raycast-extensions/), [sync](https://ferrocast.app/docs/launcher/sync/)) |
+| **Extensions, widgets & sync** | Independent and not affiliated with Raycast; it never contacts Raycast's Store. A small first-party [widget repository](https://ferrocast.app/widgets/) ships installable Raycast-compatible widgets, and extensions you already installed with Raycast can run (partial, off by default, Node.js 22+), including Raycast Widget API widgets. Opt-in iCloud Drive sync, off by default | Not supported yet: menu bar commands, OAuth sign-in, AI extension features, file picker, link accessory. Widget support is partial: no forms, date picker, navigation or interactive OAuth. Also not included: Search Menu Bar Items and AI context from selection or screen ([migration guide](https://ferrocast.app/docs/getting-started/migrating-from-raycast/), [extensions](https://ferrocast.app/docs/launcher/raycast-extensions/), [widgets](https://ferrocast.app/docs/launcher/widgets/), [sync](https://ferrocast.app/docs/launcher/sync/)) |
 
 More: [Ferrocast vs Raycast](https://ferrocast.app/ferrocast-vs-raycast/) · [Raycast alternative](https://ferrocast.app/raycast-alternative/) · [Alfred alternative](https://ferrocast.app/alfred-alternative/) · [Script Commands](https://ferrocast.app/raycast-script-commands/)
 
 ## What's still missing
 
-- An **extension store of its own**. Ferrocast does not contact Raycast’s Store and is not affiliated with Raycast.
-- **Full Raycast extension support.** In a test, 34 of 40 view commands from 20 popular extensions worked. Menu bar commands, OAuth sign-in, AI features, the file picker and the link accessory are not supported yet.
+- **A full extension store.** Ferrocast is independent and does not contact Raycast’s Store. Its widget repository is a small first-party catalog curated through pull requests to this repository, not a full Raycast store.
+- **Full Raycast extension and widget support.** In a test, 34 of 40 view commands from 20 popular extensions worked. Menu bar commands, OAuth sign-in, AI features, the file picker and the link accessory are not supported yet. Widgets support the Raycast Widget API templates and common actions, but not `Action.Push`, forms, the date picker, navigation or interactive OAuth.
 - **Search Menu Bar Items** and **AI context** from selection or screen.
 
 ## Ask AI and privacy
 
 Out of the box Ask AI talks to Ollama on your own Mac. You can point it at LM Studio, OpenAI, the Anthropic API, OpenCode Go or DeepSeek (each key goes to its own Keychain item), or use Claude Code with your Claude plan. Sign in with ChatGPT uses the same flow as OpenAI's Codex CLI; OpenAI has not blessed third-party use of it, so the API with a key is the by-the-book route.
 
-Data lives in `~/Library/Application Support/Ferrocast` as plain, unencrypted JSON (`FERROCAST_DATA_DIR` changes the path). With Sync with iCloud on (Settings → Advanced, off by default), settings, snippets, quicklinks, notes, clipboard history, Ask AI chats and custom themes are also copied to iCloud Drive. Keychain API keys stay on each Mac.
+Data lives in `~/Library/Application Support/Ferrocast` as plain, unencrypted JSON (`FERROCAST_DATA_DIR` changes the path). With Sync with iCloud on (Settings → Advanced, off by default), settings, snippets, quicklinks, notes, clipboard history, Ask AI chats, custom themes, widget selection and widget widths are also copied to iCloud Drive. Keychain API keys and the GitHub token stay on each Mac; installed widget extension code, extension preferences and the widget card cache stay local, and GitHub widgets contact `api.github.com` using the Keychain token or `gh auth token`.
 
 ## Build from source
 
