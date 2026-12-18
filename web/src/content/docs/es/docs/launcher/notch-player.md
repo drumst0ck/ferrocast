@@ -6,7 +6,7 @@ sidebar:
 ---
 El reproductor del notch muestra lo que suena en tu Mac en una pequeña píldora negra: cualquier app que informe a «Ahora suena» de macOS, como una pestaña del navegador (YouTube, Spotify Web), Spotify, Música, Podcasts o VLC. En un MacBook con notch, la píldora prolonga el notch con un ala a cada lado; en cualquier otro Mac es una cápsula arriba, en el centro de la pantalla. Viene **desactivado**.
 
-Actívalo en Ajustes → General → Reproductor del notch → **Reproduciendo ahora en el notch**. Se activa y se desactiva al instante, sin reiniciar, y el ajuste se guarda con el resto.
+Actívalo con el interruptor **Reproduciendo ahora en el notch** de la pantalla de configuración del widget Reproduciendo ahora: ábrela desde el menú … de la tarjeta Reproduciendo ahora (**Ajustes del widget…**), desde **Configurar…** junto a Reproduciendo ahora en Ajustes → Widgets o desde **Ajustes del widget** en su hoja de detalle. Se activa y se desactiva al instante, sin reiniciar, y el ajuste se guarda con el resto.
 
 ## Qué ves
 

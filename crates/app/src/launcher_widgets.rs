@@ -106,7 +106,7 @@ pub struct WidgetRuntime {
     pub weather: WeatherRuntime,
     pub calendar: CalendarRuntime,
     pub markets: MarketsRuntime,
-    /// Unsaved text in the Settings → Weather city field (`None`: show the persisted city).
+    /// Unsaved text for the legacy Weather city field (`None`: show the persisted city).
     pub city_draft: Option<String>,
     /// Unsaved text in the Settings → Markets stock symbols field.
     pub markets_stocks_draft: Option<String>,

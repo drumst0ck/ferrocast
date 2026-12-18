@@ -25,7 +25,30 @@ Open Settings → Widgets → **Launcher widgets** to add, remove and reorder ca
 | GitHub Notifications | Unread GitHub notifications |
 | GitHub Repositories | Your recently updated repositories |
 
-Weather, calendar and Markets setup lives in [Settings](/docs/launcher/settings/). Weather and calendar requests run off the UI thread, so the launcher never blocks while loading.
+Every widget has its own configuration screen in the launcher window; Weather and calendar setup lives there instead of in [Settings](/docs/launcher/settings/). Weather and calendar requests run off the UI thread, so the launcher never blocks while loading.
+
+## Configure widgets
+
+Every widget, built in or from an extension, opens its own full-size configuration screen inside the launcher window. It has a scrollable body and a **Back** arrow or <kbd>Esc</kbd> that returns to where you came from. Open it from the card's … menu (**Widget settings…** on built-in cards, **Configure…** on extension cards), from **Configure…** in Settings → Widgets, or from the settings button in a detail sheet (**Weather settings**, **Markets settings**, **GitHub settings** or **Widget settings**). The header shows the widget icon, title, description, extension name for extension widgets, launcher state and current data or connection status.
+
+Every screen ends with a **Card** section: choose the width (**Default**, which follows the number of cards in the row, or **3**, **4**, **6**, **8**, **9** or **12** units) and add or remove the card from the launcher. Up to four widgets can be active; when the launcher is full, **Add** is disabled and the screen explains that one has to be removed first. A saved width is stored per widget in your settings (and synced when Sync with iCloud is on); **Reset this tab** in Settings → Widgets clears the overrides together with the other Widgets settings.
+
+| Widget | Configuration screen |
+| --- | --- |
+| Recent command | Read-only overview of your last command and how the card runs it, plus Card options |
+| Activity | Read-only overview of the days used in the last 7 days, plus Card options |
+| Now Playing | **Now playing in the notch** switch (the same setting that used to live in Settings → General; it controls both the notch player and this card), helper explanation and current playback status, plus Card options |
+| Notes | Read-only overview of pinned and recent notes, plus Card options |
+| Recent chats | Read-only overview of recent Ask AI conversations, plus Card options |
+| Weather | Searchable list of major cities (city, country and localized names), **Custom city** field, **Celsius**/**Fahrenheit** unit control, resolving/saved/error status and **Retry**, plus Card options |
+| My Schedule | Calendar permission and connection status with **Connect Calendar**, **Retry**, **Refresh** when authorized and **Open System Settings**, upcoming events summary, plus Card options |
+| Next Event | Same calendar permission and connection actions, next-event summary, plus Card options |
+| Markets | **Stocks**/**Crypto** segments with searchable lists (symbol or name), click rows to add or remove selected symbols, max 6 per category and at least 1 symbol in total, **Custom symbol** field, **Save** / **Reset defaults** and validation feedback, plus Card options |
+| GitHub Pull Requests | GitHub account panel (Keychain token, GitHub CLI or none), masked token field with **Save token**/**Clear token**, scopes hint, pull request summary and **Refresh**/**Retry**, plus Card options |
+| GitHub Notifications | Same GitHub account and token panel, unread notification summary and **Refresh**/**Retry**, plus Card options |
+| GitHub Repositories | Same GitHub account and token panel, recently updated repository summary and **Refresh**/**Retry**, plus Card options |
+
+**Extension widgets** show their manifest identity (title, description and extension name), live, cached, error, missing or setup-required state with **Retry** or **Set up preferences** when applicable, and a typed preference form for the widget's `WidgetSpec` preferences: text, password, checkbox and dropdown fields, with path hints for file, directory and app picker fields, required markers and masked passwords. **Save** validates required fields, merges only the edited widget preferences into `extensions/<extension>/preferences.json` without removing unrelated extension, command, widget or unknown keys, restarts the widget and shows a saved confirmation. Extension and command preferences remain in Settings → Integrations.
 
 ## Resize and arrange cards
 
@@ -35,7 +58,7 @@ Until you resize a card, widths follow the original layout defaults: 12 units fo
 
 ## GitHub widgets
 
-The three built-in GitHub widgets read your GitHub account over the GitHub REST API. Open Settings → Integrations → **GitHub** and paste a GitHub personal access token, then choose **Save token**. The token is stored in the macOS Keychain under the service `ferrocast-github`, never in `settings.json`, synced settings or logs. **Clear token** removes it. When no token is stored, Ferrocast falls back to the token printed by `gh auth token`, so an existing GitHub CLI sign-in works without saving a token in Ferrocast. The GitHub account row shows whether Ferrocast is using the Keychain token, GitHub CLI or no account.
+The three built-in GitHub widgets read your GitHub account over the GitHub REST API. Open any GitHub widget's configuration screen (from its … menu **Widget settings…**, from **Configure…** in Settings → Widgets, or from **GitHub settings** in a detail sheet) or Settings → Integrations → **GitHub**, paste a GitHub personal access token, then choose **Save token**. The token is stored in the macOS Keychain under the service `ferrocast-github`, never in `settings.json`, synced settings or logs. **Clear token** removes it. When no token is stored, Ferrocast falls back to the token printed by `gh auth token`, so an existing GitHub CLI sign-in works without saving a token in Ferrocast. The GitHub account panel shows whether Ferrocast is using the Keychain token, GitHub CLI or no account, and the widget screen also shows the cached data summary with **Refresh** or **Retry**.
 
 Token scopes: use a token with `repo` for private repositories and pull request search, and `notifications` for unread notifications. Missing scopes produce an actionable error message.
 
@@ -53,9 +76,9 @@ Raycast-compatible extensions can contribute widgets through the standard `widge
 
 Discovery only happens when **Run Raycast extensions** is on in Settings → Integrations; it is off by default. Each extension listed there has its own toggle and **Preferences…** button, and the row shows how many widgets a widget-only extension provides.
 
-When extensions are on, Settings → Widgets → **Launcher widgets** lists discovered extension widgets next to the built-in ones. Add, remove and reorder them like native cards; extension widgets share the same cap of four. An extension widget that has preferences shows **Configure…**, which opens the extension preferences form (the same form as **Preferences…** in Settings → Integrations). A selected extension widget whose extension is turned off, disabled or no longer installed stays in the list with a hint so you can remove it. Extension and widget names must be lowercase-safe ids: lowercase letters, digits, `-` or `_`. Names with uppercase letters or path characters cannot be selected.
+When extensions are on, Settings → Widgets → **Launcher widgets** lists discovered extension widgets next to the built-in ones. Add, remove and reorder them like native cards; extension widgets share the same cap of four. Every extension widget shows **Configure…** in its card menu and Settings row, which opens its dedicated configuration screen with the widget's typed preferences. Extension-level and command preferences stay under **Preferences…** in Settings → Integrations. A selected extension widget whose extension is turned off, disabled or no longer installed stays in the list with a hint so you can remove it. Extension and widget names must be lowercase-safe ids: lowercase letters, digits, `-` or `_`. Names with uppercase letters or path characters cannot be selected.
 
-Preferences are merged from extension, command and widget declarations in that order; a repeated preference name keeps the first field. Saved values live in `extensions/<extension>/preferences.json` in the data folder on this Mac, not in the Keychain. Password fields are masked while you type and their values are never logged.
+For a widget, the configuration screen lists the extension-level preferences plus that widget's own preferences, once each with extension-level fields first; a name repeated between extension and widget levels keeps the extension-level field definition. Settings → Integrations → **Preferences…** lists extension-level and command preferences only, also once each, with the extension-level field winning a repeated name. Saved values live in `extensions/<extension>/preferences.json` in the data folder on this Mac, not in the Keychain. Password fields are masked while you type and their values are never logged, and saving a widget screen merges its edited values without removing other keys.
 
 ## Install from the widget repository
 
@@ -176,7 +199,7 @@ There is no extension build toolchain in Ferrocast; ship a compiled CommonJS bun
 - **Selection, order and widths** are stored in `settings.json` with your settings and are synced when [Sync with iCloud](/docs/launcher/sync/) is on.
 - **GitHub token**: stored in the macOS Keychain under `ferrocast-github`, or read from `gh auth token` when no stored token exists. It is never written to settings, sync items or logs. The GitHub widgets make HTTPS requests to `api.github.com`; responses stay in memory.
 - **Installed widget extension code** lives in `<data dir>/widgets/` or `~/.config/raycast/extensions/` on this Mac and is not synced. Extension switches (`Run Raycast extensions` and the per-extension list) are local-only settings.
-- **Extension preferences** live in `extensions/<extension>/preferences.json` as plain text on this Mac; password values are masked in the interface and never logged. They are excluded from backup exports.
+- **Extension preferences** live in `extensions/<extension>/preferences.json` as plain text on this Mac; password values are masked in the interface and never logged. Extension and command preferences are edited in Settings → Integrations, widget preferences on each widget's configuration screen, and every save merges its keys without removing the others. They are excluded from backup exports.
 - **Widget card cache** lives in `extensions/widget-cards/<extension>/<widget>.json` on this Mac and is not synced. Installed widget files and cached cards are ordinary data-folder files, so they are included in a full backup export unless you exclude them.
 - Widget extension code runs in a Node.js process with your user permissions, like other Raycast extensions; see [Run Raycast extensions](/docs/launcher/raycast-extensions/#security-and-privacy). No JavaScript is executed during package installation.
 
@@ -184,9 +207,9 @@ There is no extension build toolchain in Ferrocast; ship a compiled CommonJS bun
 
 - **No extension widgets appear**: turn on **Run Raycast extensions** in Settings → Integrations, confirm **Node.js 22 or newer** says **Ready**, check the extension's own switch, and verify the folder is `~/.config/raycast/extensions/<extension>` or `<data dir>/widgets/<extension>` with a `package.json` that declares `widgets`.
 - **A selected widget says Unavailable or Extension turned off**: the widget stays in Settings → Widgets so you can remove it. Re-enable the extension, reinstall the widget, or choose **Remove**.
-- **Setup required**: the card shows **Configure…** when a required preference is missing. Fill it in under Settings → Widgets or Settings → Integrations → **Preferences…**.
+- **Setup required**: the card shows **Configure…** when a required preference is missing. Fill it in on the widget's configuration screen (card menu or Settings → Widgets → **Configure…**); extension and command preferences live in Settings → Integrations → **Preferences…**.
 - **Widget timed out or shows an error**: the first card has 30 seconds to render. Choose **Show error** for the message, **Retry**, or check the Ferrocast log. A background `interval` shorter than `10s` is ignored.
 - **A card says Cached**: the last complete card is displayed until a live or background run finishes. Actions that need the extension process work again once the widget is live.
 - **Uppercase names are missing**: extension and widget names must use lowercase letters, digits, `-` or `_` to be selectable. Rename the manifest entry and its `<widget-name>.js` file.
-- **GitHub widgets are signed out or show missing permissions**: save a token in Settings → Integrations → GitHub or run `gh auth login`; check that the token has `repo` and `notifications` scopes, and wait if the rate limit message appears.
+- **GitHub widgets are signed out or show missing permissions**: save a token on a GitHub widget's configuration screen or in Settings → Integrations → GitHub, or run `gh auth login`; check that the token has `repo` and `notifications` scopes, and wait if the rate limit message appears.
 - **Install link does not open Ferrocast**: the install link uses `ferrocast://widgets/install?url=<https zip URL>`. Copy the zip URL from the widget page and install manually into `<data dir>/widgets/<extension-name>/`, or open a widget page again after granting the link permission.

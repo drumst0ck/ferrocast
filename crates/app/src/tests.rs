@@ -7264,9 +7264,9 @@ fn general_and_ai_tabs_no_longer_draw_the_translation_rows() {
         assert!(!auto_js_note_shown(&app), "tab {tab} must not draw After translating");
     }
     // Segmented bars, top to bottom. General lost the widget rows and its translate bars; AI lost
-    // the 5-cell Translation engine bar; Widgets has only the weather unit bar.
+    // the 5-cell Translation engine bar; Widgets no longer has the inline weather unit bar.
     assert_eq!(tab_bars(0), vec![3, 4, 4, 4, 2, 3], "General: theme, convert, tools, actions, update install, sensitivity");
-    assert_eq!(tab_bars(1), vec![2], "Widgets: only the weather unit bar");
+    assert_eq!(tab_bars(1), Vec::<usize>::new(), "Widgets: no inline option bars");
     assert_eq!(tab_bars(4), vec![6], "AI: only the chat provider bar");
     assert_eq!(tab_bars(5), vec![3, 4, 7], "Translate: wheel key, after translating, provider");
 }

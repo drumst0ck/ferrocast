@@ -4484,15 +4484,7 @@ fn markets_settings_search_and_all_seven_languages_render_localized_strings() {
         "No market data for these symbols",
         "Check stock and crypto symbols in this widget's settings",
         "Reset defaults",
-        "Stock symbols",
-        "Crypto assets",
-        "Configure stock symbols and crypto assets for the Markets widget.",
-        "Up to 6 comma-separated tickers. Default: AAPL, MSFT, NVDA.",
-        "Up to 6 comma-separated CoinGecko ids or tickers. Default: bitcoin, ethereum, solana.",
         "The Markets widget shows stocks and crypto together. Use CoinGecko ids such as bitcoin or common tickers such as btc. At most 6 per category and at least one symbol in total.",
-        "Enter valid symbols: 1-6 per category",
-        "e.g. AAPL, MSFT, NVDA",
-        "e.g. bitcoin, ethereum, solana",
         "Shows a few stock and crypto quotes with daily change and sparklines.",
     ];
     for lang in Lang::ALL {

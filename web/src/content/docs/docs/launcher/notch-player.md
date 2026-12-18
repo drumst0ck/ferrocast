@@ -6,7 +6,7 @@ sidebar:
 ---
 The notch player shows what is playing on your Mac in a small black pill: any app that reports to macOS Now Playing, such as a browser tab (YouTube, Spotify Web), Spotify, Music, Podcasts or VLC. On a MacBook with a notch the pill extends the notch with a wing on each side; on any other Mac it is a capsule at the top centre of the screen. It is **off by default**.
 
-Turn it on in Settings → General → Notch player → **Now playing in the notch**. It starts and stops at once, with no restart, and the setting is saved with your other settings.
+Turn it on with the **Now playing in the notch** switch on the Now Playing widget's configuration screen: open it from the Now Playing card's … menu (**Widget settings…**), from **Configure…** next to Now Playing in Settings → Widgets, or from **Widget settings** in its detail sheet. It starts and stops at once, with no restart, and the setting is saved with your other settings.
 
 ## What you see
 
