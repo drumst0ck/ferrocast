@@ -7502,7 +7502,7 @@ fn every_settings_text_field_and_combo_goes_through_the_field_helper() {
     // (tab, chat provider, translate provider) -> expected (text fields, combos, drag fields)
     let cases: [(usize, P, Option<P>, usize, usize, usize); 16] = [
         (0, P::OpenAiCompatible, None, 1, 4, 0),
-        (1, P::OpenAiCompatible, None, 3, 0, 0),
+        (1, P::OpenAiCompatible, None, 0, 0, 0),
         (2, P::OpenAiCompatible, None, 0, 1, 0),
         (3, P::OpenAiCompatible, None, 0, 0, 0),
         (4, P::OpenAiCompatible, None, 2, 1, 0),

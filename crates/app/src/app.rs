@@ -571,6 +571,10 @@ pub enum View {
         act: Act,
     },
     Settings,
+    /// Dedicated full-screen configuration screen for one launcher widget (native or extension).
+    WidgetConfig {
+        reference: ferrocast_core::widgets::WidgetRef,
+    },
     Alias {
         id: String,
         name: String,
@@ -734,6 +738,7 @@ impl View {
             View::PdfOrganize { .. } => vec![SAVE, ("Rotate", "R"), ("Remove", "⌫"), BACK],
             View::NotionAdd { .. } | View::ObsidianNew { .. } | View::ObsidianDaily { .. } => vec![("Send", "⌘↵"), BACK],
             View::Settings => vec![("Tabs", "⌘1–0"), ("Find", "⌘F"), BACK],
+            View::WidgetConfig { .. } => vec![BACK],
             _ => vec![],
         }
     }
@@ -789,6 +794,10 @@ impl View {
             View::Output { .. } => "Output",
             View::Confirm { .. } => "Confirm",
             View::Settings => "Settings",
+            View::WidgetConfig { reference } => match reference {
+                ferrocast_core::widgets::WidgetRef::Native(widget) => launcher_widgets::widget_label(*widget),
+                ferrocast_core::widgets::WidgetRef::Extension { .. } => "Widget settings",
+            },
             View::Alias { .. } => "Set Alias",
             View::Hotkey { .. } => "Set Hotkey",
             View::CreateScript { .. } => "Create Script Command",
@@ -2363,6 +2372,7 @@ impl App {
                 self.widget_runtime.detail = None;
                 self.push(View::Settings);
             }
+            HomeAction::OpenWidgetConfig(reference) => self.open_widget_config(reference),
             HomeAction::OpenWidgetsSettings | HomeAction::OpenWeatherSettings | HomeAction::OpenMarketsSettings => {
                 // Widget management, weather and markets configuration live on the Widgets tab.
                 launcher_widgets::clear_widget_interaction(&self.ctx);
@@ -2465,12 +2475,16 @@ impl App {
                 self.ext_widget_retry(&key);
                 self.widget_tick(Instant::now());
             }
-            HomeAction::ExtConfigure { extension, widget: _ } => {
-                launcher_widgets::clear_widget_interaction(&self.ctx);
-                self.ext_open_prefs(&extension, "");
-                self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), draw::INTEGRATIONS_TAB));
-                self.widget_runtime.detail = None;
-                self.push(View::Settings);
+            HomeAction::ExtConfigure { extension, widget } => {
+                if let Some(reference) = ferrocast_core::widgets::WidgetRef::extension(&extension, &widget) {
+                    self.open_widget_config(reference);
+                } else {
+                    launcher_widgets::clear_widget_interaction(&self.ctx);
+                    self.ext_open_prefs(&extension, "");
+                    self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), draw::INTEGRATIONS_TAB));
+                    self.widget_runtime.detail = None;
+                    self.push(View::Settings);
+                }
             }
             HomeAction::ExtShowError(key) => {
                 if let Some(st) = self.ext_widget_state_by_key(&key).cloned() {
@@ -2504,6 +2518,46 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Open the dedicated full-screen configuration screen for one widget, clearing any stale
+    /// detail/interaction state and leaving the previous view on the stack for Back/Esc.
+    pub(crate) fn open_widget_config(&mut self, reference: ferrocast_core::widgets::WidgetRef) {
+        launcher_widgets::clear_widget_interaction(&self.ctx);
+        self.widget_runtime.detail = None;
+        self.push(View::WidgetConfig { reference });
+    }
+
+    /// Persist a width override from a widget configuration screen (`None` clears the override).
+    pub(crate) fn set_widget_config_width(&mut self, reference: &ferrocast_core::widgets::WidgetRef, width: Option<u8>) {
+        let key = reference.key();
+        let mut s = self.settings.clone();
+        match width {
+            Some(w) if ferrocast_core::widgets::is_valid_widget_width(w) => {
+                if s.launcher_widget_widths.get(&key) == Some(&w) {
+                    return;
+                }
+                s.launcher_widget_widths.insert(key, w);
+            }
+            Some(_) => return,
+            None => {
+                if s.launcher_widget_widths.remove(&key).is_none() {
+                    return;
+                }
+            }
+        }
+        launcher_widgets::clear_widget_interaction(&self.ctx);
+        self.commit_settings(s);
+    }
+
+    /// Add one widget to the launcher selection from its configuration screen, respecting the cap.
+    pub(crate) fn add_widget_to_launcher(&mut self, reference: &ferrocast_core::widgets::WidgetRef) {
+        let mut s = self.settings.clone();
+        if !s.launcher_widgets.add(reference.clone()) {
+            return;
+        }
+        launcher_widgets::clear_widget_interaction(&self.ctx);
+        self.commit_settings(s);
     }
 
     fn ensure_github_widget(&mut self, widget: ferrocast_core::widgets::Widget, now: Instant) {
@@ -2686,6 +2740,8 @@ impl App {
 
     /// Save the manual weather city from Settings: geocode asynchronously; the resolved location is
     /// persisted when the answer arrives. An empty city clears the persisted configuration.
+    // Kept as the shared path for the dedicated widget config screens (T3).
+    #[allow(dead_code)]
     pub(crate) fn weather_save_city(&mut self, raw: &str) {
         let trimmed = raw.trim().to_string();
         if trimmed.is_empty() {
@@ -2735,6 +2791,8 @@ impl App {
     /// helpers, persisted through the debounced settings path and invalidates the markets runtime so
     /// the next widget tick can refetch. Invalid input keeps the raw text as drafts and changes
     /// neither the persisted configuration nor the runtime cache.
+    // Kept as the shared path for the dedicated widget config screens (T3).
+    #[allow(dead_code)]
     pub(crate) fn markets_save_config(&mut self, stocks_raw: &str, crypto_raw: &str) -> bool {
         let parsed = ferrocast_core::markets::parse_stock_symbols(stocks_raw).and_then(|stocks| {
             let crypto = ferrocast_core::markets::parse_crypto_ids(crypto_raw)?;
@@ -2760,6 +2818,8 @@ impl App {
 
     /// Restore the default stock symbols and crypto assets, persist them and invalidate the
     /// markets runtime so the next widget tick refetches.
+    // Kept as the shared path for the dedicated widget config screens (T3).
+    #[allow(dead_code)]
     pub(crate) fn markets_reset_defaults(&mut self) {
         let mut s = self.settings.clone();
         s.markets = ferrocast_core::widgets::MarketsConfig::default();
@@ -9374,6 +9434,8 @@ pub(crate) struct Effects {
     /// Fetch weather for a saved configuration off the UI thread.
     pub(crate) weather_fetch: fn(&Bus, u64, ferrocast_core::widgets::WeatherConfig, i64),
     /// Resolve a manual city through Open-Meteo geocoding off the UI thread.
+    /// Kept as the shared Weather resolve seam for the dedicated Weather screen (T3).
+    #[allow(dead_code)]
     pub(crate) weather_resolve: fn(&Bus, u64, String),
     /// Query EventKit authorization status (never prompts).
     pub(crate) calendar_status: fn(&Bus, u64),

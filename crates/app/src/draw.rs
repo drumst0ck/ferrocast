@@ -2061,6 +2061,8 @@ impl App {
         let custom = self.active_theme().map(|t| (crate::ui::palette_custom(t), t.base == ferrocast_core::themes::ThemeBase::Dark));
         self.dark = custom.as_ref().map_or_else(|| ctx.theme() == egui::Theme::Dark, |c| c.1);
         let pal = custom.map_or_else(|| palette(self.dark), |c| c.0);
+        // The dedicated widget config screen uses the same Obsidian Glass tokens as the compact home.
+        let pal = if matches!(self.view(), View::WidgetConfig { .. }) { launcher_widgets::results_palette(&pal, self.dark) } else { pal };
         // Brand-coloured caret and text selection instead of egui's default blue (again when the theme changes).
         let stamp = (pal.accent, pal.sel);
         if ui.visuals().text_cursor.stroke.color != pal.accent
@@ -2272,7 +2274,10 @@ impl App {
         });
 
         // ---- search bar
-        let title = self.view_title();
+        let title = match self.view() {
+            View::WidgetConfig { reference } => self.widget_config_title(reference),
+            _ => self.view_title(),
+        };
         let placeholder = self.view().placeholder();
         let nested = self.stack.len() > 1;
         let mut back = false;
@@ -2692,6 +2697,10 @@ impl App {
         let tx = rect.min.x + 42.0;
         // Settings only: stronger muted/accent text colours (see Palette::sub_strong)
         let settings = matches!(self.view(), View::Settings);
+        let view_title = match self.view() {
+            View::WidgetConfig { reference } => self.widget_config_title(reference),
+            _ => self.view_title(),
+        };
         let fsub = if settings { pal.sub_strong } else { pal.sub };
         let facc = if settings { pal.accent_text } else { pal.accent };
         let q = self.query.trim();
@@ -2759,7 +2768,7 @@ impl App {
                     p.text(Pos2::new(tx, cy), Align2::LEFT_CENTER, "Ferrocast", FontId::proportional(12.5), fsub);
                     record_text(ui.ctx(), pal, "footer-left", fsub, &[], 1.0);
                 } else if !self.compact_chrome() {
-                    p.text(Pos2::new(tx, cy), Align2::LEFT_CENTER, self.view_title(), FontId::proportional(12.5), pal.sub);
+                    p.text(Pos2::new(tx, cy), Align2::LEFT_CENTER, view_title.as_str(), FontId::proportional(12.5), pal.sub);
                 }
             }
         }
@@ -2770,7 +2779,7 @@ impl App {
             Some((t, _)) => p.layout_no_wrap(shown_toast(t, self.toast_user).into_owned(), FontId::proportional(12.5), pal.accent).size().x,
             None if settings => p.layout_no_wrap("Ferrocast".into(), FontId::proportional(12.5), fsub).size().x,
             None if self.compact_chrome() => 0.0,
-            None => p.layout_no_wrap(self.view_title(), FontId::proportional(12.5), pal.sub).size().x,
+            None => p.layout_no_wrap(view_title, FontId::proportional(12.5), pal.sub).size().x,
         };
         let chip_w = |(l, k): &(&str, &str)| {
             let l = &*tr(l);
@@ -6529,6 +6538,7 @@ impl App {
             View::Settings => {
                 ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| self.draw_settings(ui, pal));
             }
+            View::WidgetConfig { reference } => self.draw_widget_config_screen(ui, rect, pal, reference),
             View::ExtDetail => self.draw_ext_detail(ui, rect, pal),
             View::ExtForm => self.draw_ext_form(ui, rect, pal, ff),
             View::VideoRedact { size: Some(_), .. } => {
@@ -7449,20 +7459,7 @@ impl App {
         let mut forget_req: Option<(String, String)> = None;
         let (mut check_now, mut install_now) = (false, false);
         let (mut new_snippet, mut create_script) = (false, false);
-        let mut weather_city = self.settings.weather.city.clone();
-        if let Some(draft) = &self.widget_runtime.city_draft {
-            weather_city = draft.clone();
-        }
-        let mut weather_city_changed = false;
-        let mut weather_save = false;
-        let mut markets_stocks =
-            self.widget_runtime.markets_stocks_draft.clone().unwrap_or_else(|| self.settings.markets.stocks.join(", "));
-        let mut markets_crypto =
-            self.widget_runtime.markets_crypto_draft.clone().unwrap_or_else(|| self.settings.markets.crypto.join(", "));
-        let mut markets_stocks_changed = false;
-        let mut markets_crypto_changed = false;
-        let mut markets_save = false;
-        let mut markets_reset = false;
+        let mut widget_config_open: Option<ferrocast_core::widgets::WidgetRef> = None;
         let mut edit_widgets_act = false;
         let mut open_widget_repo = false;
         let edit_mode_active = self.widget_runtime.edit;
@@ -7514,7 +7511,6 @@ impl App {
             if tab == INTEGRATIONS_TAB && self.settings.run_raycast_extensions { self.ext.manifests().to_vec() } else { vec![] };
         let mut ext_edit = self.ext.take_prefs();
         let (mut ext_open, mut ext_save, mut ext_close): (Option<String>, bool, bool) = (None, false, false);
-        let mut ext_widget_configure: Option<String> = None;
         let ext_widget_catalog: Vec<ExtWidgetCatalogRow> = if tab == WIDGETS_TAB && self.settings.run_raycast_extensions {
             let mut out = Vec::new();
             for m in self.ext.manifests() {
@@ -8099,13 +8095,13 @@ impl App {
                                 }
                             }
                             let count = s.launcher_widgets.len();
-                            for (reference, native, title, desc, selected, extension) in rows {
-                                let has_preferences = extension
-                                    .as_ref()
-                                    .is_some_and(|name| self.ext.manifests().iter().any(|m| &m.name == name && !m.settings_preferences().is_empty()));
+                            for (reference, native, title, desc, selected, _extension) in rows {
                                 match selected {
                                     Some(pos) => {
                                         let mut control = |ui: &mut Ui| {
+                                            if small_btn(ui, pal, "Configure…") {
+                                                widget_config_open = Some(reference.clone());
+                                            }
                                             if small_btn(ui, pal, "Remove") {
                                                 s.launcher_widgets.remove(reference.clone());
                                             }
@@ -8114,11 +8110,6 @@ impl App {
                                             }
                                             if pos > 0 && small_btn(ui, pal, "Move left") {
                                                 s.launcher_widgets.move_by(reference.clone(), -1);
-                                            }
-                                            if native.is_none() && has_preferences && small_btn(ui, pal, "Configure…") {
-                                                if let Some(ext) = extension.clone() {
-                                                    ext_widget_configure = Some(ext);
-                                                }
                                             }
                                         };
                                         if native.is_some() {
@@ -8153,114 +8144,6 @@ impl App {
                         if small_btn(ui, pal, "Browse widget repository") {
                             open_widget_repo = true;
                         }
-                        ui.add_space(14.0);
-                        section(ui, pal, "Weather");
-                        {
-                            let w = &self.widget_runtime.weather;
-                            let error_key = w.resolve_error.map(launcher_widgets::weather_error_key);
-                            let (chip_kind, chip): (StatusKind, &str) = if w.resolving {
-                                (StatusKind::Neutral, "Resolving…")
-                            } else if let Some(key) = error_key {
-                                (StatusKind::Error, key)
-                            } else if s.weather.location.is_some() && s.weather.city == weather_city.trim() {
-                                (StatusKind::Ok, "Location saved")
-                            } else if !weather_city.trim().is_empty() {
-                                (StatusKind::Warn, "Not saved")
-                            } else {
-                                (StatusKind::Neutral, "No city set")
-                            };
-                            group(ui, pal, |ui| {
-                                row_stacked_chip(
-                                    ui,
-                                    pal,
-                                    "Weather city",
-                                    "City for the Weather widget, found through Open-Meteo. No device location is used.",
-                                    Some((chip_kind, chip)),
-                                    |ui| {
-                                        if small_btn(ui, pal, "Save") {
-                                            weather_save = true;
-                                        }
-                                        let r = field(ui, pal, &mut weather_city, 240.0, "e.g. Madrid", false);
-                                        if r.changed() {
-                                            weather_city_changed = true;
-                                        }
-                                        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                                            weather_save = true;
-                                        }
-                                    },
-                                );
-                                row(ui, pal, "Weather unit", "Temperature unit used by the Weather widget.", |ui| {
-                                    segmented(
-                                        ui,
-                                        pal,
-                                        &mut s.weather.unit,
-                                        &[
-                                            (ferrocast_core::widgets::TemperatureUnit::Celsius, "Celsius"),
-                                            (ferrocast_core::widgets::TemperatureUnit::Fahrenheit, "Fahrenheit"),
-                                        ],
-                                    );
-                                });
-                            });
-                        }
-                        ui.add_space(10.0);
-                        note(ui, pal, "The Weather widget uses a manual city through Open-Meteo and never asks for your device location.");
-                        ui.add_space(14.0);
-                        section(ui, pal, "Markets");
-                        {
-                            let invalid = !markets_drafts_valid(&markets_stocks, &markets_crypto);
-                            group(ui, pal, |ui| {
-                                let chip = invalid.then_some((StatusKind::Error, "Enter valid symbols: 1-6 per category"));
-                                row_chip(
-                                    ui,
-                                    pal,
-                                    "Markets settings",
-                                    "Configure stock symbols and crypto assets for the Markets widget.",
-                                    chip,
-                                    |ui| {
-                                        if small_btn(ui, pal, "Save") {
-                                            markets_save = true;
-                                        }
-                                        if small_btn(ui, pal, "Reset defaults") {
-                                            markets_reset = true;
-                                        }
-                                    },
-                                );
-                                row_stacked_chip(
-                                    ui,
-                                    pal,
-                                    "Stock symbols",
-                                    "Up to 6 comma-separated tickers. Default: AAPL, MSFT, NVDA.",
-                                    None,
-                                    |ui| {
-                                        let r = field(ui, pal, &mut markets_stocks, 260.0, "e.g. AAPL, MSFT, NVDA", false);
-                                        if r.changed() {
-                                            markets_stocks_changed = true;
-                                        }
-                                        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                                            markets_save = true;
-                                        }
-                                    },
-                                );
-                                row_stacked_chip(
-                                    ui,
-                                    pal,
-                                    "Crypto assets",
-                                    "Up to 6 comma-separated CoinGecko ids or tickers. Default: bitcoin, ethereum, solana.",
-                                    None,
-                                    |ui| {
-                                        let r = field(ui, pal, &mut markets_crypto, 260.0, "e.g. bitcoin, ethereum, solana", false);
-                                        if r.changed() {
-                                            markets_crypto_changed = true;
-                                        }
-                                        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                                            markets_save = true;
-                                        }
-                                    },
-                                );
-                            });
-                        }
-                        ui.add_space(10.0);
-                        note(ui, pal, "The Markets widget shows stocks and crypto together. Use CoinGecko ids such as bitcoin or common tickers such as btc. At most 6 per category and at least one symbol in total.");
                     }
                     2 => {
                         group(ui, pal, |ui| {
@@ -9404,11 +9287,6 @@ impl App {
         if let Some(name) = ext_open {
             self.ext_open_prefs(&name, "");
         }
-        if let Some(name) = ext_widget_configure {
-            self.ext_open_prefs(&name, "");
-            ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), INTEGRATIONS_TAB));
-            ctx.request_repaint();
-        }
         if ext_save {
             self.ext_save_prefs();
         }
@@ -9550,20 +9428,287 @@ impl App {
             self.widget_runtime.edit = false;
             launcher_widgets::clear_widget_interaction(&ctx);
         }
-        if weather_city_changed || weather_save {
-            self.widget_runtime.city_draft = Some(weather_city.clone());
+        if let Some(reference) = widget_config_open {
+            self.open_widget_config(reference);
+            ctx.request_repaint();
         }
-        if weather_save {
-            self.weather_save_city(&weather_city);
+    }
+
+    fn widget_config_title(&self, reference: &ferrocast_core::widgets::WidgetRef) -> String {
+        use ferrocast_core::widgets::WidgetRef;
+        match reference {
+            WidgetRef::Native(widget) => tr(launcher_widgets::widget_label(*widget)).into_owned(),
+            WidgetRef::Extension { extension, widget } => {
+                if let Some(manifest) = self.ext.manifests().iter().find(|m| &m.name == extension) {
+                    if let Some(spec) = manifest.widgets.iter().find(|w| &w.name == widget) {
+                        if !spec.title.trim().is_empty() {
+                            return spec.title.clone();
+                        }
+                    }
+                    if !manifest.title.trim().is_empty() {
+                        return manifest.title.clone();
+                    }
+                }
+                if let Some(state) = self.ext_widget_state(reference) {
+                    if !state.title.trim().is_empty() && state.title != state.widget {
+                        return state.title.clone();
+                    }
+                    if !state.extension_title.trim().is_empty() {
+                        return state.extension_title.clone();
+                    }
+                }
+                format!("{extension} · {widget}")
+            }
         }
-        if markets_stocks_changed || markets_crypto_changed {
-            self.widget_runtime.markets_stocks_draft = Some(markets_stocks.clone());
-            self.widget_runtime.markets_crypto_draft = Some(markets_crypto.clone());
+    }
+
+    fn widget_config_info(&self, reference: &ferrocast_core::widgets::WidgetRef) -> crate::widget_config::WidgetConfigInfo {
+        use crate::widget_config::{WidgetConfigBody, WidgetConfigInfo};
+        use ferrocast_core::widgets::{Widget, WidgetRef};
+        let key = reference.key();
+        let selected = self.settings.launcher_widgets.contains(reference.clone());
+        let is_full = self.settings.launcher_widgets.is_full();
+        let width_override =
+            self.settings.launcher_widget_widths.get(&key).copied().filter(|w| ferrocast_core::widgets::is_valid_widget_width(*w));
+        let default_width = ferrocast_core::widgets::default_widget_width(self.settings.launcher_widgets.len());
+        match reference {
+            WidgetRef::Native(widget) => {
+                let title = tr(launcher_widgets::widget_label(*widget)).into_owned();
+                let description = tr(launcher_widget_description(*widget)).into_owned();
+                let now = home_now(self);
+                let (subtitle, body) = match widget {
+                    Widget::RecentCommand => {
+                        let recent = ferrocast_core::widgets::recent_command(&self.frecency, |id| {
+                            self.base.iter().find(|i| i.id == id).map(|i| i.title.clone())
+                        });
+                        let value = recent.map(|r| r.title).unwrap_or_else(|| tr("No recent command").into_owned());
+                        (
+                            value.clone(),
+                            WidgetConfigBody::Static {
+                                rows: vec![(tr("Current").into_owned(), value)],
+                                hint: tr("The card runs the command you used most recently.").into_owned(),
+                            },
+                        )
+                    }
+                    Widget::Activity => {
+                        let act = ferrocast_core::widgets::activity(&self.frecency, now);
+                        let summary = trf("{n} of 7 days", &[("n", &act.recorded_days.to_string())]);
+                        (
+                            summary.clone(),
+                            WidgetConfigBody::Static {
+                                rows: vec![(tr("Current").into_owned(), summary)],
+                                hint: tr("The ring shows the days you used Ferrocast in the last 7 days.").into_owned(),
+                            },
+                        )
+                    }
+                    Widget::Notes => {
+                        let notes = ferrocast_core::widgets::notes_summary(&self.notes, ferrocast_core::widgets::WIDGET_SUMMARY_LIMIT);
+                        let join = |rows: &[ferrocast_core::widgets::NoteSummary]| -> String {
+                            if rows.is_empty() {
+                                tr("None").into_owned()
+                            } else {
+                                rows.iter().map(|n| n.title.clone()).collect::<Vec<_>>().join(" · ")
+                            }
+                        };
+                        let pinned = join(&notes.pinned);
+                        let recent = join(&notes.recent);
+                        let subtitle = if !notes.pinned.is_empty() {
+                            tr("Pinned").into_owned()
+                        } else if !notes.recent.is_empty() {
+                            tr("Recent").into_owned()
+                        } else {
+                            tr("No notes yet").into_owned()
+                        };
+                        (
+                            subtitle,
+                            WidgetConfigBody::Static {
+                                rows: vec![(tr("Pinned").into_owned(), pinned), (tr("Recent").into_owned(), recent)],
+                                hint: tr("The card shows pinned notes first, then your recently edited notes.").into_owned(),
+                            },
+                        )
+                    }
+                    Widget::RecentChats => {
+                        let chats = ferrocast_core::widgets::chats_summary(&self.chats, ferrocast_core::widgets::WIDGET_SUMMARY_LIMIT);
+                        let value = chats.first().map(|c| c.title.clone()).unwrap_or_else(|| tr("No recent chats").into_owned());
+                        (
+                            value.clone(),
+                            WidgetConfigBody::Static {
+                                rows: vec![(tr("Current").into_owned(), value)],
+                                hint: tr("The card shows your most recent Ask AI conversations.").into_owned(),
+                            },
+                        )
+                    }
+                    Widget::Weather => {
+                        let city = self.settings.weather.city.trim();
+                        let summary = if city.is_empty() { tr("No city set").into_owned() } else { city.to_string() };
+                        (summary.clone(), WidgetConfigBody::Specialized { summary })
+                    }
+                    Widget::Markets => {
+                        let m = &self.widget_runtime.markets;
+                        let summary = if m.loading() {
+                            tr("Loading markets…").into_owned()
+                        } else if m.error.is_some() {
+                            tr("Markets service error").into_owned()
+                        } else if m.snapshot.is_some() {
+                            tr("Ready").into_owned()
+                        } else {
+                            tr("No market data yet").into_owned()
+                        };
+                        (summary.clone(), WidgetConfigBody::Specialized { summary })
+                    }
+                    Widget::GitHubPullRequests | Widget::GitHubNotifications | Widget::GitHubRepositories => {
+                        let runtime = self.github_runtime();
+                        let (data, error, loading, source) = match widget {
+                            Widget::GitHubPullRequests => (
+                                runtime.pull_requests.data.is_some(),
+                                runtime.pull_requests.error.is_some(),
+                                runtime.pull_requests.loading,
+                                runtime.pull_requests.token_source,
+                            ),
+                            Widget::GitHubNotifications => (
+                                runtime.notifications.data.is_some(),
+                                runtime.notifications.error.is_some(),
+                                runtime.notifications.loading,
+                                runtime.notifications.token_source,
+                            ),
+                            _ => (
+                                runtime.repositories.data.is_some(),
+                                runtime.repositories.error.is_some(),
+                                runtime.repositories.loading,
+                                runtime.repositories.token_source,
+                            ),
+                        };
+                        let signed_out = !data && !error && !loading && source == crate::secrets::GitHubTokenSource::None;
+                        let summary = if signed_out {
+                            tr("Not signed in").into_owned()
+                        } else if loading && !data && !error {
+                            tr("Loading…").into_owned()
+                        } else {
+                            tr("Ready").into_owned()
+                        };
+                        (summary.clone(), WidgetConfigBody::Specialized { summary })
+                    }
+                    Widget::MySchedule | Widget::NextEvent => {
+                        use ferrocast_core::calendar::AccessStatus;
+                        let summary = match self.widget_runtime.calendar.status {
+                            None => tr("Loading…").into_owned(),
+                            Some(AccessStatus::Authorized) => tr("Ready").into_owned(),
+                            Some(AccessStatus::Denied) => tr("Calendar access is denied").into_owned(),
+                            Some(AccessStatus::Restricted) => tr("Calendar access is restricted on this Mac").into_owned(),
+                            Some(AccessStatus::Unavailable) => tr("Calendar is not available on this Mac").into_owned(),
+                            Some(AccessStatus::NotDetermined) | Some(AccessStatus::Error) => String::new(),
+                        };
+                        (summary.clone(), WidgetConfigBody::Specialized { summary })
+                    }
+                    Widget::NowPlaying => {
+                        let summary = if !self.settings.now_playing {
+                            tr("Enable in Settings").into_owned()
+                        } else if let Some(media) =
+                            ferrocast_core::widgets::media(&self.now_playing, ferrocast_core::nowplaying::mono_secs())
+                        {
+                            if !media.title.trim().is_empty() {
+                                media.title.trim().to_string()
+                            } else {
+                                tr("Now playing").into_owned()
+                            }
+                        } else {
+                            tr("Nothing playing").into_owned()
+                        };
+                        (summary.clone(), WidgetConfigBody::Specialized { summary })
+                    }
+                };
+                WidgetConfigInfo {
+                    reference: reference.clone(),
+                    title,
+                    description,
+                    subtitle,
+                    extension_line: None,
+                    body,
+                    width_override,
+                    default_width,
+                    selected,
+                    is_full,
+                }
+            }
+            WidgetRef::Extension { extension, widget } => {
+                let manifest = self.ext.manifests().iter().find(|m| &m.name == extension);
+                let state = self.ext_widget_state(reference);
+                let ext_title = manifest
+                    .map(|m| m.title.clone())
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| state.map(|s| s.extension_title.clone()).filter(|s| !s.trim().is_empty()))
+                    .unwrap_or_else(|| extension.clone());
+                let spec = manifest.and_then(|m| m.widgets.iter().find(|w| &w.name == widget));
+                let title = spec
+                    .map(|s| s.title.clone())
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| state.map(|s| s.title.clone()).filter(|s| !s.trim().is_empty()))
+                    .unwrap_or_else(|| widget.clone());
+                let description = spec
+                    .map(|s| s.description.clone())
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| state.map(|s| s.description.clone()).filter(|s| !s.trim().is_empty()))
+                    .unwrap_or_default();
+                let disabled = !self.settings.run_raycast_extensions || !self.ext_enabled(extension) || state.is_some_and(|s| s.disabled);
+                let state_text = if manifest.is_none() {
+                    tr("Extension not installed").into_owned()
+                } else if disabled {
+                    tr("Extension turned off").into_owned()
+                } else if let Some(st) = state {
+                    let msg = crate::app::ext_widget_render::state_message(st);
+                    if !msg.is_empty() {
+                        msg
+                    } else {
+                        match st.status {
+                            crate::ext_widgets::WidgetStatus::Loading | crate::ext_widgets::WidgetStatus::Running => {
+                                tr("Loading…").into_owned()
+                            }
+                            crate::ext_widgets::WidgetStatus::Ready => {
+                                if st.card.as_ref().is_some_and(|c| !c.live) {
+                                    tr("Cached").into_owned()
+                                } else {
+                                    tr("Ready").into_owned()
+                                }
+                            }
+                            _ => tr("Ready").into_owned(),
+                        }
+                    }
+                } else {
+                    tr("Loading…").into_owned()
+                };
+                let extension_line = if ext_title != *extension { format!("{ext_title} · {extension}") } else { extension.clone() };
+                WidgetConfigInfo {
+                    reference: reference.clone(),
+                    title,
+                    description,
+                    subtitle: String::new(),
+                    extension_line: Some(extension_line),
+                    body: WidgetConfigBody::Extension { extension_title: ext_title, extension_name: extension.clone(), state: state_text },
+                    width_override,
+                    default_width,
+                    selected,
+                    is_full,
+                }
+            }
         }
-        if markets_reset {
-            self.markets_reset_defaults();
-        } else if markets_save {
-            self.markets_save_config(&markets_stocks, &markets_crypto);
+    }
+
+    fn draw_widget_config_screen(&mut self, ui: &mut Ui, rect: Rect, pal: &Palette, reference: ferrocast_core::widgets::WidgetRef) {
+        let info = self.widget_config_info(&reference);
+        let action = ui
+            .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                ui.set_width(rect.width());
+                crate::widget_config::draw(ui, pal, &info)
+            })
+            .inner;
+        if let Some(action) = action {
+            use crate::widget_config::WidgetConfigAction as A;
+            match action {
+                A::SetWidth(width) => self.set_widget_config_width(&reference, width),
+                A::Add => self.add_widget_to_launcher(&reference),
+                A::Remove => self.apply_home_action(launcher_widgets::HomeAction::RemoveWidget(reference.clone())),
+            }
+            ui.ctx().request_repaint();
         }
     }
 }
@@ -9593,6 +9738,8 @@ fn launcher_widget_description(widget: ferrocast_core::widgets::Widget) -> &'sta
 }
 
 /// Whether the raw Markets settings text fields parse and validate with the core helpers.
+/// Kept as a helper seam for the dedicated Markets config screen (T3).
+#[allow(dead_code)]
 fn markets_drafts_valid(stocks_raw: &str, crypto_raw: &str) -> bool {
     ferrocast_core::markets::parse_stock_symbols(stocks_raw)
         .and_then(|stocks| {

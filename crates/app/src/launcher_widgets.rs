@@ -304,13 +304,18 @@ pub enum HomeAction {
     RunRecent(String),
     OpenDetail(Widget),
     CloseDetail,
+    /// Open the dedicated configuration screen for one launcher widget.
+    OpenWidgetConfig(WidgetRef),
     PlayPause,
     PreviousTrack,
     NextTrack,
+    #[allow(dead_code)]
     OpenMediaSettings,
     OpenWidgetsSettings,
+    #[allow(dead_code)]
     OpenWeatherSettings,
     RetryWeather,
+    #[allow(dead_code)]
     OpenMarketsSettings,
     RetryMarkets,
     ConnectCalendar,
@@ -329,6 +334,7 @@ pub enum HomeAction {
     /// Retry or refresh one GitHub data source.
     RetryGitHub(GitHubSourceKind),
     /// Open Settings → Integrations on the GitHub token section.
+    #[allow(dead_code)]
     OpenGitHubSettings,
     /// Open a GitHub item URL in the default browser.
     OpenGitHubUrl(String),
@@ -342,6 +348,7 @@ pub enum HomeAction {
     /// Retry loading an extension widget.
     ExtRetry(String),
     /// Open the extension preferences form (widget/extension preferences).
+    #[allow(dead_code)]
     ExtConfigure {
         extension: String,
         widget: String,
@@ -1123,17 +1130,8 @@ fn menu_item(action: MenuAction, label: String, enabled: bool, home: Option<Home
     MenuEntry::Item { action, key: action.key().to_string(), label, enabled, home }
 }
 
-fn widget_settings_action(widget: Widget, state: &HomeState) -> Option<HomeAction> {
-    match widget {
-        Widget::Weather => Some(HomeAction::OpenWeatherSettings),
-        Widget::Markets => Some(HomeAction::OpenMarketsSettings),
-        Widget::GitHubPullRequests | Widget::GitHubNotifications | Widget::GitHubRepositories => Some(HomeAction::OpenGitHubSettings),
-        Widget::NowPlaying => Some(HomeAction::OpenMediaSettings),
-        Widget::MySchedule | Widget::NextEvent if state.calendar.status != Some(AccessStatus::Authorized) => {
-            Some(HomeAction::OpenCalendarSettings)
-        }
-        _ => None,
-    }
+fn widget_settings_action(widget: Widget, _state: &HomeState) -> HomeAction {
+    HomeAction::OpenWidgetConfig(WidgetRef::Native(widget))
 }
 
 fn extension_menu_entries(index: usize, _slot: &TileSlot, state: &HomeState, reference: &WidgetRef) -> Vec<MenuEntry> {
@@ -1169,18 +1167,15 @@ fn extension_menu_entries(index: usize, _slot: &TileSlot, state: &HomeState, ref
                     Some(HomeAction::ExtShowError(key.clone())),
                 ));
             }
-            let configure =
-                st.has_preferences || matches!(st.status, WidgetStatus::Error(crate::ext_widgets::WidgetErrorKind::SetupRequired(_)));
-            if configure {
-                entries.push(menu_item(
-                    MenuAction::WidgetSettings,
-                    tr("Configure…").into_owned(),
-                    true,
-                    Some(HomeAction::ExtConfigure { extension: st.extension.clone(), widget: st.widget.clone() }),
-                ));
-            }
         }
     }
+    // Every extension card, including missing or disabled ones, exposes its configuration screen.
+    entries.push(menu_item(
+        MenuAction::WidgetSettings,
+        tr("Configure…").into_owned(),
+        true,
+        Some(HomeAction::OpenWidgetConfig(reference.clone())),
+    ));
     if !entries.is_empty() {
         entries.push(MenuEntry::Separator);
     }
@@ -1222,9 +1217,12 @@ fn widget_menu_entries(index: usize, slot: &TileSlot, state: &HomeState) -> Vec<
         index + 1 < state.widgets.len(),
         Some(HomeAction::MoveWidget(reference.clone(), 1)),
     ));
-    if let Some(home) = widget_settings_action(widget, state) {
-        entries.push(menu_item(MenuAction::WidgetSettings, tr("Widget settings…").into_owned(), true, Some(home)));
-    }
+    entries.push(menu_item(
+        MenuAction::WidgetSettings,
+        tr("Widget settings…").into_owned(),
+        true,
+        Some(widget_settings_action(widget, state)),
+    ));
     entries.push(MenuEntry::Separator);
     entries.push(menu_item(MenuAction::Hide, tr("Hide widget").into_owned(), true, Some(HomeAction::RemoveWidget(reference.clone()))));
     entries.push(menu_item(MenuAction::Manage, tr("Manage widgets…").into_owned(), true, Some(HomeAction::OpenWidgetsSettings)));
@@ -2057,20 +2055,12 @@ fn tile_title(widget: Widget, state: &HomeState) -> String {
     }
 }
 
-fn ext_button_action(reference: &WidgetRef, button: crate::app::ext_widget_render::CardButton, state: &HomeState) -> HomeAction {
+fn ext_button_action(reference: &WidgetRef, button: crate::app::ext_widget_render::CardButton, _state: &HomeState) -> HomeAction {
     let key = reference.key();
     match button {
         crate::app::ext_widget_render::CardButton::Retry => HomeAction::ExtRetry(key),
         crate::app::ext_widget_render::CardButton::ShowError => HomeAction::ExtShowError(key),
-        crate::app::ext_widget_render::CardButton::Configure => {
-            let (extension, widget) = state
-                .ext_widgets
-                .get(&key)
-                .map(|st| (st.extension.clone(), st.widget.clone()))
-                .or_else(|| reference.extension_parts().map(|(e, w)| (e.to_string(), w.to_string())))
-                .unwrap_or_default();
-            HomeAction::ExtConfigure { extension, widget }
-        }
+        crate::app::ext_widget_render::CardButton::Configure => HomeAction::OpenWidgetConfig(reference.clone()),
     }
 }
 
@@ -2330,13 +2320,15 @@ fn draw_tile(
 fn body_action(widget: Widget, state: &HomeState) -> Option<HomeAction> {
     match widget {
         Widget::RecentCommand => state.recent_id.as_ref().map(|id| HomeAction::RunRecent(id.clone())),
-        Widget::NowPlaying => {
-            Some(if !state.media_enabled { HomeAction::OpenMediaSettings } else { HomeAction::OpenDetail(Widget::NowPlaying) })
-        }
+        Widget::NowPlaying => Some(if !state.media_enabled {
+            HomeAction::OpenWidgetConfig(WidgetRef::Native(Widget::NowPlaying))
+        } else {
+            HomeAction::OpenDetail(Widget::NowPlaying)
+        }),
         Widget::Weather => {
             let w = &state.weather;
             Some(if !w.configured && w.weather.is_none() && !w.loading {
-                HomeAction::OpenWeatherSettings
+                HomeAction::OpenWidgetConfig(WidgetRef::Native(Widget::Weather))
             } else {
                 HomeAction::OpenDetail(Widget::Weather)
             })
@@ -2344,7 +2336,7 @@ fn body_action(widget: Widget, state: &HomeState) -> Option<HomeAction> {
         Widget::Markets => Some(HomeAction::OpenDetail(Widget::Markets)),
         Widget::GitHubPullRequests | Widget::GitHubNotifications | Widget::GitHubRepositories => {
             if github_card_signed_out(widget, state) {
-                Some(HomeAction::OpenGitHubSettings)
+                Some(HomeAction::OpenWidgetConfig(WidgetRef::Native(widget)))
             } else {
                 Some(HomeAction::OpenDetail(widget))
             }
@@ -2435,6 +2427,11 @@ fn paint_grip(p: &egui::Painter, c: Pos2, color: Color32) {
             p.circle_filled(Pos2::new(c.x + dx, c.y + dy), 1.15, color);
         }
     }
+}
+
+/// Glyph used by the dedicated widget configuration screen header.
+pub(crate) fn paint_config_icon(p: &egui::Painter, widget: Widget, c: Pos2, color: Color32) {
+    paint_tile_icon(p, widget, c, color);
 }
 
 fn paint_tile_icon(p: &egui::Painter, widget: Widget, c: Pos2, color: Color32) {
@@ -2832,7 +2829,7 @@ fn draw_markets_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut Tile
             *action = Some(HomeAction::RetryMarkets);
         }
         if detail_button_at(ui, g, settings_rect, &settings_label, "markets-settings", false, &mut rec.detail_rows) {
-            *action = Some(HomeAction::OpenMarketsSettings);
+            *action = Some(HomeAction::OpenWidgetConfig(WidgetRef::Native(Widget::Markets)));
         }
         if !snapshot.stocks.is_empty() {
             detail_section(ui, g, &tr("Stocks"));
@@ -2876,7 +2873,7 @@ fn draw_markets_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut Tile
     if let Some(clicked) = detail_state_card(ui, g, icon, &message, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0) {
         match clicked.as_str() {
             "markets-refresh" => *action = Some(HomeAction::RetryMarkets),
-            "markets-settings" => *action = Some(HomeAction::OpenMarketsSettings),
+            "markets-settings" => *action = Some(HomeAction::OpenWidgetConfig(WidgetRef::Native(Widget::Markets))),
             _ => {}
         }
     }
@@ -3248,7 +3245,7 @@ fn draw_github_detail_card<T>(
         let actions = [StateAction::new(tr("GitHub settings").into_owned(), "github-settings", true)];
         let clicked = detail_state_card(ui, g, StateIcon::Lock, &message, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0);
         if clicked.as_deref() == Some("github-settings") {
-            *action = Some(HomeAction::OpenGitHubSettings);
+            *action = Some(HomeAction::OpenWidgetConfig(WidgetRef::Native(widget)));
         }
     };
     if card.signed_out() {
@@ -3264,7 +3261,7 @@ fn draw_github_detail_card<T>(
         let clicked = detail_state_card(ui, g, StateIcon::Error, &message, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0);
         match clicked.as_deref() {
             Some("github-retry") => *action = Some(HomeAction::RetryGitHub(kind)),
-            Some("github-settings") => *action = Some(HomeAction::OpenGitHubSettings),
+            Some("github-settings") => *action = Some(HomeAction::OpenWidgetConfig(WidgetRef::Native(widget))),
             _ => {}
         }
         return;
@@ -4726,7 +4723,7 @@ fn draw_weather_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut Tile
             }
         }
         if detail_button_at(ui, g, settings_rect, &settings_label, "weather-settings", false, &mut rec.detail_rows) {
-            *action = Some(HomeAction::OpenWeatherSettings);
+            *action = Some(HomeAction::OpenWidgetConfig(WidgetRef::Native(Widget::Weather)));
         }
 
         detail_section(ui, g, &tr("Next 24 hours"));
@@ -4815,7 +4812,7 @@ fn draw_weather_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut Tile
     if let Some(clicked) = detail_state_card(ui, g, icon, &message, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0) {
         match clicked.as_str() {
             "weather-retry" => *action = Some(HomeAction::RetryWeather),
-            "weather-settings" => *action = Some(HomeAction::OpenWeatherSettings),
+            "weather-settings" => *action = Some(HomeAction::OpenWidgetConfig(WidgetRef::Native(Widget::Weather))),
             _ => {}
         }
     }
@@ -5228,7 +5225,7 @@ fn draw_now_playing_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut 
             226.0,
         );
         if clicked.as_deref() == Some("media-settings") {
-            *action = Some(HomeAction::OpenMediaSettings);
+            *action = Some(HomeAction::OpenWidgetConfig(WidgetRef::Native(Widget::NowPlaying)));
         }
         return;
     }

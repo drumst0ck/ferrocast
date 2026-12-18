@@ -25,6 +25,7 @@ mod route;
 mod secrets;
 mod services;
 mod ui;
+mod widget_config;
 
 /// Process start, for the FERROCAST_PROFILE first-frame measurement.
 pub static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();

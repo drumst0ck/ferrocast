@@ -270,7 +270,10 @@ pub const ENTRIES: &[Entry] = &[
             "market",
             "stocks",
             "stock",
+            "symbols",
+            "tickers",
             "crypto",
+            "assets",
             "coins",
             "finance",
             "bolsa",
@@ -339,70 +342,6 @@ pub const ENTRIES: &[Entry] = &[
             "repositories",
             "repos",
             "repositorios",
-        ],
-    ),
-    e(1, "Weather city", &["weather", "forecast", "city", "location", "open-meteo", "temperature", "manual", "geocoding"]),
-    e(1, "Weather unit", &["weather", "temperature", "unit", "celsius", "fahrenheit", "degrees", "forecast"]),
-    e(
-        1,
-        "Markets settings",
-        &[
-            "markets",
-            "market",
-            "stocks",
-            "stock",
-            "crypto",
-            "cryptocurrency",
-            "coins",
-            "quotes",
-            "finance",
-            "yahoo",
-            "coingecko",
-            "settings",
-            "bolsa",
-            "acciones",
-            "cripto",
-            "criptomonedas",
-            "mercados",
-        ],
-    ),
-    e(
-        1,
-        "Stock symbols",
-        &[
-            "markets",
-            "stocks",
-            "stock",
-            "symbols",
-            "tickers",
-            "finance",
-            "yahoo",
-            "quotes",
-            "shares",
-            "bolsa",
-            "acciones",
-            "mercados",
-            "stock symbols",
-        ],
-    ),
-    e(
-        1,
-        "Crypto assets",
-        &[
-            "markets",
-            "crypto",
-            "cryptocurrency",
-            "coins",
-            "bitcoin",
-            "ethereum",
-            "solana",
-            "coingecko",
-            "assets",
-            "tickers",
-            "cripto",
-            "criptomonedas",
-            "mercados",
-            "crypto assets",
         ],
     ),
     // 2 Clipboard
@@ -745,8 +684,11 @@ mod tests {
             let hits = titles(q);
             assert!(hits.iter().any(|(tab, _)| *tab == 1), "{q:?} finds a launcher widget row: {hits:?}");
         }
-        assert!(titles("weather city").contains(&(1, "Weather city")));
-        assert!(titles("fahrenheit").contains(&(1, "Weather unit")));
+        for gone in ["Weather city", "Weather unit", "Markets settings", "Stock symbols", "Crypto assets"] {
+            assert!(!ENTRIES.iter().any(|e| e.title == gone), "inline widget setting {gone:?} is no longer indexed");
+        }
+        assert!(titles("weather city").iter().all(|(_, t)| *t != "Weather city"));
+        assert!(titles("fahrenheit").iter().all(|(_, t)| *t != "Weather unit"));
         with_language(Lang::Es, || {
             let es = crate::i18n::tr("Now Playing").to_string();
             assert_ne!(es, "Now Playing");
@@ -759,19 +701,18 @@ mod tests {
     fn the_markets_settings_are_searchable_in_english_and_spanish() {
         use crate::i18n::{with_language, Lang};
         let hits = titles("markets");
-        for want in ["Markets", "Markets settings", "Stock symbols", "Crypto assets"] {
-            assert!(hits.contains(&(1, want)), "`markets` finds {want:?}: {hits:?}");
+        assert!(hits.contains(&(1, "Markets")), "`markets` finds the Markets widget row: {hits:?}");
+        for gone in ["Markets settings", "Stock symbols", "Crypto assets"] {
+            assert!(!ENTRIES.iter().any(|e| e.title == gone), "{gone:?} is no longer a Settings row");
         }
-        assert!(titles("stocks").contains(&(1, "Stock symbols")));
-        assert!(titles("stock symbols").contains(&(1, "Stock symbols")));
-        assert!(titles("crypto").contains(&(1, "Crypto assets")));
-        assert!(titles("crypto assets").contains(&(1, "Crypto assets")));
+        assert!(titles("stocks").contains(&(1, "Markets")));
+        assert!(titles("stock symbols").contains(&(1, "Markets")));
+        assert!(titles("crypto").contains(&(1, "Markets")));
+        assert!(titles("crypto assets").contains(&(1, "Markets")));
         with_language(Lang::Es, || {
             let hits = titles("mercados");
-            for want in ["Markets", "Markets settings", "Stock symbols", "Crypto assets"] {
-                assert!(hits.contains(&(1, want)), "`mercados` finds {want:?} in Spanish: {hits:?}");
-            }
-            assert!(titles("cripto").contains(&(1, "Crypto assets")), "Spanish keyword finds crypto: {:?}", titles("cripto"));
+            assert!(hits.contains(&(1, "Markets")), "`mercados` finds the Markets row in Spanish: {hits:?}");
+            assert!(titles("cripto").contains(&(1, "Markets")), "Spanish keyword finds Markets: {:?}", titles("cripto"));
         });
     }
 
@@ -790,13 +731,12 @@ mod tests {
             "My Schedule",
             "Next Event",
             "Markets",
-            "Weather city",
-            "Weather unit",
-            "Markets settings",
-            "Stock symbols",
-            "Crypto assets",
         ] {
             assert!(widgets.contains(&want), "Widgets tab missing {want:?}: {widgets:?}");
+        }
+        for gone in ["Weather city", "Weather unit", "Markets settings", "Stock symbols", "Crypto assets"] {
+            assert!(!ENTRIES.iter().any(|e| e.tab == 1 && e.title == gone), "Widgets still indexes removed row {gone:?}");
+            assert!(!ENTRIES.iter().any(|e| e.title == gone), "removed row {gone:?} is indexed on another tab");
         }
         for moved in widgets {
             assert!(!ENTRIES.iter().any(|e| e.tab == 0 && e.title == moved), "{moved:?} is still indexed on General");

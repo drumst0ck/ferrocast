@@ -956,8 +956,7 @@ fn music_tile_respects_disabled_media_with_an_actionable_state() {
     assert!(hook.artwork.is_some(), "the music tile still keeps its artwork slot");
     let tile = hook.tiles.iter().find(|(w, _)| *w == Widget::NowPlaying).unwrap().1;
     click_compact(&mut app, tile.center());
-    assert!(matches!(app.view(), View::Settings));
-    assert_eq!(app.ctx.data(|d| d.get_temp::<usize>(Id::new("settings_tab"))), Some(0));
+    assert!(matches!(app.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::NowPlaying)));
     assert!(fx_taken().iter().all(|l| l != "np cmd PlayPause"), "no command is sent while disabled");
 
     let mut app = compact_app();
@@ -1004,7 +1003,7 @@ fn dots_menu_reorders_removes_and_opens_widget_settings() {
     click_compact(&mut app, dots_for(&hook, Widget::RecentCommand).center());
     assert!(matches!(app.view(), View::Root), "dots only open their menu");
     let texts = compact_texts(&mut app, vec![]);
-    for label in ["Open", "Move left", "Move right", "Hide widget", "Manage widgets…"] {
+    for label in ["Open", "Move left", "Move right", "Widget settings…", "Hide widget", "Manage widgets…"] {
         assert!(has_text(&texts, label), "missing `{label}`: {texts:?}");
     }
     let menu_hook = lw::hook(&app.ctx).unwrap();
@@ -1019,7 +1018,10 @@ fn dots_menu_reorders_removes_and_opens_widget_settings() {
     assert!(item("open").1, "Open is enabled when the recent command runs");
     assert!(!item("move_left").1, "first tile cannot move left");
     assert!(item("move_right").1);
-    assert!(!menu_hook.menu_items.iter().any(|(k, _, _)| k == "widget_settings"), "Recent command has no widget settings");
+    assert!(
+        menu_hook.menu_items.iter().any(|(k, _, enabled)| k == "widget_settings" && *enabled),
+        "every widget menu exposes its settings entry"
+    );
 
     // remove Activity
     let hook = lw::hook(&app.ctx).unwrap();
@@ -1219,15 +1221,33 @@ fn settings_row_rect(app: &App, title: &str) -> Option<Rect> {
 }
 
 fn reach_settings_row(app: &mut App, title: &str) -> Rect {
-    scroll_until(app, |app| {
+    render(app, vec![Event::PointerMoved(Pos2::new(500.0, 200.0))]);
+    for _ in 0..80 {
         render(app, vec![]);
-        settings_row_rect(app, title).map(|r| r.center())
-    })
-    .unwrap_or_else(|| panic!("settings row `{title}` is not reachable"));
-    for _ in 0..30 {
+        let Some(r) = settings_row_rect(app, title) else {
+            render(app, vec![]);
+            continue;
+        };
+        let cy = r.center().y;
+        if (80.0..ui::HEIGHT - 60.0).contains(&cy) {
+            for _ in 0..10 {
+                render(app, vec![]);
+            }
+            return settings_row_rect(app, title).expect("row after settling");
+        }
+        let delta = if cy < 80.0 { 90.0 } else { -90.0 };
+        render(
+            app,
+            vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, delta),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            }],
+        );
         render(app, vec![]);
     }
-    settings_row_rect(app, title).expect("row after settling")
+    panic!("settings row `{title}` is not reachable");
 }
 
 fn row_button_rect(app: &mut App, row_title: &str, label: &str) -> Rect {
@@ -1653,8 +1673,7 @@ fn now_playing_detail_has_three_controls_progress_and_ignores_pill_visibility() 
     assert!(has_text(&texts, "Enable in Settings"), "{texts:?}");
     let tile = lw::hook(&disabled.ctx).unwrap().tiles[0].1;
     click_compact(&mut disabled, tile.center());
-    assert!(matches!(disabled.view(), View::Settings));
-    assert_eq!(tab_of(&disabled), Some(0));
+    assert!(matches!(disabled.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::NowPlaying)));
 }
 
 #[test]
@@ -1665,8 +1684,7 @@ fn weather_states_are_actionable_and_detail_shows_current_and_24_hourly_rows() {
     assert!(has_text(&texts, "Set a city in Settings"), "{texts:?}");
     let tile = lw::hook(&app.ctx).unwrap().tiles[0].1;
     click_compact(&mut app, tile.center());
-    assert!(matches!(app.view(), View::Settings));
-    assert_eq!(tab_of(&app), Some(1));
+    assert!(matches!(app.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::Weather)));
 
     // Unresolved saved city asks to save it, and clicking opens Settings.
     let mut app = widget_app(Widgets::new([Widget::Weather]));
@@ -1737,28 +1755,26 @@ fn weather_settings_validate_resolve_persist_and_refetch_without_live_network() 
     app.bus.send(Msg::WeatherLoaded { request: 1, result: Ok(weather_fixture(1_700_000_000, TemperatureUnit::Celsius)) });
     app.drain();
 
-    // Settings renders the saved location chip and lets the user switch unit.
+    // The inline Weather form is gone from Settings → Widgets; its handlers stay available.
     settle(&mut app);
-    assert!(drawn_rows(&app).contains(&(1, "Weather city".to_string())), "Widgets draws Weather city");
-    let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
-    assert!(texts.contains(&"Location saved".to_string()), "{texts:?}");
-    let row = reach_settings_row(&mut app, "Weather unit");
-    let texts = render_texts(&mut app, vec![]);
-    let f = texts.iter().find(|(t, r)| t == "Fahrenheit" && row.expand(2.0).contains_rect(*r)).expect("Fahrenheit control").1;
-    click_at(&mut app, f.center());
+    let rows = drawn_rows(&app);
+    assert!(
+        !rows.iter().any(|(t, n)| *t == 1 && (n == "Weather city" || n == "Weather unit")),
+        "Widgets no longer draws the inline Weather form: {rows:?}"
+    );
+    let mut s = app.settings.clone();
+    s.weather.unit = TemperatureUnit::Fahrenheit;
+    app.commit_settings(s);
     app.flush_saves_now();
     let saved: Settings = app.store.load("settings.json");
     assert_eq!(saved.weather.unit, TemperatureUnit::Fahrenheit, "temperature unit persisted");
 
-    // Geocoding failure is shown as a validation state and never panics.
+    // Geocoding failure is a validation state and never panics.
     app.weather_save_city("Nowhere");
     let req = app.widget_runtime.weather.resolve_request;
     app.bus.send(Msg::WeatherResolved { request: req, city: "Nowhere".into(), result: Err(WeatherError::NoMatches) });
     app.drain();
     assert_eq!(app.widget_runtime.weather.resolve_error, Some(WeatherError::NoMatches));
-    settle(&mut app);
-    let texts: Vec<String> = render_texts(&mut app, vec![]).into_iter().map(|(t, _)| t).collect();
-    assert!(texts.contains(&"City not found".to_string()), "{texts:?}");
 
     // Empty city clears the persisted configuration.
     app.weather_save_city("   ");
@@ -2367,13 +2383,11 @@ fn settings_has_a_widgets_tab_with_only_widget_sections_and_general_keeps_non_wi
         "My Schedule",
         "Next Event",
         "Markets",
-        "Weather city",
-        "Weather unit",
-        "Markets settings",
-        "Stock symbols",
-        "Crypto assets",
     ] {
         assert!(rows.iter().any(|(t, n)| *t == 1 && n == title), "Widgets missing row `{title}`: {rows:?}");
+    }
+    for gone in ["Weather city", "Weather unit", "Markets settings", "Stock symbols", "Crypto assets"] {
+        assert!(!rows.iter().any(|(t, n)| *t == 1 && n == gone), "Widgets no longer draws inline option row `{gone}`: {rows:?}");
     }
     for title in ["Appearance", "Launcher hotkey", "Launch at login", "Drop wheel", "Now playing in the notch", "Sensitivity"] {
         assert!(!rows.iter().any(|(t, n)| *t == 1 && n == title), "Widgets draws non-widget row `{title}`: {rows:?}");
@@ -3467,22 +3481,21 @@ fn menu_open_matches_tile_body_actions_for_all_widgets() {
     click_menu_item(&mut app, "open");
     assert!(matches!(app.view(), View::Timers), "Open runs the recent command: {:?}", app.view_title());
 
-    // Now Playing: disabled media opens Settings; enabled media opens the detail sheet.
+    // Now Playing: disabled media opens its config screen; enabled media opens the detail sheet.
     let mut app = compact_app();
     open_widget_menu(&mut app, Widget::NowPlaying);
     click_menu_item(&mut app, "open");
-    assert!(matches!(app.view(), View::Settings));
-    assert_eq!(tab_of(&app), Some(0));
+    assert!(matches!(app.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::NowPlaying)));
     let mut app = playing_app(PlayState::Playing);
     open_widget_menu(&mut app, Widget::NowPlaying);
     click_menu_item(&mut app, "open");
     assert_eq!(lw::hook(&app.ctx).unwrap().detail, Some(Widget::NowPlaying));
 
-    // Weather: unconfigured opens Settings; configured opens the detail sheet.
+    // Weather: unconfigured opens its config screen; configured opens the detail sheet.
     let mut app = widget_app(Widgets::new([Widget::Weather]));
     open_widget_menu(&mut app, Widget::Weather);
     click_menu_item(&mut app, "open");
-    assert!(matches!(app.view(), View::Settings));
+    assert!(matches!(app.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::Weather)));
     let mut app = widget_app(Widgets::new([Widget::Weather]));
     app.settings.weather = madrid_config(TemperatureUnit::Celsius);
     app.widget_runtime.weather.weather = Some(weather_fixture(1_700_000_000, TemperatureUnit::Celsius));
@@ -3503,60 +3516,36 @@ fn menu_open_matches_tile_body_actions_for_all_widgets() {
 }
 
 #[test]
-fn widget_settings_menu_item_is_context_specific() {
-    // Weather settings.
-    let mut app = widget_app(Widgets::new([Widget::Weather]));
-    app.settings.weather = madrid_config(TemperatureUnit::Celsius);
-    app.widget_runtime.weather.weather = Some(weather_fixture(1_700_000_000, TemperatureUnit::Celsius));
-    open_widget_menu(&mut app, Widget::Weather);
-    assert!(menu_item(&app, "widget_settings").1);
-    click_menu_item(&mut app, "widget_settings");
-    assert!(matches!(app.view(), View::Settings));
-    assert_eq!(tab_of(&app), Some(1));
-
-    // Now Playing settings stay with the notch player on General.
-    let mut app = compact_app();
-    open_widget_menu(&mut app, Widget::NowPlaying);
-    assert!(menu_item(&app, "widget_settings").1);
-    click_menu_item(&mut app, "widget_settings");
-    assert!(matches!(app.view(), View::Settings));
-    assert_eq!(tab_of(&app), Some(0));
-
-    // Calendar widgets offer settings only while calendar access is not authorized.
-    for widget in [Widget::MySchedule, Widget::NextEvent] {
+fn every_widget_menu_exposes_settings_that_opens_its_config_screen() {
+    for widget in Widget::ALL {
         let mut app = widget_app(Widgets::new([widget]));
         app.widget_runtime.calendar.started = true;
         app.widget_runtime.calendar.status = Some(AccessStatus::NotDetermined);
         open_widget_menu(&mut app, widget);
-        assert!(lw::hook(&app.ctx).unwrap().menu_items.iter().any(|(k, _, e)| k == "widget_settings" && *e));
+        assert!(
+            lw::hook(&app.ctx).unwrap().menu_items.iter().any(|(k, _, e)| k == "widget_settings" && *e),
+            "{widget:?} exposes an enabled widget settings row"
+        );
         notion_io::take_opened();
         click_menu_item(&mut app, "widget_settings");
-        assert_eq!(notion_io::take_opened(), vec!["x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars".to_string()]);
-
-        let mut app = widget_app(Widgets::new([widget]));
-        app.widget_runtime.calendar.started = true;
-        app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
-        app.widget_runtime.calendar.events_loaded = true;
-        open_widget_menu(&mut app, widget);
         assert!(
-            !lw::hook(&app.ctx).unwrap().menu_items.iter().any(|(k, _, _)| k == "widget_settings"),
-            "authorized calendar omits settings"
+            matches!(app.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(widget)),
+            "{widget:?} settings opens its config screen: {:?}",
+            app.view_title()
         );
-    }
-
-    // Markets settings.
-    let mut app = widget_app(Widgets::new([Widget::Markets]));
-    open_widget_menu(&mut app, Widget::Markets);
-    assert!(menu_item(&app, "widget_settings").1);
-    click_menu_item(&mut app, "widget_settings");
-    assert!(matches!(app.view(), View::Settings));
-    assert_eq!(tab_of(&app), Some(1));
-
-    // Widgets without context-specific settings omit the row.
-    for widget in [Widget::RecentCommand, Widget::Activity, Widget::Notes, Widget::RecentChats] {
-        let mut app = widget_app(Widgets::new([widget]));
-        open_widget_menu(&mut app, widget);
-        assert!(!lw::hook(&app.ctx).unwrap().menu_items.iter().any(|(k, _, _)| k == "widget_settings"), "{widget:?} has no settings row");
+        assert_eq!(notion_io::take_opened(), Vec::<String>::new(), "the menu never opens a Settings tab or System Settings directly");
+        assert!(app.widget_runtime.detail.is_none(), "{widget:?}: stale detail state cleared");
+        assert_eq!(app.window_height(), ui::HEIGHT, "config screen uses the full window");
+        assert!(!app.compact_home(), "config screen is not the compact home");
+        // Esc returns to the root compact home.
+        let _ = render_compact(
+            &mut app,
+            vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }],
+        );
+        frame(&mut app);
+        assert!(matches!(app.view(), View::Root), "{widget:?}: Esc returns to root");
+        assert!(app.compact_home());
+        let _ = std::fs::remove_dir_all(&app.store.root);
     }
 }
 
@@ -3770,7 +3759,10 @@ fn weather_detail_hero_hourly_cards_settings_and_state_cards() {
     assert!(hook.detail_state.is_some(), "loading weather is a state card");
     assert!(has_detail_row(&loading, "weather-settings"));
     click_detail(&mut loading, "weather-settings");
-    assert!(matches!(loading.view(), View::Settings));
+    assert!(
+        matches!(loading.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::Weather)),
+        "weather detail settings opens the Weather config screen"
+    );
 
     let mut unconfigured = widget_app(Widgets::new([Widget::Weather]));
     unconfigured.settings.weather = WeatherConfig { city: "Nowhere".into(), location: None, unit: TemperatureUnit::Celsius };
@@ -3829,7 +3821,11 @@ fn now_playing_detail_hero_controls_and_state_cards() {
     assert!(!has_detail_row(&disabled, "play-pause"));
     assert!(has_detail_row(&disabled, "media-settings"));
     click_detail(&mut disabled, "media-settings");
-    assert!(matches!(disabled.view(), View::Settings));
+    assert!(
+        matches!(disabled.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::NowPlaying)),
+        "now playing detail settings opens the Now Playing config screen"
+    );
+    assert!(disabled.widget_runtime.detail.is_none());
 
     // Enabled with nothing playing keeps its empty state card and no transport controls.
     let mut idle = widget_app(Widgets::new([Widget::NowPlaying]));
@@ -4305,11 +4301,13 @@ fn markets_detail_shows_sections_quotes_refresh_settings_and_states() {
     assert_eq!(app.widget_runtime.markets.error, None);
     assert_eq!(app.widget_runtime.markets.last_attempt, None);
     assert!(app.widget_runtime.markets.snapshot.is_some(), "cached snapshot stays visible while refreshing");
-    // Settings opens Widgets and closes the detail.
+    // Settings opens the dedicated Markets configuration screen and closes the detail.
     app.widget_runtime.markets.error = Some(MarketsError::Offline);
     click_detail(&mut app, "markets-settings");
-    assert!(matches!(app.view(), View::Settings));
-    assert_eq!(tab_of(&app), Some(1));
+    assert!(
+        matches!(app.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::Markets)),
+        "markets detail settings opens the Markets config screen"
+    );
     assert_eq!(app.widget_runtime.detail, None);
 
     // A single non-empty category draws only its own section.
@@ -4344,8 +4342,7 @@ fn markets_loading_error_empty_states_have_retry_and_settings_affordances() {
     assert!(has_text(&compact_texts(&mut loading, vec![]), "Loading markets…"));
     assert!(has_detail_row(&loading, "markets-settings"));
     click_detail(&mut loading, "markets-settings");
-    assert!(matches!(loading.view(), View::Settings));
-    assert_eq!(tab_of(&loading), Some(1));
+    assert!(matches!(loading.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::Markets)));
 
     // Error tile: message + retry affordance clears the error/attempt.
     let mut error = widget_app(Widgets::new([Widget::Markets]));
@@ -4386,10 +4383,11 @@ fn markets_loading_error_empty_states_have_retry_and_settings_affordances() {
 fn markets_settings_validate_normalize_persist_reset_and_invalidate_runtime_without_network() {
     let mut app = settings_app(1, egui::ThemePreference::Dark);
     settle(&mut app);
-    assert!(drawn_rows(&app).contains(&(1, "Markets".to_string())), "Widgets draws the Markets widget row");
-    assert!(drawn_rows(&app).contains(&(1, "Markets settings".to_string())), "Widgets draws Markets settings");
-    assert!(drawn_rows(&app).contains(&(1, "Stock symbols".to_string())));
-    assert!(drawn_rows(&app).contains(&(1, "Crypto assets".to_string())));
+    let rows = drawn_rows(&app);
+    assert!(rows.contains(&(1, "Markets".to_string())), "Widgets draws the Markets widget row");
+    for gone in ["Markets settings", "Stock symbols", "Crypto assets"] {
+        assert!(!rows.iter().any(|(t, n)| *t == 1 && n == gone), "Widgets no longer draws `{gone}`: {rows:?}");
+    }
 
     // Invalid drafts change nothing and are kept as drafts for the user.
     let before = app.settings.clone();
@@ -4425,22 +4423,21 @@ fn markets_settings_validate_normalize_persist_reset_and_invalidate_runtime_with
     let saved: Settings = app.store.load("settings.json");
     assert_eq!(saved.markets, app.settings.markets, "normalized Markets config persisted to disk");
 
-    // UI Save uses the same path with drafts.
+    // The same save path handles a fresh draft pair.
     app.widget_runtime.markets_stocks_draft = Some("tsla nvda".into());
     app.widget_runtime.markets_crypto_draft = Some("btc".into());
-    settle(&mut app);
-    click_row_button(&mut app, "Markets settings", "Save");
+    assert!(app.markets_save_config("tsla nvda", "btc"));
     app.flush_saves_now();
     let saved: Settings = app.store.load("settings.json");
     assert_eq!(saved.markets, MarketsConfig { stocks: vec!["TSLA".into(), "NVDA".into()], crypto: vec!["bitcoin".into()] });
+    assert!(app.widget_runtime.markets_stocks_draft.is_none() && app.widget_runtime.markets_crypto_draft.is_none());
 
-    // UI Reset defaults restores defaults, persists and invalidates runtime.
+    // Reset defaults restores defaults, persists and invalidates runtime.
     app.widget_runtime.markets.snapshot = Some(markets_snapshot(now));
     app.widget_runtime.markets.error = Some(MarketsError::Offline);
     app.widget_runtime.markets.config_seen = Some(saved.markets.clone());
     app.widget_runtime.markets.last_attempt = Some(Instant::now());
-    settle(&mut app);
-    click_row_button(&mut app, "Markets settings", "Reset defaults");
+    app.markets_reset_defaults();
     app.flush_saves_now();
     let saved: Settings = app.store.load("settings.json");
     assert_eq!(saved.markets, MarketsConfig::default());
@@ -4526,13 +4523,8 @@ fn markets_settings_search_and_all_seven_languages_render_localized_strings() {
             let _ = render_compact(&mut app, vec![]);
             let _ = take_misses();
             let mut settings = widget_settings_app(Widgets::all());
-            settings.widget_runtime.markets_stocks_draft = Some("AAPL$".into());
-            settings.widget_runtime.markets_crypto_draft = Some("btc".into());
             settle(&mut settings);
-            for row in ["Markets settings", "Stock symbols", "Crypto assets"] {
-                reach_settings_row(&mut settings, row);
-                let _ = render_texts(&mut settings, vec![]);
-            }
+            let _ = render_texts(&mut settings, vec![]);
             let misses: Vec<String> = take_misses()
                 .into_iter()
                 .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian") && !m.starts_with("http"))
@@ -4552,37 +4544,19 @@ fn markets_settings_search_and_all_seven_languages_render_localized_strings() {
             assert!(texts.contains(&want), "Spanish detail missing `{want}`: {texts:?}");
         }
         let mut settings = widget_settings_app(Widgets::all());
-        settings.widget_runtime.markets_stocks_draft = Some("AAPL$".into());
-        settings.widget_runtime.markets_crypto_draft = Some("btc".into());
         settle(&mut settings);
-        let mut texts = Vec::new();
-        for row in ["Markets settings", "Stock symbols", "Crypto assets"] {
-            reach_settings_row(&mut settings, row);
-            texts.extend(render_texts(&mut settings, vec![]).into_iter().map(|(t, _)| t));
-        }
-        for key in [
-            "Markets",
-            "Markets settings",
-            "Stock symbols",
-            "Crypto assets",
-            "Configure stock symbols and crypto assets for the Markets widget.",
-            "Save",
-            "Reset defaults",
-            "Enter valid symbols: 1-6 per category",
-        ] {
+        reach_settings_row(&mut settings, "Markets");
+        let texts: Vec<String> = render_texts(&mut settings, vec![]).into_iter().map(|(t, _)| t).collect();
+        for key in ["Markets", "Configure…"] {
             let want = tr(key).into_owned();
             assert!(texts.contains(&want), "Spanish settings missing `{want}`: {texts:?}");
         }
     });
     let titles = result_titles(&searching(1, "markets"));
-    for want in ["Markets", "Markets settings", "Stock symbols", "Crypto assets"] {
-        assert!(titles.contains(&want.to_string()), "`markets` finds {want}: {titles:?}");
-    }
+    assert!(titles.contains(&"Markets".to_string()), "`markets` finds Markets: {titles:?}");
     with_language(Lang::Es, || {
         let titles = result_titles(&searching(1, "mercados"));
-        for want in ["Markets", "Markets settings", "Stock symbols", "Crypto assets"] {
-            assert!(titles.contains(&want.to_string()), "`mercados` finds {want} in Spanish: {titles:?}");
-        }
+        assert!(titles.contains(&"Markets".to_string()), "`mercados` finds Markets in Spanish: {titles:?}");
     });
 }
 
@@ -5255,24 +5229,25 @@ fn github_detail_lists_items_and_actions_open_copy_refresh_and_settings() {
     assert!(err.github.pull_requests.error.is_none());
     assert_eq!(lw::hook(&err.ctx).unwrap().detail, Some(Widget::GitHubPullRequests), "retry keeps detail open");
 
-    // Signed-out detail shows the actionable setup state and opens Settings → Integrations.
+    // Signed-out detail shows the actionable setup state and opens the GitHub config screen.
     let mut signed_out = widget_app(Widgets::new([Widget::GitHubRepositories]));
     signed_out.widget_runtime.detail = Some(Widget::GitHubRepositories);
     frame(&mut signed_out);
     assert!(has_text(&compact_texts(&mut signed_out, vec![]), GITHUB_SIGNED_OUT));
     assert!(has_detail_row(&signed_out, "github-settings"));
     click_detail(&mut signed_out, "github-settings");
-    assert!(matches!(signed_out.view(), View::Settings));
-    assert_eq!(tab_of(&signed_out), Some(draw::INTEGRATIONS_TAB));
+    assert!(
+        matches!(signed_out.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::GitHubRepositories)),
+        "GitHub detail settings opens the widget config screen"
+    );
     assert!(signed_out.widget_runtime.detail.is_none());
 
-    // Clicking a signed-out GitHub tile is actionable too.
+    // Clicking a signed-out GitHub tile opens its config screen too.
     let mut tile = widget_app(Widgets::new([Widget::GitHubPullRequests]));
     frame(&mut tile);
     let rect = tile_rect(&tile, Widget::GitHubPullRequests);
     click_compact(&mut tile, rect.center());
-    assert!(matches!(tile.view(), View::Settings));
-    assert_eq!(tab_of(&tile), Some(draw::INTEGRATIONS_TAB));
+    assert!(matches!(tile.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::GitHubPullRequests)));
 }
 
 #[test]
@@ -5701,7 +5676,7 @@ fn t10_display_states_loading_setup_error_missing_disabled_and_cached() {
     assert!(load.text(&texts, "Board Widget").is_some(), "manifest title on loading card: {texts:?}");
     assert!(load.text(&texts, "Loading…").is_some(), "loading state localized: {texts:?}");
 
-    // SetupRequired offers Configure and opens the extension prefs form.
+    // SetupRequired offers Configure and opens the dedicated extension widget config screen.
     let pkg_req = t10_pkg("board", "Board", r#","preferences":[{"name":"token","type":"password","title":"API token","required":true}]"#);
     let mut setup = ExtFixture::new("setup", &pkg_req, &[("board.js", "//")], "board");
     setup.app.ext_widgets_tick(now);
@@ -5709,10 +5684,11 @@ fn t10_display_states_loading_setup_error_missing_disabled_and_cached() {
     assert!(setup.text(&texts, "Setup required").is_some(), "setup required title: {texts:?}");
     let configure = setup.text(&texts, "Configure…").expect("Configure button");
     click_compact(&mut setup.app, configure.center());
-    assert!(matches!(setup.app.view(), View::Settings));
-    assert_eq!(tab_of(&setup.app), Some(9), "Configure opens Settings → Integrations");
-    let edit = setup.app.ext.prefs_edit().expect("prefs form opens");
-    assert!(edit.values.contains_key("token"), "required pref field present: {:?}", edit.values);
+    assert!(
+        matches!(setup.app.view(), View::WidgetConfig { reference } if *reference == setup.reference),
+        "Configure opens the extension widget config screen: {:?}",
+        setup.app.view_title()
+    );
 
     // Runtime error offers Retry / Show error; Retry relaunches.
     let mut err = ExtFixture::new("runtime-error", &pkg, &[("board.js", "//")], "board");
@@ -6252,6 +6228,394 @@ fn t10_extension_widget_host_strings_are_translated_and_rendered_in_every_langua
                 .collect();
             assert!(misses.is_empty(), "{lang:?} extension widget strings without translation: {misses:?}");
             let _ = std::fs::remove_dir_all(&f.app.store.root);
+        });
+    }
+}
+
+// ---- T2: dedicated per-widget configuration screens and Settings cleanup
+
+fn push_config(app: &mut App, reference: WidgetRef) {
+    if !matches!(app.view(), View::WidgetConfig { .. }) {
+        app.push(View::WidgetConfig { reference });
+    }
+    frame(app);
+    frame(app);
+}
+
+fn config_texts(app: &mut App) -> Vec<(String, Rect)> {
+    let _ = render_texts(app, vec![]);
+    render_texts(app, vec![])
+}
+
+fn scroll_config_to(app: &mut App, label: &str) -> Rect {
+    let body_top = 62.0;
+    let body_bottom = ui::HEIGHT - ui::FOOTER_H - 6.0;
+    for _ in 0..40 {
+        let texts = render_texts(app, vec![]);
+        if let Some(r) = texts
+            .iter()
+            .find(|(t, r)| t == label && r.center().y > body_top && r.center().y < body_bottom && r.center().x < ui::WIDTH - 20.0)
+            .map(|(_, r)| *r)
+        {
+            return r;
+        }
+        render(app, vec![Event::PointerMoved(Pos2::new(ui::WIDTH * 0.5, ui::HEIGHT * 0.5))]);
+        render(
+            app,
+            vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, -110.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        render(app, vec![]);
+    }
+    let texts = render_texts(app, vec![]);
+    panic!(
+        "no visible `{label}` on the config screen after scrolling: {:?}",
+        texts.iter().map(|(t, r)| (t.as_str(), *r)).collect::<Vec<_>>()
+    );
+}
+
+fn click_config_text(app: &mut App, label: &str) {
+    let r = scroll_config_to(app, label);
+    click_at(app, r.center());
+    frame(app);
+}
+
+#[test]
+fn t2_settings_widgets_rows_configure_opens_config_for_native_and_extension_and_hides_inline_forms() {
+    let mut app = widget_settings_app(Widgets::new([Widget::NowPlaying]));
+    settle(&mut app);
+    let rows = drawn_rows(&app);
+    for gone in ["Weather city", "Weather unit", "Markets settings", "Stock symbols", "Crypto assets"] {
+        assert!(!rows.iter().any(|(t, n)| *t == 1 && n == gone), "Widgets hides inline row `{gone}`: {rows:?}");
+    }
+    click_row_button(&mut app, "Now Playing", "Configure…");
+    frame(&mut app);
+    frame(&mut app);
+    assert!(
+        matches!(app.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::NowPlaying)),
+        "selected native row Configure opens its config screen: {:?}",
+        app.view_title()
+    );
+    // Esc returns to Settings → Widgets with the tab preserved.
+    let _ = render_compact(
+        &mut app,
+        vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }],
+    );
+    frame(&mut app);
+    frame(&mut app);
+    assert!(matches!(app.view(), View::Settings), "Esc pops back to Settings");
+    assert_eq!(tab_of(&app), Some(1), "the Widgets tab stays selected");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+
+    // Extension rows expose Configure… and open the new config view, not Integrations prefs.
+    let dir = ExtTestDir::new("t2settingscfg");
+    let body = t10_pkg("board", "Board", "");
+    let manifest = t10_manifest(&dir, &body, &[("board.js", "//")]);
+    let ext = WidgetRef::extension("ext", "board").unwrap();
+    let mut app = widget_settings_app(Widgets::new([WidgetRef::Native(Widget::NowPlaying), ext.clone()]));
+    app.settings.run_raycast_extensions = true;
+    app.ext.test_set_manifests(vec![manifest]);
+    settle(&mut app);
+    click_row_button(&mut app, "Tools · Board", "Configure…");
+    frame(&mut app);
+    frame(&mut app);
+    assert!(
+        matches!(app.view(), View::WidgetConfig { reference } if *reference == ext),
+        "selected extension row Configure opens its config screen: {:?}",
+        app.view_title()
+    );
+    let texts = config_texts(&mut app);
+    for want in ["Board", "Board card", "Tools · ext"] {
+        assert!(has_text(&texts, want), "extension config identity missing `{want}`: {texts:?}");
+    }
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t2_config_back_and_escape_pop_to_previous_settings_or_root() {
+    let mut app = widget_settings_app(Widgets::new([Widget::Notes]));
+    settle(&mut app);
+    click_row_button(&mut app, "Notes", "Configure…");
+    frame(&mut app);
+    frame(&mut app);
+    assert!(matches!(app.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::Notes)));
+    // Click the header's Back arrow.
+    let texts = config_texts(&mut app);
+    let back = texts.iter().find(|(t, _)| t == "←").map(|(_, r)| *r).expect("header back arrow");
+    click_at(&mut app, back.center());
+    frame(&mut app);
+    frame(&mut app);
+    assert!(matches!(app.view(), View::Settings), "Back arrow pops to Settings");
+    assert_eq!(tab_of(&app), Some(1));
+    assert!(!app.compact_home());
+
+    // Esc also returns to Settings, and then opening from the root returns to the compact home.
+    let _ = std::fs::remove_dir_all(&app.store.root);
+    let mut root = widget_app(Widgets::new([Widget::Notes]));
+    open_widget_menu(&mut root, Widget::Notes);
+    click_menu_item(&mut root, "widget_settings");
+    frame(&mut root);
+    frame(&mut root);
+    assert!(matches!(root.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::Notes)));
+    let texts = config_texts(&mut root);
+    let back = texts.iter().find(|(t, _)| t == "←").map(|(_, r)| *r).expect("header back arrow");
+    click_at(&mut root, back.center());
+    frame(&mut root);
+    frame(&mut root);
+    assert!(matches!(root.view(), View::Root), "Back from a home-opened config returns to root");
+    assert!(root.compact_home(), "compact home is only for Root");
+    let _ = std::fs::remove_dir_all(&root.store.root);
+}
+
+#[test]
+fn t2_config_card_width_add_remove_persist_and_respect_the_four_widget_cap() {
+    let mut app = widget_settings_app(Widgets::new([Widget::Notes]));
+    settle(&mut app);
+    click_row_button(&mut app, "Notes", "Configure…");
+    frame(&mut app);
+    frame(&mut app);
+    let initial = config_texts(&mut app);
+    assert!(has_text(&initial, "In launcher"), "selected widget shows its launcher state: {initial:?}");
+    let _ = scroll_config_to(&mut app, "Width");
+    let texts = config_texts(&mut app);
+    for want in ["Card", "Width", "Default", "3", "4", "6", "8", "9", "12"] {
+        assert!(has_text(&texts, want), "config Card section missing `{want}`: {texts:?}");
+    }
+    let _ = scroll_config_to(&mut app, "Remove");
+    let texts = config_texts(&mut app);
+    for want in ["Launcher", "Remove"] {
+        assert!(has_text(&texts, want), "config Card section missing `{want}`: {texts:?}");
+    }
+    assert!(!has_text(&texts, "Add"), "a selected widget offers Remove, not Add");
+
+    // Width override persists immediately under WidgetRef::key.
+    click_config_text(&mut app, "9");
+    assert_eq!(app.settings.launcher_widget_widths.get("notes"), Some(&9));
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.launcher_widget_widths.get("notes"), Some(&9), "width override saved to disk");
+
+    // Default clears the override and persists.
+    click_config_text(&mut app, "Default");
+    assert!(!app.settings.launcher_widget_widths.contains_key("notes"));
+    let saved: Settings = app.store.load("settings.json");
+    assert!(!saved.launcher_widget_widths.contains_key("notes"), "Default removes the saved override");
+
+    // Removing clears selection/interaction state and keeps the width override semantics.
+    click_config_text(&mut app, "9");
+    click_config_text(&mut app, "Remove");
+    assert!(!app.settings.launcher_widgets.contains(Widget::Notes));
+    assert_eq!(app.settings.launcher_widget_widths.get("notes"), Some(&9), "remove keeps width overrides like the launcher menu");
+    assert!(matches!(app.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::Notes)));
+    assert!(!lw::widget_interaction_active(&app.ctx), "remove clears widget interaction state");
+    let saved: Settings = app.store.load("settings.json");
+    assert!(!saved.launcher_widgets.contains(Widget::Notes), "removal saved to disk");
+    let _ = scroll_config_to(&mut app, "Add");
+    let texts = config_texts(&mut app);
+    assert!(has_text(&texts, "Add") && has_text(&texts, "Not in launcher"), "unselected screen offers Add: {texts:?}");
+
+    // Adding persists and keeps the override.
+    click_config_text(&mut app, "Add");
+    assert!(app.settings.launcher_widgets.contains(Widget::Notes));
+    assert_eq!(app.settings.launcher_widget_widths.get("notes"), Some(&9));
+    let saved: Settings = app.store.load("settings.json");
+    assert!(saved.launcher_widgets.contains(Widget::Notes));
+    assert!(!lw::widget_interaction_active(&app.ctx), "add clears widget interaction state");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+
+    // Full launcher: Add is disabled and the hint is shown; clicking it changes nothing.
+    let full = Widgets::new([Widget::RecentCommand, Widget::Activity, Widget::NowPlaying, Widget::Weather]);
+    let mut capped = widget_settings_app(full.clone());
+    settle(&mut capped);
+    push_config(&mut capped, WidgetRef::Native(Widget::Notes));
+    let _ = scroll_config_to(&mut capped, "Add");
+    let texts = config_texts(&mut capped);
+    assert!(has_text(&texts, "Add"), "full screen still draws the disabled Add button: {texts:?}");
+    assert!(
+        has_text(&texts, "The launcher is full (4 widgets). Remove one before adding this one."),
+        "full launcher hint is drawn: {texts:?}"
+    );
+    click_config_text(&mut capped, "Add");
+    assert_eq!(capped.settings.launcher_widgets.as_slice(), full.as_slice(), "fifth widget is rejected at the cap");
+    let _ = std::fs::remove_dir_all(&capped.store.root);
+}
+
+#[test]
+fn t2_static_widget_config_screens_show_info_in_both_themes_and_no_fake_options() {
+    for dark in [true, false] {
+        for (widget, want) in [
+            (Widget::RecentCommand, vec!["Timers"]),
+            (Widget::Activity, vec!["1 of 7 days"]),
+            (Widget::Notes, vec!["Pinned note", "Recent note"]),
+            (Widget::RecentChats, vec!["Newer chat"]),
+        ] {
+            let mut app = rich_widget_app(Widgets::new([widget]), dark);
+            app.settings.launcher_widgets = Widgets::new([widget]);
+            push_config(&mut app, WidgetRef::Native(widget));
+            let texts = config_texts(&mut app);
+            assert!(has_text(&texts, "Overview"), "dark={dark} {widget:?}: missing Overview: {texts:?}");
+            let row_label = if widget == Widget::Notes { "Pinned" } else { "Current" };
+            assert!(has_text(&texts, row_label), "dark={dark} {widget:?}: missing info row `{row_label}`: {texts:?}");
+            for w in want {
+                assert!(has_text(&texts, w), "dark={dark} {widget:?}: missing info `{w}`: {texts:?}");
+            }
+            assert!(!has_text(&texts, "Save") && !has_text(&texts, "Reset defaults"), "static screens have no fake options");
+            let _ = scroll_config_to(&mut app, "Width");
+            let scrolled = config_texts(&mut app);
+            for w in ["Card", "Width", "Default"] {
+                assert!(has_text(&scrolled, w), "dark={dark} {widget:?}: missing `{w}`: {scrolled:?}");
+            }
+            for (t, r) in texts.iter().chain(scrolled.iter()) {
+                assert!(r.min.x >= -0.5 && r.max.x <= ui::WIDTH + 0.5, "dark={dark} {widget:?}: text `{t}` clips horizontally: {r:?}");
+                assert!(r.width() > 0.0 && r.height() > 0.0, "dark={dark} {widget:?}: text `{t}` has zero size");
+            }
+            let _ = std::fs::remove_dir_all(&app.store.root);
+        }
+    }
+}
+
+#[test]
+fn t2_config_screen_scrolls_tall_static_content_and_keeps_controls_usable() {
+    let mut app = widget_settings_app(Widgets::new([Widget::Notes]));
+    let mut notes = Vec::new();
+    for i in 0..5 {
+        notes.push(note_fixture(
+            &format!("p{i}"),
+            &format!("Pinned note number {i} with a long title that wraps cleanly inside the overview card"),
+            10 + i as i64,
+            Some(i as i64 + 1),
+        ));
+        notes.push(note_fixture(
+            &format!("r{i}"),
+            &format!("Recent note number {i} with another long title that wraps without clipping anything"),
+            200 + i as i64,
+            None,
+        ));
+    }
+    app.notes = notes;
+    settle(&mut app);
+    push_config(&mut app, WidgetRef::Native(Widget::Notes));
+    let texts = config_texts(&mut app);
+    for (t, r) in &texts {
+        assert!(r.min.x >= -0.5 && r.max.x <= ui::WIDTH + 0.5, "text `{t}` clips horizontally: {r:?}");
+    }
+    let body_bottom = ui::HEIGHT - ui::FOOTER_H;
+    // The tall overview pushes the Card controls below the fold; scrolling reaches them.
+    let _ = scroll_config_to(&mut app, "Width");
+    let texts = config_texts(&mut app);
+    for (t, r) in &texts {
+        assert!(r.min.x >= -0.5 && r.max.x <= ui::WIDTH + 0.5, "scrolled text `{t}` clips horizontally: {r:?}");
+    }
+    let width_label = texts.iter().find(|(t, _)| t == "Width").map(|(_, r)| *r).expect("Width label visible after scroll");
+    let default_rect = texts.iter().find(|(t, _)| t == "Default").map(|(_, r)| *r).expect("Default visible after scroll");
+    assert!(default_rect.center().y < body_bottom, "controls are scrolled inside the content area: {default_rect:?}");
+    assert!(!width_label.intersects(default_rect), "width label and control do not overlap: {width_label:?} vs {default_rect:?}");
+    let six = scroll_config_to(&mut app, "6");
+    click_at(&mut app, six.center());
+    frame(&mut app);
+    assert_eq!(app.settings.launcher_widget_widths.get("notes"), Some(&6), "scrolled width control remains clickable");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t2_extension_config_screen_shows_manifest_identity_and_missing_extension_degrades_gracefully() {
+    let pkg = t10_pkg("board", "Board", "");
+    let mut f = ExtFixture::new("t2config", &pkg, &[("board.js", "//")], "board");
+    f.app.settings.launcher_widgets = Widgets::new([f.reference.clone()]);
+    let now = Instant::now();
+    f.app.ext_widgets_tick(now);
+    // Every extension card menu offers Configure… and opens its config screen.
+    open_widget_menu(&mut f.app, f.reference.clone());
+    assert!(menu_item(&f.app, "widget_settings").1, "extension menu exposes Configure…");
+    click_menu_item(&mut f.app, "widget_settings");
+    frame(&mut f.app);
+    frame(&mut f.app);
+    assert!(matches!(f.app.view(), View::WidgetConfig { reference } if *reference == f.reference));
+    let texts = config_texts(&mut f.app);
+    for want in ["Board", "Board card", "Tools · ext", "Extension", "State"] {
+        assert!(has_text(&texts, want), "extension config missing `{want}`: {texts:?}");
+    }
+    let _ = scroll_config_to(&mut f.app, "Remove");
+    let texts = config_texts(&mut f.app);
+    for want in ["Card", "Width", "Default", "Remove"] {
+        assert!(has_text(&texts, want), "extension config missing `{want}`: {texts:?}");
+    }
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+
+    // Missing/disabled selected extension still opens its config screen gracefully and can be removed.
+    let mut missing = ExtFixture::new("t2missing", &pkg, &[("board.js", "//")], "board");
+    missing.app.ext.test_set_manifests(vec![]);
+    missing.app.ext_widgets_tick(now);
+    let _ = missing.render();
+    open_widget_menu(&mut missing.app, missing.reference.clone());
+    assert!(menu_item(&missing.app, "widget_settings").1, "missing extension menu still exposes Configure…");
+    click_menu_item(&mut missing.app, "widget_settings");
+    frame(&mut missing.app);
+    frame(&mut missing.app);
+    assert!(matches!(missing.app.view(), View::WidgetConfig { reference } if *reference == missing.reference));
+    let texts = config_texts(&mut missing.app);
+    assert!(has_text(&texts, "Extension") && has_text(&texts, "State"), "missing extension identity rows shown: {texts:?}");
+    let _ = scroll_config_to(&mut missing.app, "Remove");
+    let texts = config_texts(&mut missing.app);
+    assert!(has_text(&texts, "Remove"), "missing selected extension can be removed from its config screen: {texts:?}");
+    click_config_text(&mut missing.app, "Remove");
+    assert!(missing.app.settings.launcher_widgets.is_empty(), "missing extension removed");
+    let _ = std::fs::remove_dir_all(&missing.app.store.root);
+}
+
+#[test]
+fn t2_widget_config_strings_are_translated_in_every_language() {
+    use ferrocast_core::i18n::{take_misses, tr_in, with_language, Lang};
+    const KEYS: &[&str] = &[
+        "Widget settings",
+        "Overview",
+        "Current",
+        "State",
+        "Extension",
+        "No extra options yet.",
+        "Card",
+        "Launcher",
+        "Choose how many grid units the card takes. Default follows the number of cards in the row.",
+        "Show this card in the compact launcher. Up to four widgets can be shown at once.",
+        "The launcher is full (4 widgets). Remove one before adding this one.",
+        "In launcher",
+        "Not in launcher",
+        "The card runs the command you used most recently.",
+        "The ring shows the days you used Ferrocast in the last 7 days.",
+        "The card shows pinned notes first, then your recently edited notes.",
+        "The card shows your most recent Ask AI conversations.",
+    ];
+    for lang in Lang::ALL {
+        for key in KEYS {
+            let translated = tr_in(key, lang);
+            if lang == Lang::En {
+                assert_eq!(translated.as_ref(), *key, "English source key");
+            } else {
+                assert_ne!(translated.as_ref(), *key, "{lang:?} missing {key:?}");
+            }
+        }
+    }
+    for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
+        with_language(lang, || {
+            let _ = take_misses();
+            for widget in Widget::ALL {
+                let mut app = widget_app(Widgets::new([widget]));
+                push_config(&mut app, WidgetRef::Native(widget));
+                let texts = config_texts(&mut app);
+                let card = tr("Card").into_owned();
+                let default = tr("Default").into_owned();
+                assert!(has_text(&texts, &card), "{lang:?} {widget:?}: localized Card section missing");
+                assert!(has_text(&texts, &default), "{lang:?} {widget:?}: localized Default option missing");
+                let _ = std::fs::remove_dir_all(&app.store.root);
+            }
+            let misses: Vec<String> = take_misses()
+                .into_iter()
+                .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian") && !m.starts_with("http"))
+                .collect();
+            assert!(misses.is_empty(), "{lang:?} widget config strings without translation: {misses:?}");
         });
     }
 }
