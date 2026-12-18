@@ -6,6 +6,8 @@ Each entry is one bullet under a `###` category (`Added`, `Changed`, `Fixed`, `R
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-18
+
 ### Added
 - **Widget configuration screens**: every widget opens its own full-size configuration screen inside the launcher window from the card's … menu (**Widget settings…** on built-in cards, **Configure…** on extension cards), **Configure…** in Settings → Widgets and the settings actions in detail sheets, with **Back** or Esc returning to the previous view. Each screen shows the widget icon, description and status, a generic **Card** section (width default, 3, 4, 6, 8, 9 or 12 units and add/remove under the four-widget cap) and the widget's own options: searchable stock/ETF and crypto lists with a custom-symbol fallback, 6-per-category/at-least-one limits, Save and Reset defaults for Markets; searchable major-city list, custom city, Celsius/Fahrenheit and retry states for Weather; Keychain/GitHub CLI account status, masked token Save/Clear and Refresh/Retry for the GitHub widgets; calendar permission and Connect/Refresh/Open System Settings actions for My Schedule and Next Event; the **Now playing in the notch** switch moved from Settings → General; and typed extension widget preferences with merge-preserving Save. (docs: /docs/launcher/widgets/) #launcher #extensions
 
