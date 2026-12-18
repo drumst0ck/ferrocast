@@ -8455,7 +8455,10 @@ fn sd4_scrambled_quiet() -> Settings {
 
 #[test]
 fn sd4_the_reset_table_names_exact_stored_fields() {
-    let d = sd4_json(&Settings::default());
+    // `launcher_widget_widths` is deliberately omitted from serialized defaults while empty; give
+    // the default map its stored `{}` shape so the reset-table check still requires the field.
+    let mut d = sd4_json(&Settings::default());
+    d.entry("launcher_widget_widths".to_string()).or_insert_with(|| serde_json::json!({}));
     let sc = sd4_json(&sd4_scrambled());
     let mut seen = std::collections::HashSet::new();
     assert_eq!(
