@@ -1770,6 +1770,16 @@ impl App {
         self.ext_widgets_tick(Instant::now());
     }
 
+    /// Persist the Now Playing option from its widget configuration screen and apply it at once.
+    pub(crate) fn set_now_playing_enabled(&mut self, enabled: bool) {
+        if self.settings.now_playing == enabled {
+            return;
+        }
+        let mut s = self.settings.clone();
+        s.now_playing = enabled;
+        self.commit_settings(s);
+    }
+
     /// Start or stop the notch player to match the setting; a no-op while it already does.
     /// Nothing runs while the setting is off: no helper process, no thread, no panel.
     fn sync_now_playing(&mut self) {
@@ -2365,16 +2375,9 @@ impl App {
                     (self.fx.np_command)(cmd);
                 }
             }
-            HomeAction::OpenMediaSettings => {
-                // The Now Playing widget's setting is "Now playing in the notch" on General.
-                launcher_widgets::clear_widget_interaction(&self.ctx);
-                self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 0usize));
-                self.widget_runtime.detail = None;
-                self.push(View::Settings);
-            }
             HomeAction::OpenWidgetConfig(reference) => self.open_widget_config(reference),
-            HomeAction::OpenWidgetsSettings | HomeAction::OpenWeatherSettings | HomeAction::OpenMarketsSettings => {
-                // Widget management, weather and markets configuration live on the Widgets tab.
+            HomeAction::OpenWidgetsSettings => {
+                // Widget management lives on the Widgets tab; per-widget options live in their own screens.
                 launcher_widgets::clear_widget_interaction(&self.ctx);
                 self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), draw::WIDGETS_TAB));
                 self.widget_runtime.detail = None;
@@ -2496,12 +2499,6 @@ impl App {
             }
             HomeAction::RetryGitHub(kind) => {
                 let _ = self.retry_github(kind, Instant::now());
-            }
-            HomeAction::OpenGitHubSettings => {
-                launcher_widgets::clear_widget_interaction(&self.ctx);
-                self.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), draw::INTEGRATIONS_TAB));
-                self.widget_runtime.detail = None;
-                self.push(View::Settings);
             }
             HomeAction::OpenGitHubUrl(url) => {
                 if let Some(safe) = github_safe_url(&url) {

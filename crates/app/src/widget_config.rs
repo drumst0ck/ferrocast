@@ -8,6 +8,7 @@
 use crate::app::launcher_widgets;
 use crate::ui::Palette;
 use egui::{Align2, Color32, FontId, Id, Pos2, Sense, Stroke, StrokeKind, Ui, Vec2};
+use ferrocast_core::calendar::{AccessStatus, CalendarError};
 use ferrocast_core::i18n::{language, tr, trf, Lang};
 use ferrocast_core::widgets::{MarketsConfig, TemperatureUnit, WeatherConfig, Widget, WidgetRef, WIDGET_WIDTHS};
 
@@ -30,6 +31,33 @@ pub enum WidgetConfigAction {
     WeatherSetUnit(TemperatureUnit),
     /// Retry the last weather resolution or forecast fetch.
     WeatherRetry,
+    /// Save the trimmed GitHub token through the existing Keychain handler.
+    GitHubSaveToken(String),
+    /// Clear the stored GitHub token through the existing Keychain handler.
+    GitHubClearToken,
+    /// Force a refresh of the widget's GitHub source.
+    GitHubRefresh,
+    /// Retry the widget's GitHub source after an error.
+    GitHubRetry,
+    /// Request calendar access through the existing prompt-capable connect handler.
+    CalendarConnect,
+    /// Re-query calendar status through the existing retry handler.
+    CalendarRetry,
+    /// Open the macOS Calendar privacy pane.
+    CalendarOpenSettings,
+    /// Refresh authorized calendar events through the existing handler.
+    CalendarRefresh,
+    /// Persist the Now Playing option and apply it immediately.
+    NowPlayingSetEnabled(bool),
+}
+
+/// Semantic tone of a configuration screen status label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusTone {
+    Ok,
+    Warn,
+    Error,
+    Neutral,
 }
 
 /// Per-widget body content prepared outside the drawing layer.
@@ -37,8 +65,21 @@ pub enum WidgetConfigAction {
 pub enum WidgetConfigBody {
     /// Static widgets (Recent command, Activity, Notes, Recent chats): read-only status rows.
     Static { rows: Vec<(String, String)>, hint: String },
-    /// Neutral summary used by the remaining specialized screens until their own forms arrive.
-    Specialized { summary: String },
+    /// GitHub account/connection panel plus the widget's cached data summary and actions.
+    GitHub {
+        has_token: bool,
+        tone: StatusTone,
+        status: String,
+        status_detail: String,
+        summary: String,
+        hint: Option<String>,
+        can_refresh: bool,
+        can_retry: bool,
+    },
+    /// Calendar permission/connection status, explanation, summary and actions.
+    Calendar { status: Option<AccessStatus>, error: Option<CalendarError>, loading: bool, summary: String },
+    /// Now Playing widget option, current media status and current track.
+    NowPlaying { enabled: bool, status: String, track: Option<String> },
     /// Searchable stock/crypto picker with a local draft until Save or Reset defaults.
     Markets { saved: MarketsConfig, loading: bool, error: Option<ferrocast_core::widgets::MarketsError>, has_snapshot: bool },
     /// Searchable city picker, unit control and existing resolve/fetch status.
@@ -80,11 +121,16 @@ fn weather_state_id(key: &str) -> Id {
     Id::new(("widget-config-weather-state", key))
 }
 
+fn github_state_id(key: &str) -> Id {
+    Id::new(("widget-config-github-state", key))
+}
+
 /// Clear local draft/search UI state for one widget when its config screen opens or closes.
 pub(crate) fn clear_ui_state(ctx: &egui::Context, reference_key: &str) {
     ctx.data_mut(|d| {
         d.remove::<MarketsUiState>(markets_state_id(reference_key));
         d.remove::<WeatherUiState>(weather_state_id(reference_key));
+        d.remove::<GitHubUiState>(github_state_id(reference_key));
     });
 }
 
@@ -151,6 +197,11 @@ struct WeatherUiState {
     query: String,
     custom: String,
     feedback: Option<ferrocast_core::weather::WeatherError>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct GitHubUiState {
+    token: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -301,19 +352,6 @@ fn draw_static_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo) {
     if !hint.trim().is_empty() {
         body_text(ui, hint, 11.5, pal.sub_strong);
     }
-}
-
-fn draw_placeholder_body(ui: &mut Ui, pal: &Palette, summary: &str, action: &mut Option<WidgetConfigAction>) {
-    let _ = action;
-    section_heading(ui, pal, &tr("Widget options"));
-    card(ui, pal, |ui| {
-        if !summary.trim().is_empty() {
-            body_text(ui, &tr("Current"), 11.5, pal.sub_strong);
-            body_text(ui, summary, 13.5, pal.text);
-            divider(ui, pal);
-        }
-        body_text(ui, &tr("No extra options yet."), 12.0, pal.sub_strong);
-    });
 }
 
 fn text_field(ui: &mut Ui, pal: &Palette, text: &mut String, width: f32, hint: &str, id: Id) -> egui::Response {
@@ -851,31 +889,324 @@ fn draw_weather_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, action
     ui.ctx().data_mut(|d| d.insert_temp(state_key, state));
 }
 
-/// T4 seam: replace with GitHub account connection, token and refresh actions.
+fn status_badge(ui: &mut Ui, pal: &Palette, tone: StatusTone, label: &str) {
+    let dark = pal.text.r() > 128;
+    let color = match (tone, dark) {
+        (StatusTone::Ok, true) => Color32::from_rgb(89, 212, 153),
+        (StatusTone::Ok, false) => Color32::from_rgb(10, 96, 56),
+        (StatusTone::Warn, true) => Color32::from_rgb(240, 184, 76),
+        (StatusTone::Warn, false) => Color32::from_rgb(122, 74, 0),
+        (StatusTone::Error, true) => Color32::from_rgb(255, 140, 140),
+        (StatusTone::Error, false) => Color32::from_rgb(164, 26, 26),
+        (StatusTone::Neutral, _) => pal.sub_strong,
+    };
+    let font = FontId::proportional(12.0);
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), color);
+    let (r, _) = ui.allocate_exact_size(Vec2::new(galley.size().x + 30.0, 22.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(r, 11.0, color.gamma_multiply(0.16));
+    p.circle_filled(Pos2::new(r.min.x + 11.0, r.center().y), 3.0, color);
+    p.galley(Pos2::new(r.min.x + 20.0, r.center().y - galley.size().y / 2.0), galley, color);
+}
+
+fn password_field(ui: &mut Ui, pal: &Palette, text: &mut String, width: f32, hint: &str, id: Id) -> egui::Response {
+    let fill = pal.lift(1.6);
+    let radius = egui::CornerRadius::same(8);
+    let r = ui
+        .scope(|ui| {
+            ui.spacing_mut().interact_size.y = 28.0;
+            let v = ui.visuals_mut();
+            v.text_edit_bg_color = Some(fill);
+            v.selection.stroke = Stroke::new(1.0, pal.accent);
+            for (w, f, line) in [
+                (&mut v.widgets.inactive, fill, pal.border),
+                (&mut v.widgets.hovered, pal.lift(2.4), pal.border.gamma_multiply(2.2)),
+                (&mut v.widgets.active, pal.lift(2.4), pal.accent),
+                (&mut v.widgets.open, pal.lift(2.4), pal.border.gamma_multiply(2.2)),
+            ] {
+                w.weak_bg_fill = f;
+                w.bg_fill = f;
+                w.bg_stroke = Stroke::new(1.0, line);
+                w.corner_radius = radius;
+                w.expansion = 0.0;
+                w.fg_stroke.color = pal.text;
+            }
+            ui.add(
+                egui::TextEdit::singleline(text)
+                    .id(id)
+                    .password(true)
+                    .desired_width(width.max(120.0))
+                    .font(FontId::proportional(12.5))
+                    .hint_text(egui::RichText::new(hint).color(pal.sub_strong))
+                    .margin(egui::Margin::symmetric(8, 5))
+                    .min_size(Vec2::new(0.0, 28.0))
+                    .vertical_align(egui::Align::Center),
+            )
+        })
+        .inner;
+    if r.has_focus() {
+        ui.painter().rect_stroke(r.rect.expand(1.0), 9.0, Stroke::new(2.0, pal.accent.gamma_multiply(0.7)), StrokeKind::Outside);
+    }
+    r
+}
+
 fn draw_github_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, action: &mut Option<WidgetConfigAction>) {
-    let summary = match &info.body {
-        WidgetConfigBody::Specialized { summary } => summary.as_str(),
-        _ => "",
+    let WidgetConfigBody::GitHub { has_token, tone, status, status_detail, summary, hint, can_refresh, can_retry } = &info.body else {
+        return;
     };
-    draw_placeholder_body(ui, pal, summary, action);
+    let reference_key = info.reference.key();
+    let state_key = github_state_id(&reference_key);
+    let mut state = ui.ctx().data(|d| d.get_temp::<GitHubUiState>(state_key)).unwrap_or_default();
+
+    section_heading(ui, pal, &tr("GitHub account"));
+    card(ui, pal, |ui| {
+        status_badge(ui, pal, *tone, status);
+        body_text(ui, status_detail, 11.5, pal.sub_strong);
+        divider(ui, pal);
+        body_text(ui, &tr("GitHub token"), 13.5, pal.text);
+        let desc = if *has_token {
+            "A GitHub token is stored in the Keychain. Enter a new one to replace it, or use Clear token to remove it."
+        } else {
+            "Stored in the macOS Keychain, never in a file. Without a saved token, Ferrocast uses gh auth token."
+        };
+        body_text(ui, &tr(desc), 11.5, pal.sub_strong);
+        let field_w = ui.available_width();
+        let field_id = Id::new(("widget-config-github-token", reference_key.clone()));
+        let hint = if *has_token { "••••••••" } else { "ghp_…" };
+        password_field(ui, pal, &mut state.token, field_w, hint, field_id);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if button(ui, pal, &tr("Save token"), false, ButtonStyle::Primary, ButtonStyle::Secondary, true) {
+                let token = state.token.trim().to_string();
+                state.token.clear();
+                *action = Some(WidgetConfigAction::GitHubSaveToken(token));
+            }
+            if button(ui, pal, &tr("Clear token"), false, ButtonStyle::Secondary, ButtonStyle::Secondary, true) {
+                state.token.clear();
+                *action = Some(WidgetConfigAction::GitHubClearToken);
+            }
+        });
+        body_text(
+            ui,
+            &tr("Token scopes: repo and notifications. Without a saved token, Ferrocast uses gh auth token."),
+            11.5,
+            pal.sub_strong,
+        );
+    });
+
+    section_heading(ui, pal, &tr("Overview"));
+    card(ui, pal, |ui| {
+        body_text(ui, &tr("Current"), 11.5, pal.sub_strong);
+        body_text(ui, summary, 13.5, pal.text);
+        if let Some(text) = hint {
+            body_text(ui, text, 11.5, pal.accent_text);
+        }
+        if *can_refresh || *can_retry {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if *can_refresh && button(ui, pal, &tr("Refresh"), false, ButtonStyle::Primary, ButtonStyle::Secondary, true) {
+                    *action = Some(WidgetConfigAction::GitHubRefresh);
+                }
+                if *can_retry && button(ui, pal, &tr("Retry"), false, ButtonStyle::Primary, ButtonStyle::Secondary, true) {
+                    *action = Some(WidgetConfigAction::GitHubRetry);
+                }
+            });
+        }
+    });
+    ui.ctx().data_mut(|d| d.insert_temp(state_key, state));
 }
 
-/// T4 seam: replace with calendar permission status and Connect/Retry/System Settings actions.
 fn draw_calendar_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, action: &mut Option<WidgetConfigAction>) {
-    let summary = match &info.body {
-        WidgetConfigBody::Specialized { summary } => summary.as_str(),
-        _ => "",
-    };
-    draw_placeholder_body(ui, pal, summary, action);
+    let WidgetConfigBody::Calendar { status, error, loading, summary } = &info.body else { return };
+    let (tone, label, desc, can_connect, can_retry, can_settings, can_refresh): (StatusTone, String, &'static str, bool, bool, bool, bool) =
+        if let Some(err) = error {
+            match err {
+                CalendarError::Unavailable => (
+                    StatusTone::Warn,
+                    tr("Calendar is not available on this Mac").into_owned(),
+                    "This Mac does not provide calendar access to Ferrocast.",
+                    false,
+                    true,
+                    true,
+                    false,
+                ),
+                CalendarError::Other(_) => (
+                    StatusTone::Error,
+                    tr("Could not read calendars").into_owned(),
+                    "Try again or check System Settings.",
+                    false,
+                    true,
+                    false,
+                    false,
+                ),
+            }
+        } else if *loading || status.is_none() {
+            (StatusTone::Neutral, tr("Loading…").into_owned(), "Checking calendar access…", false, false, false, false)
+        } else {
+            match status.unwrap() {
+                AccessStatus::Authorized => (
+                    StatusTone::Ok,
+                    tr("Ready").into_owned(),
+                    "Ferrocast reads your calendars on this Mac to show your schedule.",
+                    false,
+                    false,
+                    false,
+                    true,
+                ),
+                AccessStatus::NotDetermined => (
+                    StatusTone::Neutral,
+                    tr("Calendar access not requested").into_owned(),
+                    "Allow Ferrocast to read your calendars to show upcoming events",
+                    true,
+                    false,
+                    false,
+                    false,
+                ),
+                AccessStatus::Denied => (
+                    StatusTone::Warn,
+                    tr("Calendar access is denied").into_owned(),
+                    "Allow calendar access in System Settings, then try again.",
+                    false,
+                    true,
+                    true,
+                    false,
+                ),
+                AccessStatus::Restricted => (
+                    StatusTone::Warn,
+                    tr("Calendar access is restricted on this Mac").into_owned(),
+                    "Calendar access is controlled by this Mac's restrictions.",
+                    false,
+                    false,
+                    true,
+                    false,
+                ),
+                AccessStatus::Unavailable => (
+                    StatusTone::Warn,
+                    tr("Calendar is not available on this Mac").into_owned(),
+                    "This Mac does not provide calendar access to Ferrocast.",
+                    false,
+                    false,
+                    true,
+                    false,
+                ),
+                AccessStatus::Error => (
+                    StatusTone::Error,
+                    tr("Could not read calendars").into_owned(),
+                    "Try again or check System Settings.",
+                    false,
+                    true,
+                    false,
+                    false,
+                ),
+            }
+        };
+
+    section_heading(ui, pal, &tr("Calendar access"));
+    card(ui, pal, |ui| {
+        status_badge(ui, pal, tone, &label);
+        body_text(ui, &tr(desc), 11.5, pal.sub_strong);
+        if can_connect || can_retry || can_settings || can_refresh {
+            divider(ui, pal);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                if can_connect && button(ui, pal, &tr("Connect Calendar"), false, ButtonStyle::Primary, ButtonStyle::Secondary, true) {
+                    *action = Some(WidgetConfigAction::CalendarConnect);
+                }
+                if can_retry && button(ui, pal, &tr("Retry"), false, ButtonStyle::Primary, ButtonStyle::Secondary, true) {
+                    *action = Some(WidgetConfigAction::CalendarRetry);
+                }
+                if can_refresh && button(ui, pal, &tr("Refresh"), false, ButtonStyle::Primary, ButtonStyle::Secondary, true) {
+                    *action = Some(WidgetConfigAction::CalendarRefresh);
+                }
+                if can_settings && button(ui, pal, &tr("Open System Settings"), false, ButtonStyle::Secondary, ButtonStyle::Secondary, true)
+                {
+                    *action = Some(WidgetConfigAction::CalendarOpenSettings);
+                }
+            });
+        }
+    });
+
+    if !summary.trim().is_empty() {
+        section_heading(ui, pal, &tr("Overview"));
+        card(ui, pal, |ui| {
+            body_text(ui, &tr("Current"), 11.5, pal.sub_strong);
+            body_text(ui, summary, 13.5, pal.text);
+        });
+    }
 }
 
-/// T4 seam: replace with the Now Playing widget option and actions.
-fn draw_now_playing_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, action: &mut Option<WidgetConfigAction>) {
-    let summary = match &info.body {
-        WidgetConfigBody::Specialized { summary } => summary.as_str(),
-        _ => "",
+fn switch(ui: &mut Ui, pal: &Palette, on: bool, accessible: &str) -> bool {
+    let label = if on { tr("On") } else { tr("Off") };
+    let font = FontId::proportional(11.5);
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), pal.text);
+    let w = (galley.size().x + 26.0).max(54.0);
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let accessible = format!("{accessible} {label}");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, accessible.clone()));
+    let hot = resp.hovered() || resp.is_pointer_button_down_on() || resp.has_focus();
+    let (fill, ink, rim) = if on {
+        (if hot { pal.accent.gamma_multiply(1.12) } else { pal.accent }, pal.on_accent, pal.accent)
+    } else {
+        (if hot { pal.lift(2.2) } else { pal.lift(1.4) }, pal.sub_strong, pal.border)
     };
-    draw_placeholder_body(ui, pal, summary, action);
+    let p = ui.painter();
+    p.rect_filled(r, 14.0, fill);
+    p.rect_stroke(r, 14.0, Stroke::new(1.0, rim), StrokeKind::Inside);
+    if resp.has_focus() {
+        p.rect_stroke(r.expand(1.0), 15.0, Stroke::new(2.0, pal.accent.gamma_multiply(0.7)), StrokeKind::Outside);
+    }
+    p.galley(Pos2::new(r.center().x - galley.size().x / 2.0, r.center().y - galley.size().y / 2.0), galley, ink);
+    resp.clicked()
+}
+
+fn draw_now_playing_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, action: &mut Option<WidgetConfigAction>) {
+    let WidgetConfigBody::NowPlaying { enabled, status, track } = &info.body else { return };
+    section_heading(ui, pal, &tr("Widget options"));
+    card(ui, pal, |ui| {
+        let mut toggled = false;
+        ui.horizontal_top(|ui| {
+            let sw_w = 66.0;
+            let text_w = (ui.available_width() - sw_w - 12.0).max(140.0);
+            ui.vertical(|ui| {
+                ui.set_width(text_w);
+                body_text(ui, &tr("Now playing in the notch"), 13.5, pal.text);
+                body_text(
+                    ui,
+                    &tr(
+                        "Shows what is playing on your Mac (browser, Spotify, Music, Podcasts, VLC…) in a pill at the notch. Hover it to open the player. Off by default.",
+                    ),
+                    11.5,
+                    pal.sub_strong,
+                );
+            });
+            toggled = switch(ui, pal, *enabled, &tr("Now playing in the notch"));
+        });
+        if toggled {
+            *action = Some(WidgetConfigAction::NowPlayingSetEnabled(!*enabled));
+        }
+        divider(ui, pal);
+        body_text(
+            ui,
+            &tr(
+                "Shows any app that reports to macOS Now Playing. It uses an open-source helper that runs through macOS's own perl and needs no permission; it may stop working after a macOS update. The pill hides while nothing plays and when an app is full screen.",
+            ),
+            11.5,
+            pal.sub_strong,
+        );
+    });
+
+    section_heading(ui, pal, &tr("Overview"));
+    card(ui, pal, |ui| {
+        body_text(ui, &tr("Current"), 11.5, pal.sub_strong);
+        body_text(ui, status, 13.5, pal.text);
+        if let Some(title) = track {
+            body_text(ui, title, 13.5, pal.text);
+        }
+        if !*enabled {
+            body_text(ui, &tr("Turn it on to use the Now Playing widget and the notch player."), 11.5, pal.sub_strong);
+        }
+    });
 }
 
 /// T5 seam: replace with the extension preference form, save-merge and Reload actions.

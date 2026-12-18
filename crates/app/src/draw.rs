@@ -7544,18 +7544,7 @@ impl App {
         } else {
             false
         };
-        let has_github = if tab == INTEGRATIONS_TAB {
-            match ctx.data(|d| d.get_temp::<bool>(Id::new("github_has_token"))) {
-                Some(v) => v,
-                None => {
-                    let v = crate::secrets::github_stored_token().is_some();
-                    ctx.data_mut(|d| d.insert_temp(Id::new("github_has_token"), v));
-                    v
-                }
-            }
-        } else {
-            false
-        };
+        let has_github = tab == INTEGRATIONS_TAB && cached_github_has_token(&ctx);
         let notion_rows: Vec<(String, &'static str)> = self
             .notion
             .results
@@ -7943,19 +7932,6 @@ impl App {
                             );
                             row(ui, pal, "Menu bar icon", "A small icon to open Ferrocast with the mouse.", |ui| toggle(ui, pal, &mut s.show_menu_bar_icon));
                         });
-                        ui.add_space(14.0);
-                        section(ui, pal, "Notch player");
-                        group(ui, pal, |ui| {
-                            row(
-                                ui,
-                                pal,
-                                "Now playing in the notch",
-                                "Shows what is playing on your Mac (browser, Spotify, Music, Podcasts, VLC…) in a pill at the notch. Hover it to open the player. Off by default.",
-                                |ui| toggle(ui, pal, &mut s.now_playing),
-                            );
-                        });
-                        ui.add_space(10.0);
-                        note(ui, pal, NOW_PLAYING_NOTE);
                         ui.add_space(14.0);
                         section(ui, pal, "Updates");
                         group(ui, pal, |ui| {
@@ -9575,64 +9551,134 @@ impl App {
                         )
                     }
                     Widget::GitHubPullRequests | Widget::GitHubNotifications | Widget::GitHubRepositories => {
+                        use crate::widget_config::StatusTone;
+                        use ferrocast_core::github::GitHubError;
                         let runtime = self.github_runtime();
-                        let (data, error, loading, source) = match widget {
+                        let has_token = cached_github_has_token(&self.ctx);
+                        let (kind, status, status_detail) = github_status(runtime, has_token);
+                        let tone = match kind {
+                            StatusKind::Ok => StatusTone::Ok,
+                            StatusKind::Warn => StatusTone::Warn,
+                            StatusKind::Error => StatusTone::Error,
+                            StatusKind::Neutral => StatusTone::Neutral,
+                        };
+                        let (data_count, error, loading, source) = match widget {
                             Widget::GitHubPullRequests => (
-                                runtime.pull_requests.data.is_some(),
-                                runtime.pull_requests.error.is_some(),
+                                runtime.pull_requests.data.as_ref().map(|page| page.total_count as usize),
+                                runtime.pull_requests.error.clone(),
                                 runtime.pull_requests.loading,
                                 runtime.pull_requests.token_source,
                             ),
                             Widget::GitHubNotifications => (
-                                runtime.notifications.data.is_some(),
-                                runtime.notifications.error.is_some(),
+                                runtime.notifications.data.as_ref().map(Vec::len),
+                                runtime.notifications.error.clone(),
                                 runtime.notifications.loading,
                                 runtime.notifications.token_source,
                             ),
                             _ => (
-                                runtime.repositories.data.is_some(),
-                                runtime.repositories.error.is_some(),
+                                runtime.repositories.data.as_ref().map(Vec::len),
+                                runtime.repositories.error.clone(),
                                 runtime.repositories.loading,
                                 runtime.repositories.token_source,
                             ),
                         };
-                        let signed_out = !data && !error && !loading && source == crate::secrets::GitHubTokenSource::None;
-                        let summary = if signed_out {
-                            tr("Not signed in").into_owned()
-                        } else if loading && !data && !error {
-                            tr("Loading…").into_owned()
+                        let signed_out = matches!(error, Some(GitHubError::Unauthorized))
+                            || (data_count.is_none() && error.is_none() && !loading && source == crate::secrets::GitHubTokenSource::None);
+                        let (summary, hint, can_refresh, can_retry) = if signed_out {
+                            (
+                                tr("Sign in to GitHub to load this widget. Save a token above or run gh auth login.").into_owned(),
+                                None,
+                                false,
+                                false,
+                            )
+                        } else if let Some(err) = error {
+                            (crate::github_ctl::error_message(&err), None, false, true)
+                        } else if loading && data_count.is_none() {
+                            (tr(launcher_widgets::github_widget_loading_key(*widget)).into_owned(), None, false, false)
+                        } else if let Some(count) = data_count {
+                            let summary = if count == 0 {
+                                tr(launcher_widgets::github_widget_empty_key(*widget)).into_owned()
+                            } else {
+                                match widget {
+                                    Widget::GitHubPullRequests => trn("{n} open pull request", "{n} open pull requests", count as u64),
+                                    Widget::GitHubNotifications => trn("{n} unread notification", "{n} unread notifications", count as u64),
+                                    _ => trn("{n} recently updated repository", "{n} recently updated repositories", count as u64),
+                                }
+                            };
+                            let hint = loading.then(|| tr("Loading…").into_owned());
+                            (summary, hint, !loading, false)
                         } else {
-                            tr("Ready").into_owned()
+                            (tr("No data yet").into_owned(), None, !loading, false)
                         };
-                        (summary.clone(), WidgetConfigBody::Specialized { summary })
+                        let subtitle = if signed_out { tr("Not signed in").into_owned() } else { summary.clone() };
+                        (
+                            subtitle,
+                            WidgetConfigBody::GitHub { has_token, tone, status, status_detail, summary, hint, can_refresh, can_retry },
+                        )
                     }
                     Widget::MySchedule | Widget::NextEvent => {
                         use ferrocast_core::calendar::AccessStatus;
-                        let summary = match self.widget_runtime.calendar.status {
-                            None => tr("Loading…").into_owned(),
-                            Some(AccessStatus::Authorized) => tr("Ready").into_owned(),
-                            Some(AccessStatus::Denied) => tr("Calendar access is denied").into_owned(),
-                            Some(AccessStatus::Restricted) => tr("Calendar access is restricted on this Mac").into_owned(),
-                            Some(AccessStatus::Unavailable) => tr("Calendar is not available on this Mac").into_owned(),
-                            Some(AccessStatus::NotDetermined) | Some(AccessStatus::Error) => String::new(),
+                        let c = &self.widget_runtime.calendar;
+                        let summary = match c.status {
+                            Some(AccessStatus::Authorized) if c.events_loaded => {
+                                if *widget == Widget::MySchedule {
+                                    let n = c.events.iter().filter(|e| e.end > now).count();
+                                    if n == 0 {
+                                        tr("No upcoming events").into_owned()
+                                    } else {
+                                        trn("{n} upcoming event", "{n} upcoming events", n as u64)
+                                    }
+                                } else {
+                                    match ferrocast_core::calendar::next_event(&c.events, now) {
+                                        Some(e) if !e.title.trim().is_empty() => e.title.trim().to_string(),
+                                        _ => tr("No upcoming events").into_owned(),
+                                    }
+                                }
+                            }
+                            Some(AccessStatus::Authorized) => tr("Loading…").into_owned(),
+                            _ => String::new(),
                         };
-                        (summary.clone(), WidgetConfigBody::Specialized { summary })
-                    }
-                    Widget::NowPlaying => {
-                        let summary = if !self.settings.now_playing {
-                            tr("Enable in Settings").into_owned()
-                        } else if let Some(media) =
-                            ferrocast_core::widgets::media(&self.now_playing, ferrocast_core::nowplaying::mono_secs())
-                        {
-                            if !media.title.trim().is_empty() {
-                                media.title.trim().to_string()
-                            } else {
-                                tr("Now playing").into_owned()
+                        let subtitle = if let Some(err) = &c.error {
+                            match err {
+                                ferrocast_core::calendar::CalendarError::Unavailable => {
+                                    tr("Calendar is not available on this Mac").into_owned()
+                                }
+                                ferrocast_core::calendar::CalendarError::Other(_) => tr("Could not read calendars").into_owned(),
                             }
                         } else {
-                            tr("Nothing playing").into_owned()
+                            match c.status {
+                                None => tr("Loading…").into_owned(),
+                                Some(AccessStatus::Authorized) => tr("Ready").into_owned(),
+                                Some(AccessStatus::Denied) => tr("Calendar access is denied").into_owned(),
+                                Some(AccessStatus::Restricted) => tr("Calendar access is restricted on this Mac").into_owned(),
+                                Some(AccessStatus::Unavailable) => tr("Calendar is not available on this Mac").into_owned(),
+                                Some(AccessStatus::NotDetermined) => tr("Calendar access not requested").into_owned(),
+                                Some(AccessStatus::Error) => tr("Could not read calendars").into_owned(),
+                            }
                         };
-                        (summary.clone(), WidgetConfigBody::Specialized { summary })
+                        (
+                            subtitle,
+                            WidgetConfigBody::Calendar { status: c.status, error: c.error.clone(), loading: c.status_loading, summary },
+                        )
+                    }
+                    Widget::NowPlaying => {
+                        let enabled = self.settings.now_playing;
+                        let media = if enabled {
+                            ferrocast_core::widgets::media(&self.now_playing, ferrocast_core::nowplaying::mono_secs())
+                        } else {
+                            None
+                        };
+                        let (status, track) = if !enabled {
+                            (tr("Not enabled").into_owned(), None)
+                        } else if let Some(m) = &media {
+                            let state =
+                                if m.state == ferrocast_core::nowplaying::PlayState::Playing { tr("Playing") } else { tr("Paused") };
+                            let track = (!m.title.trim().is_empty()).then(|| m.title.trim().to_string());
+                            (state.into_owned(), track)
+                        } else {
+                            (tr("Nothing playing").into_owned(), None)
+                        };
+                        (status.clone(), WidgetConfigBody::NowPlaying { enabled, status, track })
                     }
                 };
                 WidgetConfigInfo {
@@ -9736,6 +9782,24 @@ impl App {
                 A::WeatherSaveCity(city) => self.weather_save_city(&city),
                 A::WeatherSetUnit(unit) => self.weather_set_unit(unit),
                 A::WeatherRetry => self.weather_retry(),
+                A::GitHubSaveToken(token) => self.github_save_token(&token),
+                A::GitHubClearToken => {
+                    let _ = self.github_clear_token();
+                }
+                A::GitHubRefresh => {
+                    if let Some(kind) = reference.as_native().and_then(launcher_widgets::github_source_kind) {
+                        let _ = self.refresh_github(kind, Instant::now());
+                    }
+                }
+                A::GitHubRetry => {
+                    if let Some(kind) = reference.as_native().and_then(launcher_widgets::github_source_kind) {
+                        let _ = self.retry_github(kind, Instant::now());
+                    }
+                }
+                A::CalendarConnect => self.apply_home_action(launcher_widgets::HomeAction::ConnectCalendar),
+                A::CalendarRetry | A::CalendarRefresh => self.apply_home_action(launcher_widgets::HomeAction::RetryCalendar),
+                A::CalendarOpenSettings => self.apply_home_action(launcher_widgets::HomeAction::OpenCalendarSettings),
+                A::NowPlayingSetEnabled(enabled) => self.set_now_playing_enabled(enabled),
             }
             ui.ctx().request_repaint();
         }
@@ -9756,7 +9820,7 @@ fn launcher_widget_description(widget: ferrocast_core::widgets::Widget) -> &'sta
         Widget::NowPlaying => "Shows what is playing with previous, play/pause and next. Needs Now playing in the notch.",
         Widget::Notes => "Shows pinned and recent notes sorted by when they were edited.",
         Widget::RecentChats => "Shows your most recent Ask AI conversations.",
-        Widget::Weather => "Current temperature and the next 24 hours for a city you set in Settings.",
+        Widget::Weather => "Current temperature and the next 24 hours for a city you set in its widget settings.",
         Widget::MySchedule => "Upcoming calendar events, grouped by day.",
         Widget::NextEvent => "Your next or ongoing calendar event with its time and meeting link.",
         Widget::Markets => "Shows a few stock and crypto quotes with daily change and sparklines.",
@@ -11573,6 +11637,19 @@ fn status_color(pal: &Palette, kind: StatusKind) -> Color32 {
     }
 }
 
+/// Cached "a GitHub token is stored" answer shared by Settings and the GitHub widget screens so
+/// Keychain is only queried on a cache miss, never every frame. Saving/clearing updates the cache.
+fn cached_github_has_token(ctx: &Context) -> bool {
+    match ctx.data(|d| d.get_temp::<bool>(Id::new("github_has_token"))) {
+        Some(v) => v,
+        None => {
+            let v = crate::secrets::github_stored_token().is_some();
+            ctx.data_mut(|d| d.insert_temp(Id::new("github_has_token"), v));
+            v
+        }
+    }
+}
+
 /// Status chip, compact label and description for the GitHub account row.
 fn github_status(runtime: &crate::github_ctl::GitHubRuntime, has_token: bool) -> (StatusKind, String, String) {
     if let Some(error) = &runtime.viewer.error {
@@ -11581,6 +11658,9 @@ fn github_status(runtime: &crate::github_ctl::GitHubRuntime, has_token: bool) ->
             ferrocast_core::github::GitHubError::Forbidden { .. } => (StatusKind::Error, "Missing permissions"),
             _ => (StatusKind::Error, "Connection error"),
         };
+        if matches!(error, ferrocast_core::github::GitHubError::Unauthorized) {
+            return (kind, trf(key, &[]), tr("Save a token below or sign in with the GitHub CLI.").into_owned());
+        }
         return (kind, trf(key, &[]), crate::github_ctl::error_message(error));
     }
     if let Some(viewer) = &runtime.viewer.data {
@@ -11677,9 +11757,6 @@ fn empty_state(ui: &mut Ui, pal: &Palette, tab: usize, title: &str, line: &str, 
     });
     clicked
 }
-
-/// Under the notch player setting: what it shows and how.
-const NOW_PLAYING_NOTE: &str = "Shows any app that reports to macOS Now Playing. It uses an open-source helper that runs through macOS's own perl and needs no permission; it may stop working after a macOS update. The pill hides while nothing plays and when an app is full screen.";
 
 /// Toast shown after "Reset this tab"; the footer turns its "Undo" into a link.
 pub(crate) const RESET_TOAST: &str = "Tab reset · Undo";

@@ -59,27 +59,6 @@ pub const ENTRIES: &[Entry] = &[
     e(0, "Actions wheel key", &["modifier", "option", "drag", "copy", "move", "airdrop"]),
     e(0, "Enter on Finder selection", &["return", "rename", "finder", "convert", "accessibility"]),
     e(0, "Menu bar icon", &["tray", "status bar", "restart", "mouse"]),
-    e(
-        0,
-        "Now playing in the notch",
-        &[
-            "music",
-            "spotify",
-            "apple music",
-            "player",
-            "song",
-            "track",
-            "media",
-            "pill",
-            "notch",
-            "island",
-            "now playing",
-            "browser",
-            "youtube",
-            "podcast",
-            "play pause",
-        ],
-    ),
     e(0, "Check for updates automatically", &["update", "github", "upgrade", "version", "privacy", "network"]),
     e(0, "Install updates", &["update", "automatic", "ask first", "release notes", "upgrade"]),
     e(0, "Version", &["update", "check now", "release", "about", "install", "upgrade"]),
@@ -148,6 +127,7 @@ pub const ENTRIES: &[Entry] = &[
             "song",
             "track",
             "media",
+            "notch",
             "now playing",
             "play",
             "pause",
@@ -743,6 +723,8 @@ mod tests {
         }
         assert!(ENTRIES.iter().any(|e| e.tab == 0 && e.title == "Appearance"));
         assert!(ENTRIES.iter().any(|e| e.tab == 0 && e.title == "Launch at login"));
+        assert!(!ENTRIES.iter().any(|e| e.title == "Now playing in the notch"), "the moved NowPlaying option is gone from the index");
+        assert!(titles("notch").contains(&(1, "Now Playing")), "`notch` finds the Now Playing widget row: {:?}", titles("notch"));
     }
 
     #[test]

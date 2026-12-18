@@ -309,14 +309,8 @@ pub enum HomeAction {
     PlayPause,
     PreviousTrack,
     NextTrack,
-    #[allow(dead_code)]
-    OpenMediaSettings,
     OpenWidgetsSettings,
-    #[allow(dead_code)]
-    OpenWeatherSettings,
     RetryWeather,
-    #[allow(dead_code)]
-    OpenMarketsSettings,
     RetryMarkets,
     ConnectCalendar,
     RetryCalendar,
@@ -333,9 +327,6 @@ pub enum HomeAction {
     ResizeWidget(WidgetRef, u8),
     /// Retry or refresh one GitHub data source.
     RetryGitHub(GitHubSourceKind),
-    /// Open Settings → Integrations on the GitHub token section.
-    #[allow(dead_code)]
-    OpenGitHubSettings,
     /// Open a GitHub item URL in the default browser.
     OpenGitHubUrl(String),
     /// Copy a GitHub item URL to the clipboard.
@@ -2091,7 +2082,7 @@ fn draw_tile(
         )
         .on_hover_cursor(if state.edit { egui::CursorIcon::Grab } else { egui::CursorIcon::PointingHand });
     let tile_resp =
-        if native == Some(Widget::NowPlaying) && !state.media_enabled { tile_resp.on_hover_text(tr("Open Settings")) } else { tile_resp };
+        if native == Some(Widget::NowPlaying) && !state.media_enabled { tile_resp.on_hover_text(tr("Widget settings")) } else { tile_resp };
     let hot = tile_resp.hovered() || tile_resp.is_pointer_button_down_on();
     let tile_painter = ui.painter().with_clip_rect(rect);
     let mut tile_ui = ui.new_child(UiBuilder::new().max_rect(rect));
@@ -2884,7 +2875,7 @@ fn draw_markets_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut Tile
 const GITHUB_CARD_ROWS: usize = 3;
 const GITHUB_DETAIL_LIMIT: usize = 20;
 
-fn github_widget_loading_key(widget: Widget) -> &'static str {
+pub(crate) fn github_widget_loading_key(widget: Widget) -> &'static str {
     match widget {
         Widget::GitHubPullRequests => "Loading GitHub pull requests…",
         Widget::GitHubNotifications => "Loading GitHub notifications…",
@@ -2893,7 +2884,7 @@ fn github_widget_loading_key(widget: Widget) -> &'static str {
     }
 }
 
-fn github_widget_empty_key(widget: Widget) -> &'static str {
+pub(crate) fn github_widget_empty_key(widget: Widget) -> &'static str {
     match widget {
         Widget::GitHubPullRequests => "No open pull requests",
         Widget::GitHubNotifications => "No unread notifications",
@@ -3014,7 +3005,7 @@ fn draw_github_card<T>(
             rect,
             widget,
             StateIcon::Lock,
-            &tr("Sign in to GitHub in Settings → Integrations"),
+            &tr("Sign in to GitHub in this widget's settings"),
             None,
             interactive,
         );
@@ -3073,7 +3064,7 @@ fn draw_github_card<T>(
         rect,
         widget,
         StateIcon::Lock,
-        &tr("Sign in to GitHub in Settings → Integrations"),
+        &tr("Sign in to GitHub in this widget's settings"),
         None,
         interactive,
     )
@@ -3241,7 +3232,7 @@ fn draw_github_detail_card<T>(
     action: &mut Option<HomeAction>,
 ) {
     let signed_out_card = |ui: &mut Ui, rec: &mut TileRecords, action: &mut Option<HomeAction>| {
-        let message = tr("Sign in to GitHub in Settings → Integrations").into_owned();
+        let message = tr("Sign in to GitHub in this widget's settings").into_owned();
         let actions = [StateAction::new(tr("GitHub settings").into_owned(), "github-settings", true)];
         let clicked = detail_state_card(ui, g, StateIcon::Lock, &message, &actions, &mut rec.detail_rows, &mut rec.detail_state, 226.0);
         if clicked.as_deref() == Some("github-settings") {
@@ -3459,7 +3450,7 @@ fn draw_now_playing_tile(
     let p = ui.painter();
     if disabled {
         let font = FontId::proportional(12.5);
-        let shown = elide_text(p, &tr("Enable in Settings"), font.clone(), meta_w);
+        let shown = elide_text(p, &tr("Widget settings"), font.clone(), meta_w);
         p.text(Pos2::new(meta_x, c.min.y + 22.0), Align2::LEFT_CENTER, shown, font, g.accent_text);
         return None;
     }
@@ -3790,11 +3781,11 @@ fn draw_weather_tile(ui: &Ui, g: &Glass, rect: Rect, state: &HomeState, rec: &mu
         p.text(Pos2::new(c.min.x, c.center().y), Align2::LEFT_CENTER, shown, font, g.accent_text);
     } else if !w.city.trim().is_empty() && !w.configured {
         let font = FontId::proportional(12.5);
-        let shown = elide_text(p, &tr("Save the city in Settings"), font.clone(), c.width());
+        let shown = elide_text(p, &tr("Save the city in this widget's settings"), font.clone(), c.width());
         p.text(Pos2::new(c.min.x, c.center().y), Align2::LEFT_CENTER, shown, font, g.accent_text);
     } else {
         let font = FontId::proportional(12.5);
-        let shown = elide_text(p, &tr("Set a city in Settings"), font.clone(), c.width());
+        let shown = elide_text(p, &tr("Set a city in this widget's settings"), font.clone(), c.width());
         p.text(Pos2::new(c.min.x, c.center().y), Align2::LEFT_CENTER, shown, font, g.accent_text);
     }
 }
@@ -4799,13 +4790,13 @@ fn draw_weather_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut Tile
     } else if !w.city.trim().is_empty() && !w.configured {
         (
             StateIcon::Weather,
-            tr("Save the city in Settings to load the weather").into_owned(),
+            tr("Save the city in this widget's settings to load the weather").into_owned(),
             vec![StateAction::new(tr("Weather settings").into_owned(), "weather-settings", false)],
         )
     } else {
         (
             StateIcon::Weather,
-            tr("Set a city in Settings to see the weather").into_owned(),
+            tr("Set a city in this widget's settings to see the weather").into_owned(),
             vec![StateAction::new(tr("Weather settings").into_owned(), "weather-settings", false)],
         )
     };
@@ -5212,8 +5203,8 @@ fn paint_album_fallback(p: &egui::Painter, rect: Rect, g: &Glass) {
 
 fn draw_now_playing_detail(ui: &mut Ui, g: &Glass, state: &HomeState, rec: &mut TileRecords, action: &mut Option<HomeAction>) {
     if !state.media_enabled {
-        let message = tr("Enable Now playing in Settings to control the track here").into_owned();
-        let button = tr("Open Settings").into_owned();
+        let message = tr("Enable Now playing in this widget's settings to control the track here").into_owned();
+        let button = tr("Widget settings").into_owned();
         let clicked = detail_state_card(
             ui,
             g,
@@ -5463,7 +5454,7 @@ pub fn weather_error_text(e: WeatherError) -> String {
 
 pub fn markets_error_key(e: MarketsError) -> &'static str {
     match e {
-        MarketsError::InvalidConfig => "Check stock and crypto symbols in Settings",
+        MarketsError::InvalidConfig => "Check stock and crypto symbols in this widget's settings",
         MarketsError::Offline => "Markets service unreachable",
         MarketsError::RateLimited => "Markets service busy, try again later",
         MarketsError::Http(_) => "Markets service error",

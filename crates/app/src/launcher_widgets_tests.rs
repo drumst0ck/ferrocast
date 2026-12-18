@@ -950,7 +950,7 @@ fn music_tile_respects_disabled_media_with_an_actionable_state() {
     assert!(!app.settings.now_playing);
     let texts = compact_texts(&mut app, vec![]);
     assert!(has_text(&texts, "Now Playing"));
-    assert!(has_text(&texts, "Enable in Settings"), "{texts:?}");
+    assert!(has_text(&texts, "Widget settings"), "{texts:?}");
     let hook = lw::hook(&app.ctx).unwrap();
     assert!(hook.play.is_none(), "no transport control while media is off");
     assert!(hook.artwork.is_some(), "the music tile still keeps its artwork slot");
@@ -1165,7 +1165,7 @@ fn every_new_widget_string_is_translated_in_every_language() {
         "No recent command",
         "{n} of 7 days",
         "Nothing playing",
-        "Enable in Settings",
+        "Widget settings",
         "Now playing",
         "Widget options",
         "Move left",
@@ -1670,7 +1670,7 @@ fn now_playing_detail_has_three_controls_progress_and_ignores_pill_visibility() 
     disabled.settings.now_playing = false;
     frame(&mut disabled);
     let texts = compact_texts(&mut disabled, vec![]);
-    assert!(has_text(&texts, "Enable in Settings"), "{texts:?}");
+    assert!(has_text(&texts, "Widget settings"), "{texts:?}");
     let tile = lw::hook(&disabled.ctx).unwrap().tiles[0].1;
     click_compact(&mut disabled, tile.center());
     assert!(matches!(disabled.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::NowPlaying)));
@@ -1681,7 +1681,7 @@ fn weather_states_are_actionable_and_detail_shows_current_and_24_hourly_rows() {
     // Unconfigured tile opens Settings.
     let mut app = widget_app(Widgets::new([Widget::Weather]));
     let texts = compact_texts(&mut app, vec![]);
-    assert!(has_text(&texts, "Set a city in Settings"), "{texts:?}");
+    assert!(has_text(&texts, "Set a city in this widget's settings"), "{texts:?}");
     let tile = lw::hook(&app.ctx).unwrap().tiles[0].1;
     click_compact(&mut app, tile.center());
     assert!(matches!(app.view(), View::WidgetConfig { reference } if *reference == WidgetRef::Native(Widget::Weather)));
@@ -1691,7 +1691,7 @@ fn weather_states_are_actionable_and_detail_shows_current_and_24_hourly_rows() {
     app.settings.weather = WeatherConfig { city: "Nowhere".into(), location: None, unit: TemperatureUnit::Celsius };
     frame(&mut app);
     let texts = compact_texts(&mut app, vec![]);
-    assert!(has_text(&texts, "Save the city in Settings"), "{texts:?}");
+    assert!(has_text(&texts, "Save the city in this widget's settings"), "{texts:?}");
 
     // Loading and error states are actionable.
     let mut app = widget_app(Widgets::new([Widget::Weather]));
@@ -2110,7 +2110,7 @@ fn stale_weather_fetch_is_ignored_after_clearing_the_city() {
     assert!(app.widget_runtime.weather.weather.is_none(), "late response is ignored after clearing");
     assert!(!app.widget_runtime.weather.loading);
     let texts = compact_texts(&mut app, vec![]);
-    assert!(has_text(&texts, "Set a city in Settings"), "{texts:?}");
+    assert!(has_text(&texts, "Set a city in this widget's settings"), "{texts:?}");
     assert!(!texts.iter().any(|(t, _)| t.contains("22°") || t.contains("Weather · Madrid")), "no stale weather rendered: {texts:?}");
 }
 
@@ -2162,7 +2162,7 @@ fn stale_weather_fetch_is_ignored_when_config_seen_detects_a_reset_config() {
     app.drain();
     assert!(app.widget_runtime.weather.weather.is_none(), "late response is ignored after the config reset");
     let texts = compact_texts(&mut app, vec![]);
-    assert!(has_text(&texts, "Set a city in Settings"), "{texts:?}");
+    assert!(has_text(&texts, "Set a city in this widget's settings"), "{texts:?}");
     assert!(!texts.iter().any(|(t, _)| t.contains("22°")), "no stale weather rendered: {texts:?}");
 }
 
@@ -2364,9 +2364,13 @@ fn settings_has_a_widgets_tab_with_only_widget_sections_and_general_keeps_non_wi
     ] {
         assert!(!rows.iter().any(|(t, n)| *t == 0 && n == title), "General still draws widget row `{title}`: {rows:?}");
     }
-    for title in ["Launcher hotkey", "Launch at login", "Language", "Now playing in the notch", "Sensitivity"] {
+    for title in ["Launcher hotkey", "Launch at login", "Language", "Sensitivity"] {
         assert!(rows.iter().any(|(t, n)| *t == 0 && n == title), "General keeps non-widget row `{title}`: {rows:?}");
     }
+    assert!(
+        !rows.iter().any(|(t, n)| *t == 0 && n == "Now playing in the notch"),
+        "General no longer draws the moved NowPlaying option row: {rows:?}"
+    );
 
     app.ctx.data_mut(|d| d.insert_temp(Id::new("settings_tab"), 1usize));
     settle(&mut app);
@@ -2389,7 +2393,7 @@ fn settings_has_a_widgets_tab_with_only_widget_sections_and_general_keeps_non_wi
     for gone in ["Weather city", "Weather unit", "Markets settings", "Stock symbols", "Crypto assets"] {
         assert!(!rows.iter().any(|(t, n)| *t == 1 && n == gone), "Widgets no longer draws inline option row `{gone}`: {rows:?}");
     }
-    for title in ["Appearance", "Launcher hotkey", "Launch at login", "Drop wheel", "Now playing in the notch", "Sensitivity"] {
+    for title in ["Appearance", "Launcher hotkey", "Launch at login", "Drop wheel", "Sensitivity"] {
         assert!(!rows.iter().any(|(t, n)| *t == 1 && n == title), "Widgets draws non-widget row `{title}`: {rows:?}");
     }
 }
@@ -3769,7 +3773,7 @@ fn weather_detail_hero_hourly_cards_settings_and_state_cards() {
     unconfigured.widget_runtime.detail = Some(Widget::Weather);
     frame(&mut unconfigured);
     let texts = compact_texts(&mut unconfigured, vec![]);
-    assert!(has_text(&texts, "Save the city in Settings to load the weather"), "{texts:?}");
+    assert!(has_text(&texts, "Save the city in this widget's settings to load the weather"), "{texts:?}");
     assert!(lw::hook(&unconfigured.ctx).unwrap().detail_state.is_some());
     assert!(has_detail_row(&unconfigured, "weather-settings"));
 }
@@ -3816,7 +3820,7 @@ fn now_playing_detail_hero_controls_and_state_cards() {
     disabled.widget_runtime.detail = Some(Widget::NowPlaying);
     frame(&mut disabled);
     let texts = compact_texts(&mut disabled, vec![]);
-    assert!(has_text(&texts, "Enable Now playing in Settings to control the track here"), "{texts:?}");
+    assert!(has_text(&texts, "Enable Now playing in this widget's settings to control the track here"), "{texts:?}");
     assert!(lw::hook(&disabled.ctx).unwrap().detail_state.is_some(), "disabled media is a state card");
     assert!(!has_detail_row(&disabled, "play-pause"));
     assert!(has_detail_row(&disabled, "media-settings"));
@@ -4103,7 +4107,7 @@ fn detail_sheet_copy_is_complete_in_all_seven_languages() {
         "All day",
         "Today",
         "Tomorrow",
-        "Enable Now playing in Settings to control the track here",
+        "Enable Now playing in this widget's settings to control the track here",
         "Nothing playing",
         "High {n}°",
         "Low {n}°",
@@ -4478,7 +4482,7 @@ fn markets_settings_search_and_all_seven_languages_render_localized_strings() {
         "Markets service error",
         "Could not read the market data",
         "No market data for these symbols",
-        "Check stock and crypto symbols in Settings",
+        "Check stock and crypto symbols in this widget's settings",
         "Reset defaults",
         "Stock symbols",
         "Crypto assets",
@@ -4914,7 +4918,7 @@ fn set_github_state(app: &mut App, widget: Widget, mode: u8, error: Option<GitHu
 const GITHUB_LABEL_PULL_REQUESTS: &str = "GitHub Pull Requests";
 const GITHUB_LABEL_NOTIFICATIONS: &str = "GitHub Notifications";
 const GITHUB_LABEL_REPOSITORIES: &str = "GitHub Repositories";
-const GITHUB_SIGNED_OUT: &str = "Sign in to GitHub in Settings → Integrations";
+const GITHUB_SIGNED_OUT: &str = "Sign in to GitHub in this widget's settings";
 
 #[test]
 fn github_widgets_fetch_only_when_selected_or_detail_open_and_reload_after_token_clear() {
@@ -7344,4 +7348,503 @@ fn t3_weather_unresolved_city_and_retry_actions() {
     assert_eq!(fx_taken(), vec!["weather resolve 1 Madrid".to_string()], "Retry re-runs the city resolution path");
     assert!(resolve_retry.widget_runtime.weather.resolving, "Retry shows the resolving state");
     let _ = std::fs::remove_dir_all(&resolve_retry.store.root);
+}
+
+// ---- T4: GitHub, calendar, NowPlaying and static widget config bodies
+
+fn t4_viewer(login: &str) -> ferrocast_core::github::Viewer {
+    ferrocast_core::github::Viewer { login: login.to_string(), name: None, html_url: format!("https://github.com/{login}") }
+}
+
+fn t4_github_config_app(widget: Widget, dark: bool) -> App {
+    crate::secrets::reset_test_github();
+    let mut app = widget_settings_app(Widgets::new([widget]));
+    app.ctx.data_mut(|d| d.remove::<bool>(Id::new("github_has_token")));
+    app.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
+    frame(&mut app);
+    t3_open_config(&mut app, WidgetRef::Native(widget));
+    app
+}
+
+fn t4_widget_summary(widget: Widget) -> &'static str {
+    match widget {
+        Widget::GitHubPullRequests => "1 open pull request",
+        Widget::GitHubNotifications => "1 unread notification",
+        Widget::GitHubRepositories => "1 recently updated repository",
+        _ => unreachable!(),
+    }
+}
+
+fn t4_widget_empty(widget: Widget) -> &'static str {
+    match widget {
+        Widget::GitHubPullRequests => "No open pull requests",
+        Widget::GitHubNotifications => "No unread notifications",
+        Widget::GitHubRepositories => "No recently updated repositories",
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn t4_github_config_screens_render_account_states_and_summary_in_both_themes() {
+    for dark in [true, false] {
+        for widget in [Widget::GitHubPullRequests, Widget::GitHubNotifications, Widget::GitHubRepositories] {
+            let mut app = t4_github_config_app(widget, dark);
+            for want in [
+                "GitHub account",
+                "Not signed in",
+                "Save a token below or sign in with the GitHub CLI.",
+                "GitHub token",
+                "Save token",
+                "Clear token",
+                "Token scopes: repo and notifications. Without a saved token, Ferrocast uses gh auth token.",
+                "Overview",
+                "Current",
+                "Sign in to GitHub to load this widget. Save a token above or run gh auth login.",
+            ] {
+                let _ = t3_scroll_to(&mut app, want);
+                let texts = render_texts(&mut app, vec![]);
+                assert!(has_text(&texts, want), "dark={dark} {widget:?}: missing `{want}`: {texts:?}");
+            }
+            t3_assert_unclipped(&mut app, &format!("github signed-out dark={dark} {widget:?}"));
+
+            // Connected viewer account.
+            app.github.viewer.request = 1;
+            app.github.viewer.loading = true;
+            app.bus.send(Msg::GitHubViewerLoaded {
+                request: 1,
+                token_source: GitHubTokenSource::Keychain,
+                result: Ok(t4_viewer("octocat")),
+            });
+            app.drain();
+            frame(&mut app);
+            let _ = t3_scroll_to(&mut app, "Connected as @octocat");
+            let texts = render_texts(&mut app, vec![]);
+            assert!(has_text(&texts, "Connected as @octocat"), "dark={dark} {widget:?}: {texts:?}");
+            assert!(has_text(&texts, "GitHub widgets use this account."), "dark={dark} {widget:?}: {texts:?}");
+
+            // CLI fallback account source.
+            app.github.viewer.data = None;
+            app.github.token_source = GitHubTokenSource::Cli;
+            app.ctx.data_mut(|d| d.insert_temp(Id::new("github_has_token"), false));
+            frame(&mut app);
+            let _ = t3_scroll_to(&mut app, "Using GitHub CLI");
+            let texts = render_texts(&mut app, vec![]);
+            assert!(has_text(&texts, "Using GitHub CLI"), "dark={dark} {widget:?}: {texts:?}");
+            assert!(has_text(&texts, "Using the token from gh auth token."), "dark={dark} {widget:?}: {texts:?}");
+
+            // Viewer permission error.
+            app.github.viewer.data = None;
+            app.github.viewer.error = Some(GitHubError::Forbidden { message: "scope".into() });
+            frame(&mut app);
+            let _ = t3_scroll_to(&mut app, "Missing permissions");
+            let texts = render_texts(&mut app, vec![]);
+            assert!(has_text(&texts, "Missing permissions"), "dark={dark} {widget:?}: {texts:?}");
+            app.github.viewer.error = None;
+
+            // Populated data summary.
+            set_github_state(&mut app, widget, 2, None, false, GitHubTokenSource::Keychain);
+            frame(&mut app);
+            let summary = t4_widget_summary(widget);
+            let _ = t3_scroll_to(&mut app, summary);
+            let texts = render_texts(&mut app, vec![]);
+            assert!(has_text(&texts, summary), "dark={dark} {widget:?}: missing `{summary}`: {texts:?}");
+            let _ = t3_scroll_to(&mut app, "Refresh");
+            assert!(has_text(&render_texts(&mut app, vec![]), "Refresh"), "dark={dark} {widget:?}: Refresh action shown");
+            t3_assert_unclipped(&mut app, &format!("github populated dark={dark} {widget:?}"));
+
+            // Empty successful data and loading state.
+            set_github_state(&mut app, widget, 1, None, false, GitHubTokenSource::Keychain);
+            frame(&mut app);
+            let empty = t4_widget_empty(widget);
+            let _ = t3_scroll_to(&mut app, empty);
+            assert!(has_text(&render_texts(&mut app, vec![]), empty), "dark={dark} {widget:?}: missing `{empty}`");
+            let loading_key = match widget {
+                Widget::GitHubPullRequests => "Loading GitHub pull requests…",
+                Widget::GitHubNotifications => "Loading GitHub notifications…",
+                _ => "Loading GitHub repositories…",
+            };
+            set_github_state(&mut app, widget, 0, None, true, GitHubTokenSource::Keychain);
+            frame(&mut app);
+            let _ = t3_scroll_to(&mut app, loading_key);
+            assert!(has_text(&render_texts(&mut app, vec![]), loading_key), "dark={dark} {widget:?}: loading state");
+
+            // Error state shows the localized message and Retry.
+            let err = GitHubError::Transport("offline".into());
+            let message = crate::github_ctl::error_message(&err);
+            set_github_state(&mut app, widget, 0, Some(err), false, GitHubTokenSource::Keychain);
+            frame(&mut app);
+            let _ = t3_scroll_to(&mut app, &message);
+            let texts = render_texts(&mut app, vec![]);
+            assert!(has_text(&texts, &message), "dark={dark} {widget:?}: error `{message}`: {texts:?}");
+            assert!(has_text(&texts, "Retry"), "dark={dark} {widget:?}: Retry action shown");
+            t3_assert_unclipped(&mut app, &format!("github error dark={dark} {widget:?}"));
+            let _ = std::fs::remove_dir_all(&app.store.root);
+        }
+    }
+}
+
+#[test]
+fn t4_github_config_save_clear_uses_cached_token_seam_and_never_leaks_token() {
+    crate::secrets::reset_test_github();
+    crate::secrets::set_test_github_token(Some("ghp_saved"));
+    let mut app = widget_settings_app(Widgets::new([Widget::GitHubPullRequests]));
+    app.ctx.data_mut(|d| d.remove::<bool>(Id::new("github_has_token")));
+    t3_open_config(&mut app, WidgetRef::Native(Widget::GitHubPullRequests));
+
+    // The first frame caches the token presence; later frames do not re-read the Keychain.
+    frame(&mut app);
+    assert_eq!(app.ctx.data(|d| d.get_temp::<bool>(Id::new("github_has_token"))), Some(true));
+    let _ = t3_scroll_to(&mut app, "Token saved");
+    assert!(has_text(&render_texts(&mut app, vec![]), "Token saved"));
+    crate::secrets::set_test_github_token(None);
+    frame(&mut app);
+    let _ = t3_scroll_to(&mut app, "Token saved");
+    assert!(
+        has_text(&render_texts(&mut app, vec![]), "Token saved"),
+        "subsequent frames use the cached github_has_token seam rather than reading the Keychain"
+    );
+    app.ctx.data_mut(|d| d.remove::<bool>(Id::new("github_has_token")));
+    frame(&mut app);
+    let texts = render_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Not signed in"), "cache miss re-reads the Keychain seam: {texts:?}");
+    assert_eq!(app.ctx.data(|d| d.get_temp::<bool>(Id::new("github_has_token"))), Some(false));
+
+    // Save sends the trimmed token through the existing Keychain handler and clears the draft.
+    app.github.pull_requests.data = Some(github_page(vec![github_pr(1, "Stale")]));
+    app.github.pull_requests.token_source = GitHubTokenSource::Keychain;
+    fx_taken();
+    t3_type(&mut app, "ghp_…", "  ghp_secret  ");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(!texts.iter().any(|(t, _)| t.contains("ghp_secret")), "the masked token field never paints the secret: {texts:?}");
+    t3_click(&mut app, "Save token");
+    assert_eq!(crate::secrets::test_github_token().as_deref(), Some("ghp_secret"));
+    assert_eq!(toast_text(&app), "GitHub token saved to Keychain");
+    assert!(!toast_text(&app).contains("ghp_secret"), "toast never leaks the token");
+    assert!(app.github.pull_requests.data.is_none(), "saving invalidates cached GitHub data");
+    assert!(app.github.viewer.loading, "saving triggers the viewer account check like Integrations");
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l.starts_with("github viewer ")), "viewer check spawned: {log:?}");
+    assert_eq!(app.ctx.data(|d| d.get_temp::<bool>(Id::new("github_has_token"))), Some(true));
+    let texts = render_texts(&mut app, vec![]);
+    assert!(!texts.iter().any(|(t, _)| t.contains("ghp_secret")), "saved token never appears in labels or fields: {texts:?}");
+    // A cleared draft leaves no secret behind in the field.
+    t3_click(&mut app, "Clear token");
+    assert_eq!(crate::secrets::test_github_token(), None);
+    assert_eq!(toast_text(&app), "GitHub token removed");
+    assert!(app.github.viewer.data.is_none() && !app.github.viewer.loading, "clear invalidates GitHub runtime");
+    assert_eq!(app.ctx.data(|d| d.get_temp::<bool>(Id::new("github_has_token"))), Some(false));
+    let texts = render_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Not signed in"), "clearing shows the signed-out state: {texts:?}");
+    assert!(!texts.iter().any(|(t, _)| t.contains("ghp_secret")), "cleared token is absent from the UI");
+    crate::secrets::reset_test_github();
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t4_github_config_refresh_and_retry_invoke_existing_handlers() {
+    for (widget, prefix) in [
+        (Widget::GitHubPullRequests, "github pull_requests "),
+        (Widget::GitHubNotifications, "github notifications "),
+        (Widget::GitHubRepositories, "github repositories "),
+    ] {
+        let mut app = t4_github_config_app(widget, true);
+        set_github_state(&mut app, widget, 2, None, false, GitHubTokenSource::Keychain);
+        frame(&mut app);
+        fx_taken();
+        t3_click(&mut app, "Refresh");
+        let log = fx_taken();
+        assert!(log.iter().any(|l| l.starts_with(prefix)), "{widget:?}: Refresh spawns its source: {log:?}");
+
+        set_github_state(&mut app, widget, 0, Some(GitHubError::Transport("offline".into())), false, GitHubTokenSource::Keychain);
+        frame(&mut app);
+        fx_taken();
+        t3_click(&mut app, "Retry");
+        let log = fx_taken();
+        assert!(log.iter().any(|l| l.starts_with(prefix)), "{widget:?}: Retry spawns its source: {log:?}");
+        let error_cleared = match widget {
+            Widget::GitHubPullRequests => app.github.pull_requests.error.is_none(),
+            Widget::GitHubNotifications => app.github.notifications.error.is_none(),
+            _ => app.github.repositories.error.is_none(),
+        };
+        assert!(error_cleared, "{widget:?}: Retry clears the last error while reloading");
+        let _ = std::fs::remove_dir_all(&app.store.root);
+    }
+}
+
+#[test]
+fn t4_calendar_config_screens_render_permission_states_and_dispatch_actions() {
+    for widget in [Widget::MySchedule, Widget::NextEvent] {
+        // NotDetermined: Connect Calendar requests events (the permission-capable helper).
+        let mut app = widget_settings_app(Widgets::new([widget]));
+        app.widget_runtime.calendar.started = true;
+        app.widget_runtime.calendar.status = Some(AccessStatus::NotDetermined);
+        frame(&mut app);
+        t3_open_config(&mut app, WidgetRef::Native(widget));
+        for want in [
+            "Calendar access",
+            "Calendar access not requested",
+            "Allow Ferrocast to read your calendars to show upcoming events",
+            "Connect Calendar",
+        ] {
+            let _ = t3_scroll_to(&mut app, want);
+            let texts = render_texts(&mut app, vec![]);
+            assert!(has_text(&texts, want), "{widget:?}: missing `{want}`: {texts:?}");
+        }
+        assert!(!has_text(&render_texts(&mut app, vec![]), "Retry"), "{widget:?}: no Retry while not determined");
+        t3_assert_unclipped(&mut app, &format!("calendar not-determined {widget:?}"));
+        fx_taken();
+        t3_click(&mut app, "Connect Calendar");
+        assert_eq!(fx_taken(), vec!["calendar events 1".to_string()], "{widget:?}: Connect dispatches the connect handler");
+        let _ = std::fs::remove_dir_all(&app.store.root);
+
+        // Denied: System Settings + Retry.
+        let mut app = widget_settings_app(Widgets::new([widget]));
+        app.widget_runtime.calendar.started = true;
+        app.widget_runtime.calendar.status = Some(AccessStatus::Denied);
+        frame(&mut app);
+        t3_open_config(&mut app, WidgetRef::Native(widget));
+        for want in
+            ["Calendar access is denied", "Allow calendar access in System Settings, then try again.", "Open System Settings", "Retry"]
+        {
+            let _ = t3_scroll_to(&mut app, want);
+            let texts = render_texts(&mut app, vec![]);
+            assert!(has_text(&texts, want), "{widget:?}: missing `{want}`: {texts:?}");
+        }
+        t3_assert_unclipped(&mut app, &format!("calendar denied {widget:?}"));
+        notion_io::take_opened();
+        t3_click(&mut app, "Open System Settings");
+        assert_eq!(
+            notion_io::take_opened(),
+            vec!["x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars".to_string()],
+            "{widget:?}: System Settings button dispatches the existing handler"
+        );
+        fx_taken();
+        t3_click(&mut app, "Retry");
+        assert_eq!(fx_taken(), vec!["calendar status 1".to_string()], "{widget:?}: Retry re-queries status");
+        let _ = std::fs::remove_dir_all(&app.store.root);
+
+        // Restricted and Unavailable: informational status with System Settings action.
+        for (status, label, desc) in [
+            (
+                AccessStatus::Restricted,
+                "Calendar access is restricted on this Mac",
+                "Calendar access is controlled by this Mac's restrictions.",
+            ),
+            (AccessStatus::Unavailable, "Calendar is not available on this Mac", "This Mac does not provide calendar access to Ferrocast."),
+        ] {
+            let mut app = widget_settings_app(Widgets::new([widget]));
+            app.widget_runtime.calendar.started = true;
+            app.widget_runtime.calendar.status = Some(status);
+            frame(&mut app);
+            t3_open_config(&mut app, WidgetRef::Native(widget));
+            for want in [label, desc, "Open System Settings"] {
+                let _ = t3_scroll_to(&mut app, want);
+                let texts = render_texts(&mut app, vec![]);
+                assert!(has_text(&texts, want), "{widget:?} {status:?}: missing `{want}`: {texts:?}");
+            }
+            if status == AccessStatus::Restricted {
+                assert!(!has_text(&render_texts(&mut app, vec![]), "Retry"), "Restricted has no retry");
+            }
+            t3_assert_unclipped(&mut app, &format!("calendar {status:?} {widget:?}"));
+            let _ = std::fs::remove_dir_all(&app.store.root);
+        }
+
+        // Error status and helper error both offer Retry.
+        for (status, error, label) in [
+            (Some(AccessStatus::Error), None, "Could not read calendars"),
+            (None, Some(CalendarError::Other("boom".into())), "Could not read calendars"),
+            (None, Some(CalendarError::Unavailable), "Calendar is not available on this Mac"),
+        ] {
+            let mut app = widget_settings_app(Widgets::new([widget]));
+            app.widget_runtime.calendar.started = true;
+            app.widget_runtime.calendar.status = status;
+            app.widget_runtime.calendar.error = error;
+            frame(&mut app);
+            t3_open_config(&mut app, WidgetRef::Native(widget));
+            let _ = t3_scroll_to(&mut app, label);
+            let texts = render_texts(&mut app, vec![]);
+            assert!(has_text(&texts, label), "{widget:?}: missing `{label}`: {texts:?}");
+            assert!(has_text(&texts, "Retry"), "{widget:?}: error offers Retry: {texts:?}");
+            t3_assert_unclipped(&mut app, &format!("calendar error {widget:?}"));
+            fx_taken();
+            t3_click(&mut app, "Retry");
+            assert_eq!(fx_taken(), vec!["calendar status 1".to_string()], "{widget:?}: error Retry re-queries status");
+            let _ = std::fs::remove_dir_all(&app.store.root);
+        }
+
+        // Loading state has no actions.
+        let mut app = widget_settings_app(Widgets::new([widget]));
+        frame(&mut app);
+        t3_open_config(&mut app, WidgetRef::Native(widget));
+        let texts = render_texts(&mut app, vec![]);
+        assert!(has_text(&texts, "Loading…") && has_text(&texts, "Checking calendar access…"), "{widget:?}: {texts:?}");
+        assert!(
+            !has_text(&texts, "Connect Calendar") && !has_text(&texts, "Retry") && !has_text(&texts, "Refresh"),
+            "{widget:?}: loading exposes no actions: {texts:?}"
+        );
+        let _ = std::fs::remove_dir_all(&app.store.root);
+
+        // Authorized: current summary and Refresh dispatch the existing background fetch.
+        let mut app = widget_settings_app(Widgets::new([widget]));
+        freeze_home_now(&mut app, 1_700_000_000);
+        app.widget_runtime.calendar.started = true;
+        app.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+        app.widget_runtime.calendar.events_loaded = true;
+        app.widget_runtime.calendar.events = vec![
+            event_fixture("e1", "Design review", 1_700_000_100, 1_700_001_000, None),
+            event_fixture("e2", "Planning", 1_700_002_000, 1_700_003_000, None),
+        ];
+        frame(&mut app);
+        t3_open_config(&mut app, WidgetRef::Native(widget));
+        let (status, summary) = if widget == Widget::MySchedule { ("Ready", "2 upcoming events") } else { ("Ready", "Design review") };
+        for want in ["Ready", summary, "Refresh", "Ferrocast reads your calendars on this Mac to show your schedule."] {
+            let _ = t3_scroll_to(&mut app, want);
+            let texts = render_texts(&mut app, vec![]);
+            assert!(has_text(&texts, want), "{widget:?}: missing `{want}`: {texts:?}");
+        }
+        assert_eq!(tr("Ready"), status, "authorized status is the localized Ready label");
+        t3_assert_unclipped(&mut app, &format!("calendar authorized {widget:?}"));
+        fx_taken();
+        t3_click(&mut app, "Refresh");
+        assert_eq!(fx_taken(), vec!["calendar events 1".to_string()], "{widget:?}: Refresh dispatches the events fetch");
+        let _ = std::fs::remove_dir_all(&app.store.root);
+
+        // Empty authorized events show the empty summary instead of inventing content.
+        let mut empty = widget_settings_app(Widgets::new([widget]));
+        freeze_home_now(&mut empty, 1_700_000_000);
+        empty.widget_runtime.calendar.started = true;
+        empty.widget_runtime.calendar.status = Some(AccessStatus::Authorized);
+        empty.widget_runtime.calendar.events_loaded = true;
+        frame(&mut empty);
+        t3_open_config(&mut empty, WidgetRef::Native(widget));
+        let _ = t3_scroll_to(&mut empty, "No upcoming events");
+        assert!(has_text(&render_texts(&mut empty, vec![]), "No upcoming events"), "{widget:?}: empty summary");
+        let _ = std::fs::remove_dir_all(&empty.store.root);
+    }
+}
+
+#[test]
+fn t4_now_playing_config_toggle_persists_refreshes_and_shows_media_status() {
+    let mut app = widget_settings_app(Widgets::new([Widget::NowPlaying]));
+    frame(&mut app);
+    t3_open_config(&mut app, WidgetRef::Native(Widget::NowPlaying));
+    for want in [
+        "Now playing in the notch",
+        "Shows what is playing on your Mac (browser, Spotify, Music, Podcasts, VLC…) in a pill at the notch. Hover it to open the player. Off by default.",
+        "Not enabled",
+        "Turn it on to use the Now Playing widget and the notch player.",
+        "Off",
+    ] {
+        let _ = t3_scroll_to(&mut app, want);
+        let texts = render_texts(&mut app, vec![]);
+        assert!(has_text(&texts, want), "missing `{want}`: {texts:?}");
+    }
+    assert!(!app.settings.now_playing);
+    t3_assert_unclipped(&mut app, "now playing disabled");
+    fx_taken();
+    t3_click(&mut app, "Off");
+    assert!(app.settings.now_playing, "the switch enables now_playing");
+    let saved: Settings = app.store.load("settings.json");
+    assert!(saved.now_playing, "toggle persists immediately through the settings path");
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l == "np spawn"), "enabling starts the notch player: {log:?}");
+    let _ = t3_scroll_to(&mut app, "On");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "On"), "switch reflects enabled state: {texts:?}");
+    assert!(has_text(&texts, "Nothing playing"), "no media status shown while idle: {texts:?}");
+
+    // Current media status and track title.
+    let now = ferrocast_core::nowplaying::mono_secs();
+    app.now_playing.set_enabled(true, now);
+    app.now_playing.on_media(
+        now,
+        Some(Snapshot {
+            bundle_id: "com.example.player".into(),
+            state: PlayState::Playing,
+            title: "Song".into(),
+            artist: "Band".into(),
+            album: "Record".into(),
+            duration: 200.0,
+            position: 10.0,
+            artwork: None,
+        }),
+    );
+    frame(&mut app);
+    let _ = t3_scroll_to(&mut app, "Playing");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Playing") && has_text(&texts, "Song"), "media status summary: {texts:?}");
+    t3_assert_unclipped(&mut app, "now playing active");
+
+    // Toggling off persists and stops the player.
+    fx_taken();
+    t3_click(&mut app, "On");
+    assert!(!app.settings.now_playing);
+    let saved: Settings = app.store.load("settings.json");
+    assert!(!saved.now_playing, "toggle off persists immediately");
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l == "np stop"), "disabling stops the notch player: {log:?}");
+    assert!(app.np_poller.is_none(), "the poller handle is dropped when disabled");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t4_general_settings_drops_now_playing_row_and_index_entry_is_removed() {
+    use ferrocast_core::settings_index::{search, ENTRIES};
+    let mut app = settings_app(0, egui::ThemePreference::Dark);
+    settle(&mut app);
+    let rows = drawn_rows(&app);
+    assert!(
+        !rows.iter().any(|(t, n)| *t == 0 && n == "Now playing in the notch"),
+        "General no longer draws the moved NowPlaying row: {rows:?}"
+    );
+    assert!(!ENTRIES.iter().any(|e| e.title == "Now playing in the notch"), "the removed General row is no longer indexed");
+    let hits: Vec<(usize, &str)> = search("notch").iter().map(|e| (e.tab, e.title)).collect();
+    assert!(hits.contains(&(1, "Now Playing")), "Settings search still finds the Now Playing widget row: {hits:?}");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t4_widget_config_strings_are_translated_in_every_language() {
+    use ferrocast_core::i18n::{tr_in, Lang};
+    const KEYS: &[&str] = &[
+        "Sign in to GitHub in this widget's settings",
+        "Sign in to GitHub to load this widget. Save a token above or run gh auth login.",
+        "{n} open pull request",
+        "{n} open pull requests",
+        "{n} unread notification",
+        "{n} unread notifications",
+        "{n} recently updated repository",
+        "{n} recently updated repositories",
+        "No data yet",
+        "Calendar access",
+        "Calendar access not requested",
+        "Ferrocast reads your calendars on this Mac to show your schedule.",
+        "Allow calendar access in System Settings, then try again.",
+        "Calendar access is controlled by this Mac's restrictions.",
+        "This Mac does not provide calendar access to Ferrocast.",
+        "Try again or check System Settings.",
+        "Checking calendar access…",
+        "{n} upcoming event",
+        "{n} upcoming events",
+        "On",
+        "Not enabled",
+        "Turn it on to use the Now Playing widget and the notch player.",
+        "Enable Now playing in this widget's settings to control the track here",
+        "Set a city in this widget's settings",
+        "Save the city in this widget's settings",
+        "Save the city in this widget's settings to load the weather",
+        "Set a city in this widget's settings to see the weather",
+        "Check stock and crypto symbols in this widget's settings",
+        "Current temperature and the next 24 hours for a city you set in its widget settings.",
+    ];
+    for lang in Lang::ALL {
+        for key in KEYS {
+            let translated = tr_in(key, lang);
+            if lang == Lang::En {
+                assert_eq!(translated.as_ref(), *key, "English source key");
+            } else {
+                assert_ne!(translated.as_ref(), *key, "{lang:?} missing {key:?}");
+            }
+        }
+    }
 }
