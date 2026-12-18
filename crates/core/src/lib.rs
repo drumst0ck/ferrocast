@@ -29,6 +29,7 @@ pub mod import;
 pub mod launch;
 pub mod markdown;
 pub mod markets;
+pub mod markets_catalog;
 pub mod matrix;
 pub mod media;
 pub mod metaform;

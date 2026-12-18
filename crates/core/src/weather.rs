@@ -365,6 +365,336 @@ pub fn fetch_weather(transport: &dyn Transport, config: &WeatherConfig, now: i64
     fetch_forecast(transport, &location, config.unit, now)
 }
 
+/// One curated city entry for the Weather widget configuration screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CityEntry {
+    /// Canonical city value stored in settings and resolved through Open-Meteo geocoding.
+    pub city: &'static str,
+    /// English display name.
+    pub name_en: &'static str,
+    /// Spanish display name.
+    pub name_es: &'static str,
+    /// English country name.
+    pub country_en: &'static str,
+    /// Spanish country name.
+    pub country_es: &'static str,
+    /// Extra search aliases (local names, common spellings).
+    pub aliases: &'static [&'static str],
+}
+
+/// Curated popular-first major world cities for the Weather widget screen, including
+/// Spanish-speaking, European, North American, Asian, African and Oceanian hubs.
+pub static CITY_CATALOG: &[CityEntry] = &[
+    CityEntry { city: "Madrid", name_en: "Madrid", name_es: "Madrid", country_en: "Spain", country_es: "España", aliases: &[] },
+    CityEntry { city: "Barcelona", name_en: "Barcelona", name_es: "Barcelona", country_en: "Spain", country_es: "España", aliases: &[] },
+    CityEntry { city: "Valencia", name_en: "Valencia", name_es: "Valencia", country_en: "Spain", country_es: "España", aliases: &[] },
+    CityEntry {
+        city: "Sevilla", name_en: "Seville", name_es: "Sevilla", country_en: "Spain", country_es: "España", aliases: &["Seville"]
+    },
+    CityEntry { city: "Málaga", name_en: "Malaga", name_es: "Málaga", country_en: "Spain", country_es: "España", aliases: &["Malaga"] },
+    CityEntry { city: "Bilbao", name_en: "Bilbao", name_es: "Bilbao", country_en: "Spain", country_es: "España", aliases: &[] },
+    CityEntry {
+        city: "Ciudad de México",
+        name_en: "Mexico City",
+        name_es: "Ciudad de México",
+        country_en: "Mexico",
+        country_es: "México",
+        aliases: &["CDMX"],
+    },
+    CityEntry {
+        city: "Guadalajara",
+        name_en: "Guadalajara",
+        name_es: "Guadalajara",
+        country_en: "Mexico",
+        country_es: "México",
+        aliases: &[],
+    },
+    CityEntry { city: "Monterrey", name_en: "Monterrey", name_es: "Monterrey", country_en: "Mexico", country_es: "México", aliases: &[] },
+    CityEntry {
+        city: "Buenos Aires",
+        name_en: "Buenos Aires",
+        name_es: "Buenos Aires",
+        country_en: "Argentina",
+        country_es: "Argentina",
+        aliases: &[],
+    },
+    CityEntry { city: "Córdoba", name_en: "Cordoba", name_es: "Córdoba", country_en: "Argentina", country_es: "Argentina", aliases: &[] },
+    CityEntry { city: "Bogotá", name_en: "Bogota", name_es: "Bogotá", country_en: "Colombia", country_es: "Colombia", aliases: &[] },
+    CityEntry {
+        city: "Medellín", name_en: "Medellin", name_es: "Medellín", country_en: "Colombia", country_es: "Colombia", aliases: &[]
+    },
+    CityEntry { city: "Lima", name_en: "Lima", name_es: "Lima", country_en: "Peru", country_es: "Perú", aliases: &[] },
+    CityEntry { city: "Santiago", name_en: "Santiago", name_es: "Santiago", country_en: "Chile", country_es: "Chile", aliases: &[] },
+    CityEntry { city: "Caracas", name_en: "Caracas", name_es: "Caracas", country_en: "Venezuela", country_es: "Venezuela", aliases: &[] },
+    CityEntry { city: "Quito", name_en: "Quito", name_es: "Quito", country_en: "Ecuador", country_es: "Ecuador", aliases: &[] },
+    CityEntry {
+        city: "Havana",
+        name_en: "Havana",
+        name_es: "La Habana",
+        country_en: "Cuba",
+        country_es: "Cuba",
+        aliases: &["La Habana", "Habana"],
+    },
+    CityEntry {
+        city: "Santo Domingo",
+        name_en: "Santo Domingo",
+        name_es: "Santo Domingo",
+        country_en: "Dominican Republic",
+        country_es: "República Dominicana",
+        aliases: &[],
+    },
+    CityEntry {
+        city: "Montevideo",
+        name_en: "Montevideo",
+        name_es: "Montevideo",
+        country_en: "Uruguay",
+        country_es: "Uruguay",
+        aliases: &[],
+    },
+    CityEntry { city: "São Paulo", name_en: "Sao Paulo", name_es: "São Paulo", country_en: "Brazil", country_es: "Brasil", aliases: &[] },
+    CityEntry {
+        city: "Rio de Janeiro",
+        name_en: "Rio de Janeiro",
+        name_es: "Rio de Janeiro",
+        country_en: "Brazil",
+        country_es: "Brasil",
+        aliases: &[],
+    },
+    CityEntry {
+        city: "New York",
+        name_en: "New York",
+        name_es: "Nueva York",
+        country_en: "United States",
+        country_es: "Estados Unidos",
+        aliases: &["NYC"],
+    },
+    CityEntry {
+        city: "Los Angeles",
+        name_en: "Los Angeles",
+        name_es: "Los Ángeles",
+        country_en: "United States",
+        country_es: "Estados Unidos",
+        aliases: &[],
+    },
+    CityEntry {
+        city: "Miami",
+        name_en: "Miami",
+        name_es: "Miami",
+        country_en: "United States",
+        country_es: "Estados Unidos",
+        aliases: &[],
+    },
+    CityEntry {
+        city: "Chicago",
+        name_en: "Chicago",
+        name_es: "Chicago",
+        country_en: "United States",
+        country_es: "Estados Unidos",
+        aliases: &[],
+    },
+    CityEntry {
+        city: "Houston",
+        name_en: "Houston",
+        name_es: "Houston",
+        country_en: "United States",
+        country_es: "Estados Unidos",
+        aliases: &[],
+    },
+    CityEntry {
+        city: "San Francisco",
+        name_en: "San Francisco",
+        name_es: "San Francisco",
+        country_en: "United States",
+        country_es: "Estados Unidos",
+        aliases: &[],
+    },
+    CityEntry {
+        city: "Seattle",
+        name_en: "Seattle",
+        name_es: "Seattle",
+        country_en: "United States",
+        country_es: "Estados Unidos",
+        aliases: &[],
+    },
+    CityEntry {
+        city: "Boston",
+        name_en: "Boston",
+        name_es: "Boston",
+        country_en: "United States",
+        country_es: "Estados Unidos",
+        aliases: &[],
+    },
+    CityEntry { city: "Toronto", name_en: "Toronto", name_es: "Toronto", country_en: "Canada", country_es: "Canadá", aliases: &[] },
+    CityEntry { city: "Vancouver", name_en: "Vancouver", name_es: "Vancouver", country_en: "Canada", country_es: "Canadá", aliases: &[] },
+    CityEntry {
+        city: "London",
+        name_en: "London",
+        name_es: "Londres",
+        country_en: "United Kingdom",
+        country_es: "Reino Unido",
+        aliases: &[],
+    },
+    CityEntry { city: "Paris", name_en: "Paris", name_es: "París", country_en: "France", country_es: "Francia", aliases: &[] },
+    CityEntry { city: "Berlin", name_en: "Berlin", name_es: "Berlín", country_en: "Germany", country_es: "Alemania", aliases: &[] },
+    CityEntry { city: "Roma", name_en: "Rome", name_es: "Roma", country_en: "Italy", country_es: "Italia", aliases: &["Rome"] },
+    CityEntry {
+        city: "Lisboa",
+        name_en: "Lisbon",
+        name_es: "Lisboa",
+        country_en: "Portugal",
+        country_es: "Portugal",
+        aliases: &["Lisbon"],
+    },
+    CityEntry {
+        city: "Amsterdam",
+        name_en: "Amsterdam",
+        name_es: "Ámsterdam",
+        country_en: "Netherlands",
+        country_es: "Países Bajos",
+        aliases: &[],
+    },
+    CityEntry { city: "Brussels", name_en: "Brussels", name_es: "Bruselas", country_en: "Belgium", country_es: "Bélgica", aliases: &[] },
+    CityEntry { city: "Vienna", name_en: "Vienna", name_es: "Viena", country_en: "Austria", country_es: "Austria", aliases: &[] },
+    CityEntry { city: "Zurich", name_en: "Zurich", name_es: "Zúrich", country_en: "Switzerland", country_es: "Suiza", aliases: &[] },
+    CityEntry { city: "Stockholm", name_en: "Stockholm", name_es: "Estocolmo", country_en: "Sweden", country_es: "Suecia", aliases: &[] },
+    CityEntry { city: "Dublin", name_en: "Dublin", name_es: "Dublín", country_en: "Ireland", country_es: "Irlanda", aliases: &[] },
+    CityEntry {
+        city: "Copenhagen",
+        name_en: "Copenhagen",
+        name_es: "Copenhague",
+        country_en: "Denmark",
+        country_es: "Dinamarca",
+        aliases: &[],
+    },
+    CityEntry { city: "Prague", name_en: "Prague", name_es: "Praga", country_en: "Czechia", country_es: "Chequia", aliases: &[] },
+    CityEntry { city: "Warsaw", name_en: "Warsaw", name_es: "Varsovia", country_en: "Poland", country_es: "Polonia", aliases: &[] },
+    CityEntry { city: "Athens", name_en: "Athens", name_es: "Atenas", country_en: "Greece", country_es: "Grecia", aliases: &[] },
+    CityEntry { city: "Moscow", name_en: "Moscow", name_es: "Moscú", country_en: "Russia", country_es: "Rusia", aliases: &[] },
+    CityEntry { city: "Milan", name_en: "Milan", name_es: "Milán", country_en: "Italy", country_es: "Italia", aliases: &[] },
+    CityEntry { city: "Tokyo", name_en: "Tokyo", name_es: "Tokio", country_en: "Japan", country_es: "Japón", aliases: &[] },
+    CityEntry { city: "Seoul", name_en: "Seoul", name_es: "Seúl", country_en: "South Korea", country_es: "Corea del Sur", aliases: &[] },
+    CityEntry { city: "Beijing", name_en: "Beijing", name_es: "Pekín", country_en: "China", country_es: "China", aliases: &["Peking"] },
+    CityEntry { city: "Shanghai", name_en: "Shanghai", name_es: "Shanghái", country_en: "China", country_es: "China", aliases: &[] },
+    CityEntry {
+        city: "Singapore",
+        name_en: "Singapore",
+        name_es: "Singapur",
+        country_en: "Singapore",
+        country_es: "Singapur",
+        aliases: &[],
+    },
+    CityEntry { city: "Bangkok", name_en: "Bangkok", name_es: "Bangkok", country_en: "Thailand", country_es: "Tailandia", aliases: &[] },
+    CityEntry { city: "Jakarta", name_en: "Jakarta", name_es: "Yakarta", country_en: "Indonesia", country_es: "Indonesia", aliases: &[] },
+    CityEntry { city: "Manila", name_en: "Manila", name_es: "Manila", country_en: "Philippines", country_es: "Filipinas", aliases: &[] },
+    CityEntry { city: "Mumbai", name_en: "Mumbai", name_es: "Mumbai", country_en: "India", country_es: "India", aliases: &["Bombay"] },
+    CityEntry {
+        city: "New Delhi",
+        name_en: "New Delhi",
+        name_es: "Nueva Delhi",
+        country_en: "India",
+        country_es: "India",
+        aliases: &["Delhi"],
+    },
+    CityEntry {
+        city: "Dubai",
+        name_en: "Dubai",
+        name_es: "Dubái",
+        country_en: "United Arab Emirates",
+        country_es: "Emiratos Árabes Unidos",
+        aliases: &[],
+    },
+    CityEntry { city: "Istanbul", name_en: "Istanbul", name_es: "Estambul", country_en: "Turkey", country_es: "Turquía", aliases: &[] },
+    CityEntry { city: "Cairo", name_en: "Cairo", name_es: "El Cairo", country_en: "Egypt", country_es: "Egipto", aliases: &[] },
+    CityEntry {
+        city: "Cape Town",
+        name_en: "Cape Town",
+        name_es: "Ciudad del Cabo",
+        country_en: "South Africa",
+        country_es: "Sudáfrica",
+        aliases: &[],
+    },
+    CityEntry {
+        city: "Johannesburg",
+        name_en: "Johannesburg",
+        name_es: "Johannesburgo",
+        country_en: "South Africa",
+        country_es: "Sudáfrica",
+        aliases: &[],
+    },
+    CityEntry { city: "Lagos", name_en: "Lagos", name_es: "Lagos", country_en: "Nigeria", country_es: "Nigeria", aliases: &[] },
+    CityEntry { city: "Nairobi", name_en: "Nairobi", name_es: "Nairobi", country_en: "Kenya", country_es: "Kenia", aliases: &[] },
+    CityEntry { city: "Sydney", name_en: "Sydney", name_es: "Sídney", country_en: "Australia", country_es: "Australia", aliases: &[] },
+    CityEntry {
+        city: "Melbourne",
+        name_en: "Melbourne",
+        name_es: "Melbourne",
+        country_en: "Australia",
+        country_es: "Australia",
+        aliases: &[],
+    },
+];
+
+fn city_rank(entry: &CityEntry, query: &str) -> Option<u8> {
+    let mut best: Option<u8> = None;
+    let mut consider = |rank: u8| {
+        best = Some(best.map_or(rank, |current| current.min(rank)));
+    };
+    for field in [entry.city, entry.name_en, entry.name_es].into_iter().chain(entry.aliases.iter().copied()) {
+        let normalized = crate::settings_index::normalize(field);
+        if normalized == query {
+            consider(0);
+        } else if normalized.starts_with(query) {
+            consider(1);
+        } else if normalized.contains(query) {
+            consider(3);
+        }
+    }
+    for field in [entry.country_en, entry.country_es] {
+        let normalized = crate::settings_index::normalize(field);
+        if normalized == query || normalized.starts_with(query) {
+            consider(2);
+        } else if normalized.contains(query) {
+            consider(4);
+        }
+    }
+    best
+}
+
+/// Search the curated city catalog.
+///
+/// The query is trimmed, lower-cased and stripped of basic Latin accents, and matched against the
+/// canonical city, English and Spanish names, search aliases and both country names. An empty or
+/// whitespace-only query returns the whole catalog in curated order. Exact city/name/alias matches
+/// rank first, then name/alias prefixes, country matches, name substrings and country substrings,
+/// preserving curated order within ties.
+pub fn search_cities(query: &str) -> Vec<&'static CityEntry> {
+    let query = query.trim();
+    if query.is_empty() {
+        return CITY_CATALOG.iter().collect();
+    }
+    let normalized_query = crate::settings_index::normalize(query);
+    let mut ranked: Vec<(u8, &'static CityEntry)> =
+        CITY_CATALOG.iter().filter_map(|entry| city_rank(entry, &normalized_query).map(|rank| (rank, entry))).collect();
+    ranked.sort_by_key(|(rank, _)| *rank);
+    ranked.into_iter().map(|(_, entry)| entry).collect()
+}
+
+/// Look up a curated city entry by canonical city, English/Spanish display name or search alias,
+/// case-insensitively and ignoring basic Latin accents.
+pub fn city_entry(city: &str) -> Option<&'static CityEntry> {
+    let query = city.trim();
+    if query.is_empty() {
+        return None;
+    }
+    let normalized = crate::settings_index::normalize(query);
+    CITY_CATALOG.iter().find(|entry| {
+        [entry.city, entry.name_en, entry.name_es]
+            .into_iter()
+            .chain(entry.aliases.iter().copied())
+            .any(|field| crate::settings_index::normalize(field) == normalized)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -796,5 +1126,115 @@ mod tests {
         assert_eq!(args.get(max_size + 1).map(String::as_str), Some(MAX_RESPONSE_BYTES.to_string().as_str()));
         assert!(args.iter().any(|a| a == FORECAST_URL));
         let _ = CurlTransport;
+    }
+
+    #[test]
+    fn city_catalog_is_broad_unique_and_resolvable() {
+        assert!((50..=70).contains(&CITY_CATALOG.len()), "expected 50..=70 cities, got {}", CITY_CATALOG.len());
+        let mut cities = std::collections::BTreeSet::new();
+        for entry in CITY_CATALOG {
+            assert!(cities.insert(entry.city.to_ascii_lowercase()), "duplicate city {}", entry.city);
+            assert_eq!(validate_city(entry.city), Ok(entry.city));
+            assert!(entry.city == entry.city.trim(), "city must be trimmed: {:?}", entry.city);
+            assert!(!entry.name_en.is_empty());
+            assert!(!entry.name_es.is_empty());
+            assert!(!entry.country_en.is_empty());
+            assert!(!entry.country_es.is_empty());
+            assert!(geocoding_url(entry.city).is_ok(), "geocoding url failed for {}", entry.city);
+        }
+        for expected in [
+            "Madrid",
+            "Barcelona",
+            "Valencia",
+            "Sevilla",
+            "Ciudad de México",
+            "Guadalajara",
+            "Monterrey",
+            "Buenos Aires",
+            "Córdoba",
+            "Bogotá",
+            "Medellín",
+            "Lima",
+            "Santiago",
+            "Caracas",
+            "Quito",
+            "New York",
+            "Los Angeles",
+            "Miami",
+            "Chicago",
+            "Toronto",
+            "London",
+            "Paris",
+            "Berlin",
+            "Roma",
+            "Lisboa",
+            "Amsterdam",
+            "Brussels",
+            "Vienna",
+            "Zurich",
+            "Stockholm",
+            "Dublin",
+            "Tokyo",
+            "Seoul",
+            "Beijing",
+            "Shanghai",
+            "Singapore",
+            "Sydney",
+            "Mumbai",
+            "Dubai",
+            "Istanbul",
+            "Cairo",
+            "Cape Town",
+            "São Paulo",
+            "Rio de Janeiro",
+        ] {
+            assert!(city_entry(expected).is_some(), "missing curated city {expected}");
+        }
+    }
+
+    #[test]
+    fn city_search_empty_query_returns_curated_order() {
+        let all = search_cities("   ");
+        assert_eq!(all.len(), CITY_CATALOG.len());
+        assert!(all.iter().zip(CITY_CATALOG).all(|(a, b)| std::ptr::eq(*a, b)));
+        assert_eq!(all[0].city, "Madrid");
+    }
+
+    #[test]
+    fn city_search_is_case_and_accent_insensitive_and_bilingual() {
+        assert_eq!(search_cities("  MADRID ")[0].city, "Madrid");
+        assert_eq!(search_cities("malaga")[0].city, "Málaga");
+        assert_eq!(search_cities("cordoba")[0].city, "Córdoba");
+        assert_eq!(search_cities("sao paulo")[0].city, "São Paulo");
+        assert_eq!(search_cities("zurich")[0].city, "Zurich");
+        assert_eq!(search_cities("seul")[0].city, "Seoul");
+        assert_eq!(search_cities("pekin")[0].city, "Beijing");
+        assert_eq!(search_cities("londres")[0].city, "London");
+        assert_eq!(search_cities("nueva york")[0].city, "New York");
+        assert_eq!(search_cities("new york")[0].city, "New York");
+        assert_eq!(search_cities("mexico")[0].city, "Ciudad de México");
+        assert_eq!(search_cities("ciudad de mexico")[0].city, "Ciudad de México");
+        let spanish = search_cities("espana");
+        assert!(spanish.len() >= 4);
+        assert!(spanish.iter().all(|entry| entry.country_en == "Spain"));
+        assert_eq!(spanish[0].city, "Madrid");
+        assert!(search_cities("atlantis").is_empty());
+    }
+
+    #[test]
+    fn city_search_ranks_prefix_matches_before_substring() {
+        // Toronto (curated earlier) contains "ro"; Roma starts with it.
+        let results = search_cities("ro");
+        assert_eq!(results[0].city, "Roma");
+        let toronto = results.iter().position(|entry| entry.city == "Toronto").expect("Toronto substring match");
+        assert!(toronto > 0);
+    }
+
+    #[test]
+    fn city_entry_lookup_accepts_canonical_and_localized_names() {
+        assert_eq!(city_entry("madrid").map(|entry| entry.country_es), Some("España"));
+        assert_eq!(city_entry("London").map(|entry| entry.name_es), Some("Londres"));
+        assert_eq!(city_entry("londres").map(|entry| entry.city), Some("London"));
+        assert!(city_entry("Atlantis").is_none());
     }
 }
