@@ -1,0 +1,51 @@
+---
+/* Home footer: grouped multi-column index of every curated page, shared by / and /es/. */
+import FootMark from '../FootMark.astro';
+import type { HomeCopy } from '../../i18n/home.en';
+import { buildSiteFooter } from '../../lib/site-footer';
+
+interface Props { t: HomeCopy; lang: 'en' | 'es' }
+const { t, lang } = Astro.props;
+const es = lang === 'es';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const homePath = es ? `${base}/es/` : `${base}/`;
+const columns = buildSiteFooter(lang, t.footer, base);
+---
+<footer class="cs-footer">
+  <div class="cs-wrap">
+    <nav class="cs-foot-index" aria-label={t.footer.linksAria}>
+      {columns.map((col) => (
+        <div class="cs-foot-col" id={`foot-${col.id}`}>
+          <h2 class="cs-foot-title">{col.title}</h2>
+          {col.groups.map((group) => (
+            <div class="cs-foot-group">
+              {group.title && <h3 class="cs-foot-subtitle">{group.title}</h3>}
+              <ul class="cs-foot-list">
+                {group.links.map((link) => (
+                  <li>
+                    <a
+                      href={link.href}
+                      hreflang={link.hreflang}
+                      data-cookie-settings={link.cookieSettings ? true : undefined}
+                    >{link.label}</a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      ))}
+    </nav>
+    <div class="cs-foot-top">
+      <div class="cs-foot-identity">
+        <a class="mark cs-foot-brand" href={homePath} aria-label={t.footer.brandLabel}>
+          <img src={`${base}/icon.png`} alt="" width="26" height="26" />
+          <span>{t.mock.brand}</span>
+        </a>
+        <span class="cs-foot-tagline">{t.footer.tagline}</span>
+      </div>
+      <span class="cs-foot-meta">{t.footer.copyright}</span>
+    </div>
+  </div>
+</footer>
+<FootMark />

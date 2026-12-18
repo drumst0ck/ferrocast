@@ -3,16 +3,15 @@
  * Command Stage home, shared by / (English) and /es/ (Spanish). Copy comes from
  * web/src/i18n/home.{en,es}.ts; counts and conversion data come from web/src/data/*.
  */
-import FootMark from '../FootMark.astro';
 import Base from '../../layouts/Base.astro';
 import SiteHeader from '../SiteHeader.astro';
+import HomeFooter from './HomeFooter.astro';
 import StagePreview from './StagePreview.astro';
 import TourChapters from './TourChapters.astro';
 import '../../styles/home.css';
 import { counts } from '../../data/status';
 import { repo, dmgUrl, installCommand } from '../../data/install';
 import type { HomeCopy } from '../../i18n/home.en';
-import { consentCopy } from '../../lib/consent/copy';
 
 interface Props { t: HomeCopy; lang: 'en' | 'es' }
 const { t, lang } = Astro.props;
@@ -121,24 +120,5 @@ const jsonLd = [
     </section>
   </main>
 
-  <footer class="cs-footer">
-    <div class="cs-wrap">
-      <div class="cs-foot-top">
-        <a class="mark cs-foot-brand" href={homePath} aria-label={t.footer.brandLabel}>
-          <img src={`${base}/icon.png`} alt="" width="26" height="26" />
-          <span>{t.mock.brand}</span>
-        </a>
-        <nav class="cs-foot-nav" aria-label={t.footer.linksAria}>
-          <a href={docs('/')}>{t.footer.docs}</a>
-          <a href={filesHref}>{t.footer.files}</a>
-          <a href={`${base}/changelog/`}>{t.footer.changelog}</a>
-          <a href={`${base}${es ? '/es/facts/' : '/facts/'}`}>{t.footer.facts}</a>
-          <a href={repo}>{t.footer.github}</a>
-          <a href={`${base}${consentCopy[lang].policyHref}`} data-cookie-settings>{consentCopy[lang].settings}</a>
-        </nav>
-        <span class="cs-foot-meta">{t.footer.copyright}</span>
-      </div>
-    </div>
-  </footer>
-  <FootMark />
+  <HomeFooter t={t} lang={lang} />
 </Base>

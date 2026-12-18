@@ -360,13 +360,32 @@ html:not(.js) .cs-chapter + .cs-chapter { margin-top: 56px; padding-top: 56px; b
 .cs-install-brew .cs-text-link { margin-top: 8px; font-size: 14px; }
 
 /* footer + wordmark */
-.cs-footer { padding: clamp(40px, 5vw, 56px) 0 20px; border-top: 1px solid var(--cs-line); overflow: clip; }
-.cs-foot-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 28px; }
-.cs-foot-brand { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); font-size: 14px; font-weight: 500; letter-spacing: -.01em; text-decoration: none; }
+.cs-footer {
+  --cs-line: rgba(244, 244, 246, .09);
+  --cs-line-strong: rgba(244, 244, 246, .16);
+  --cs-underline: rgba(244, 244, 246, .34);
+  padding: clamp(44px, 5.5vw, 72px) 0 22px;
+  border-top: 1px solid var(--cs-line);
+  color: var(--muted);
+  overflow: clip;
+}
+@media (prefers-color-scheme: light) {
+  .cs-footer { --cs-line: rgba(17, 17, 20, .1); --cs-line-strong: rgba(17, 17, 20, .18); --cs-underline: rgba(17, 17, 20, .32); }
+}
+.cs-foot-index { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: clamp(24px, 3vw, 40px) clamp(20px, 2.4vw, 36px); align-items: start; padding-bottom: clamp(30px, 4vw, 48px); border-bottom: 1px solid var(--cs-line); }
+.cs-foot-col { min-width: 0; }
+.cs-foot-title { margin: 0 0 12px; font-family: var(--font-text); font-size: 11.5px; font-weight: 650; line-height: 1.3; letter-spacing: .09em; text-transform: uppercase; color: var(--ink); }
+.cs-foot-group + .cs-foot-group { margin-top: 18px; }
+.cs-foot-subtitle { margin: 0 0 8px; font-family: var(--font-text); font-size: 12px; font-weight: 500; line-height: 1.35; letter-spacing: 0; color: var(--muted); }
+.cs-foot-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.cs-foot-list a { display: inline-flex; align-items: center; min-height: 30px; padding: 3px 0; color: var(--muted); font-size: 13px; line-height: 1.35; text-decoration: none; overflow-wrap: anywhere; transition: color 160ms ease; }
+@media (hover: hover) { .cs-foot-list a:hover { color: var(--ink); } }
+.cs-foot-list a:focus-visible { color: var(--ink); }
+.cs-foot-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 28px; padding-top: 20px; }
+.cs-foot-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.cs-foot-brand { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; color: var(--ink); font-size: 14px; font-weight: 500; letter-spacing: -.01em; text-decoration: none; }
 .cs-foot-brand img { width: 22px; height: 22px; border-radius: 6px; }
-.cs-foot-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 22px; font-size: 13.5px; color: var(--muted); }
-.cs-foot-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 4px 0; text-decoration: none; transition: color 160ms ease; }
-@media (hover: hover) { .cs-foot-nav a:hover { color: var(--ink); } }
+.cs-foot-tagline { font-size: 13px; color: var(--muted); }
 .cs-foot-meta { font-size: 12.5px; color: var(--muted); }
 .cs-footer + .foot-mark { margin-top: 26px; }
 
@@ -377,6 +396,9 @@ html:not(.js) .cs-chapter + .cs-chapter { margin-top: 56px; padding-top: 56px; b
   .cs-kc-3 { right: 0; top: 84px; width: 124px; height: 114px; font-size: 48px; }
   .cs-kc-4 { right: 1%; top: 236px; width: 128px; height: 108px; font-size: 48px; }
   .cs-kc-5 { right: -3%; width: 180px; height: 90px; font-size: 42px; }
+}
+@media (max-width: 1040px) {
+  .cs-foot-index { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
   .cs-tour-grid { grid-template-columns: 1fr; gap: 28px; }
@@ -411,8 +433,10 @@ html:not(.js) .cs-chapter + .cs-chapter { margin-top: 56px; padding-top: 56px; b
   .cs-proof-list li { white-space: normal; }
   .cs-install-panel { padding: 22px 18px; gap: 28px; }
   .cs-code-block { font-size: 11px; padding: 12px; line-height: 1.7; }
+  .cs-foot-index { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .cs-foot-list a { min-height: 44px; }
   .cs-foot-top { align-items: flex-start; flex-direction: column; }
-  .cs-foot-nav { gap: 4px 18px; }
+  .cs-foot-identity { align-items: flex-start; flex-direction: column; }
   .cs-footer + .foot-mark { margin-top: 20px; }
 }
 @media (max-width: 620px) {

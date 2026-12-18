@@ -6,6 +6,9 @@ Each entry is one bullet under a `###` category (`Added`, `Changed`, `Fixed`, `R
 
 ## [Unreleased]
 
+### Changed
+- **Home footer**: the English and Spanish home pages now end with a grouped multi-column Raycast-style index of every curated page — product hubs, guides and comparisons, all 26 file tools, widgets, conversion families and popular Spanish conversions, docs, changelog, facts, GitHub, license and cookie settings — using the existing Obsidian Glass styling and site registries. #website
+
 ## [0.12.0] - 2026-12-18
 
 ### Added
