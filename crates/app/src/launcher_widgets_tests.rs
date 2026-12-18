@@ -6604,9 +6604,10 @@ fn t2_widget_config_strings_are_translated_in_every_language() {
             for widget in Widget::ALL {
                 let mut app = widget_app(Widgets::new([widget]));
                 push_config(&mut app, WidgetRef::Native(widget));
-                let texts = config_texts(&mut app);
                 let card = tr("Card").into_owned();
                 let default = tr("Default").into_owned();
+                let _ = t3_scroll_to(&mut app, &card);
+                let texts = config_texts(&mut app);
                 assert!(has_text(&texts, &card), "{lang:?} {widget:?}: localized Card section missing");
                 assert!(has_text(&texts, &default), "{lang:?} {widget:?}: localized Default option missing");
                 let _ = std::fs::remove_dir_all(&app.store.root);
@@ -6618,4 +6619,729 @@ fn t2_widget_config_strings_are_translated_in_every_language() {
             assert!(misses.is_empty(), "{lang:?} widget config strings without translation: {misses:?}");
         });
     }
+}
+
+// ---- T3: dedicated Markets and Weather configuration screens
+
+fn t3_open_config(app: &mut App, reference: WidgetRef) {
+    app.open_widget_config(reference);
+    frame(app);
+    frame(app);
+}
+
+fn t3_find_visible(texts: &[(String, Rect)], label: &str) -> Option<Rect> {
+    let body_top = 62.0;
+    let body_bottom = ui::HEIGHT - ui::FOOTER_H - 6.0;
+    texts
+        .iter()
+        .find(|(t, r)| t == label && r.center().y > body_top && r.center().y < body_bottom && r.center().x < ui::WIDTH - 20.0)
+        .map(|(_, r)| *r)
+}
+
+fn t3_settle_find(app: &mut App, label: &str) -> Option<Rect> {
+    let texts = render_texts(app, vec![]);
+    let mut prev = t3_find_visible(&texts, label)?;
+    for _ in 0..6 {
+        let next = render_texts(app, vec![]);
+        let Some(cur) = t3_find_visible(&next, label) else { break };
+        if (cur.min.y - prev.min.y).abs() < 0.25 && (cur.min.x - prev.min.x).abs() < 0.25 {
+            return Some(cur);
+        }
+        prev = cur;
+    }
+    Some(prev)
+}
+
+fn t3_scroll_step(app: &mut App, dy: f32) {
+    render_texts(app, vec![Event::PointerMoved(Pos2::new(25.0, ui::HEIGHT * 0.5))]);
+    render_texts(
+        app,
+        vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: Vec2::new(0.0, dy),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    let _ = render_texts(app, vec![]);
+}
+
+fn t3_scroll_to(app: &mut App, label: &str) -> Rect {
+    if let Some(r) = t3_settle_find(app, label) {
+        return r;
+    }
+    for _ in 0..80 {
+        t3_scroll_step(app, -110.0);
+        if let Some(r) = t3_settle_find(app, label) {
+            return r;
+        }
+    }
+    for _ in 0..160 {
+        t3_scroll_step(app, 110.0);
+        if let Some(r) = t3_settle_find(app, label) {
+            return r;
+        }
+    }
+    let texts = render_texts(app, vec![]);
+    panic!(
+        "no visible `{label}` on the T3 config screen after scrolling: {:?}",
+        texts.iter().map(|(t, r)| (t.as_str(), *r)).collect::<Vec<_>>()
+    );
+}
+
+fn t3_click(app: &mut App, label: &str) {
+    let r = t3_scroll_to(app, label);
+    click_at(app, r.center());
+    frame(app);
+}
+
+fn t3_type(app: &mut App, field_label: &str, text: &str) {
+    let r = t3_scroll_to(app, field_label);
+    click_at(app, Pos2::new(ui::WIDTH * 0.5, r.center().y));
+    assert!(app.ctx.egui_wants_keyboard_input(), "clicking `{field_label}` at {r:?} focused no field");
+    let _ = render_texts(app, vec![Event::Text(text.to_string())]);
+    frame(app);
+}
+
+fn t3_assert_unclipped(app: &mut App, what: &str) {
+    let input =
+        egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(ui::WIDTH, ui::HEIGHT))), ..Default::default() };
+    let ctx = app.ctx.clone();
+    let mut output = ctx.run_ui(input, |ui| app.draw(ui));
+    output.textures_delta.clear();
+    fn walk(shape: &egui::Shape, clip: Rect, out: &mut Vec<(String, Rect)>) {
+        match shape {
+            egui::Shape::Text(t) => {
+                let text = t.galley.text().to_string();
+                let r = Rect::from_min_size(t.pos, t.galley.size());
+                if !text.is_empty() && clip.contains_rect(r) {
+                    out.push((text, r));
+                }
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, clip, out)),
+            _ => {}
+        }
+    }
+    let mut texts = vec![];
+    output.shapes.iter().for_each(|c| walk(&c.shape, c.clip_rect, &mut texts));
+    for (t, r) in &texts {
+        assert!(r.min.x >= -0.5 && r.max.x <= ui::WIDTH + 0.5, "{what}: text `{t}` clips horizontally: {r:?}");
+        assert!(r.width() > 0.0 && r.height() > 0.0, "{what}: text `{t}` has zero size");
+    }
+    for (i, (a, ra)) in texts.iter().enumerate() {
+        for (b, rb) in texts.iter().skip(i + 1) {
+            assert!(!ra.intersects(*rb), "{what}: text `{a}` {ra:?} overlaps `{b}` {rb:?}");
+        }
+    }
+}
+
+fn t3_markets_app(dark: bool) -> App {
+    let mut app = widget_settings_app(Widgets::new([Widget::Markets]));
+    app.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
+    frame(&mut app);
+    t3_open_config(&mut app, WidgetRef::Native(Widget::Markets));
+    app
+}
+
+fn t3_weather_app(config: WeatherConfig, dark: bool) -> App {
+    let mut app = widget_settings_app(Widgets::new([Widget::Weather]));
+    app.settings.weather = config;
+    app.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
+    frame(&mut app);
+    t3_open_config(&mut app, WidgetRef::Native(Widget::Weather));
+    app
+}
+
+#[test]
+fn t3_markets_screen_renders_controls_in_both_themes_without_clipping() {
+    for dark in [true, false] {
+        let mut app = t3_markets_app(dark);
+        let texts = render_texts(&mut app, vec![]);
+        for want in ["Markets settings", "Saved: Stocks: AAPL, MSFT, NVDA · Crypto: bitcoin, ethereum, solana"] {
+            assert!(
+                has_text(&texts, want),
+                "dark={dark}: Markets config missing `{want}`: {:?}",
+                texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+            );
+        }
+        assert!(!has_text(&texts, "No extra options yet."), "dark={dark}: Markets placeholder is gone");
+        assert!(!has_text(&texts, "Widget options"), "dark={dark}: Markets placeholder header is gone");
+        t3_assert_unclipped(&mut app, &format!("markets dark={dark} top"));
+        let _ = t3_scroll_to(&mut app, "3 of 6");
+        let mid = render_texts(&mut app, vec![]);
+        for want in [
+            "You can select up to 6 per category. Remove one before adding another.",
+            "Stocks",
+            "Crypto",
+            "Search stocks or ETFs…",
+            "3 of 6",
+            "AAPL · Apple Inc. ×",
+        ] {
+            assert!(
+                has_text(&mid, want),
+                "dark={dark}: Markets config missing `{want}`: {:?}",
+                mid.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+            );
+        }
+        t3_assert_unclipped(&mut app, &format!("markets dark={dark} middle"));
+        let _ = t3_scroll_to(&mut app, "Custom symbol");
+        let low = render_texts(&mut app, vec![]);
+        for want in ["Custom symbol", "Custom symbol or CoinGecko id"] {
+            assert!(
+                has_text(&low, want),
+                "dark={dark}: Markets config missing `{want}`: {:?}",
+                low.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+            );
+        }
+        let _ = t3_scroll_to(&mut app, "Save");
+        let bottom = render_texts(&mut app, vec![]);
+        for want in ["Save", "Reset defaults"] {
+            assert!(
+                has_text(&bottom, want),
+                "dark={dark}: Markets config missing `{want}`: {:?}",
+                bottom.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+            );
+        }
+        t3_assert_unclipped(&mut app, &format!("markets dark={dark} bottom"));
+        let _ = std::fs::remove_dir_all(&app.store.root);
+    }
+}
+
+#[test]
+fn t3_markets_category_search_filters_results_and_switching_updates_hints() {
+    let mut app = t3_markets_app(true);
+    t3_type(&mut app, "Search stocks or ETFs…", "netfl");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(
+        has_text(&texts, "NFLX") && has_text(&texts, "Netflix, Inc."),
+        "stock search shows match: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    assert!(!has_text(&texts, "AAPL"), "unmatched stock row is filtered out");
+    t3_click(&mut app, "Crypto");
+    let texts = render_texts(&mut app, vec![]);
+    for want in ["Search crypto assets…", "BTC · Bitcoin ×", "3 of 6"] {
+        assert!(has_text(&texts, want), "Crypto tab missing `{want}`: {:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>());
+    }
+    let _ = std::fs::remove_dir_all(&app.store.root);
+
+    let mut crypto = t3_markets_app(false);
+    t3_click(&mut crypto, "Crypto");
+    t3_type(&mut crypto, "Search crypto assets…", "sol");
+    let texts = render_texts(&mut crypto, vec![]);
+    assert!(
+        has_text(&texts, "SOL") && has_text(&texts, "Solana") && has_text(&texts, "solana"),
+        "crypto search shows symbol, name and id: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    assert!(!has_text(&texts, "BTC"), "unmatched crypto row is filtered out");
+    let _ = std::fs::remove_dir_all(&crypto.store.root);
+}
+
+#[test]
+fn t3_markets_click_adds_chip_and_updates_count_and_clicking_selected_removes_it() {
+    let mut app = t3_markets_app(true);
+    t3_type(&mut app, "Search stocks or ETFs…", "netfl");
+    t3_click(&mut app, "NFLX");
+    let texts = render_texts(&mut app, vec![]);
+    for want in ["4 of 6", "NFLX · Netflix, Inc. ×"] {
+        assert!(has_text(&texts, want), "adding result shows `{want}`: {:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>());
+    }
+    t3_click(&mut app, "NFLX · Netflix, Inc. ×");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "3 of 6"), "removing chip updates count: {:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>());
+    assert!(!has_text(&texts, "NFLX · Netflix, Inc. ×"), "removed chip disappears");
+    assert_eq!(app.settings.markets, MarketsConfig::default(), "local selection does not persist before Save");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t3_markets_max_six_per_category_blocks_seventh_with_localized_hint() {
+    let mut app = t3_markets_app(true);
+    app.settings.markets = MarketsConfig {
+        stocks: vec!["AAPL".into(), "MSFT".into(), "NVDA".into(), "TSLA".into(), "AMZN".into(), "GOOGL".into()],
+        crypto: vec!["bitcoin".into()],
+    };
+    app.widget_runtime.markets.config_seen = Some(app.settings.markets.clone());
+    frame(&mut app);
+    t3_open_config(&mut app, WidgetRef::Native(Widget::Markets));
+    let _ = t3_scroll_to(&mut app, "6 of 6");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "6 of 6"), "full category shows 6 of 6: {:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>());
+    t3_type(&mut app, "Search stocks or ETFs…", "netfl");
+    t3_click(&mut app, "NFLX");
+    let _ = t3_scroll_to(&mut app, "You can select up to 6 per category. Remove one before adding another.");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(
+        has_text(&texts, "You can select up to 6 per category. Remove one before adding another."),
+        "limit block shows hint: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    assert!(!has_text(&texts, "NFLX · Netflix, Inc. ×"), "seventh stock is not added");
+    let _ = t3_scroll_to(&mut app, "6 of 6");
+    assert!(has_text(&render_texts(&mut app, vec![]), "6 of 6"), "limit block keeps the 6 of 6 count");
+    assert_eq!(
+        app.settings.markets.stocks,
+        ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "GOOGL"],
+        "draft limit does not change saved settings"
+    );
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t3_markets_empty_selection_is_invalid_with_feedback() {
+    let mut app = t3_markets_app(true);
+    for chip in ["AAPL · Apple Inc. ×", "MSFT · Microsoft Corporation ×", "NVDA · NVIDIA Corporation ×"] {
+        t3_click(&mut app, chip);
+    }
+    t3_click(&mut app, "Crypto");
+    for chip in ["BTC · Bitcoin ×", "ETH · Ethereum ×", "SOL · Solana ×"] {
+        t3_click(&mut app, chip);
+    }
+    let texts = render_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "0 of 6"), "all chips removed: {:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>());
+    t3_click(&mut app, "Save");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(
+        has_text(&texts, "Select at least one stock or crypto asset."),
+        "empty save shows feedback: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    assert_eq!(app.settings.markets, MarketsConfig::default(), "invalid empty save changes nothing");
+    assert!(app.widget_runtime.markets_stocks_draft.is_none() && app.widget_runtime.markets_crypto_draft.is_none());
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t3_markets_save_persists_clears_drafts_updates_summary_and_reset_restores_defaults() {
+    let mut app = t3_markets_app(true);
+    app.widget_runtime.markets_stocks_draft = Some("STALE".into());
+    app.widget_runtime.markets_crypto_draft = Some("STALE".into());
+    app.widget_runtime.markets.snapshot = Some(markets_snapshot(1_700_000_000));
+    app.widget_runtime.markets.error = Some(MarketsError::Offline);
+    app.widget_runtime.markets.config_seen = Some(MarketsConfig::default());
+    frame(&mut app);
+    t3_click(&mut app, "NVDA · NVIDIA Corporation ×");
+    t3_type(&mut app, "Search stocks or ETFs…", "netfl");
+    t3_click(&mut app, "NFLX");
+    t3_click(&mut app, "Save");
+    let expected = MarketsConfig {
+        stocks: vec!["AAPL".into(), "MSFT".into(), "NFLX".into()],
+        crypto: vec!["bitcoin".into(), "ethereum".into(), "solana".into()],
+    };
+    assert_eq!(app.settings.markets, expected, "Save persists the normalized draft");
+    assert!(app.widget_runtime.markets_stocks_draft.is_none() && app.widget_runtime.markets_crypto_draft.is_none(), "Save clears drafts");
+    assert_eq!(app.widget_runtime.markets.config_seen, None, "Save invalidates runtime config");
+    assert!(
+        app.widget_runtime.markets.snapshot.is_none()
+            && app.widget_runtime.markets.error.is_none()
+            && app.widget_runtime.markets.last_attempt.is_none()
+    );
+    app.flush_saves_now();
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.markets, expected, "Save reaches disk");
+    let _ = t3_scroll_to(&mut app, "Saved: Stocks: AAPL, MSFT, NFLX · Crypto: bitcoin, ethereum, solana");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(
+        has_text(&texts, "Saved: Stocks: AAPL, MSFT, NFLX · Crypto: bitcoin, ethereum, solana"),
+        "saved summary updates: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+
+    t3_click(&mut app, "Reset defaults");
+    assert_eq!(app.settings.markets, MarketsConfig::default(), "Reset defaults restores defaults");
+    assert_eq!(app.widget_runtime.markets.config_seen, None);
+    app.flush_saves_now();
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.markets, MarketsConfig::default(), "Reset defaults persists");
+    let _ = t3_scroll_to(&mut app, "Saved: Stocks: AAPL, MSFT, NVDA · Crypto: bitcoin, ethereum, solana");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(
+        has_text(&texts, "Saved: Stocks: AAPL, MSFT, NVDA · Crypto: bitcoin, ethereum, solana"),
+        "saved summary shows defaults: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t3_markets_custom_symbol_accepts_valid_and_rejects_invalid_input() {
+    let mut app = t3_markets_app(true);
+    t3_type(&mut app, "Custom symbol or CoinGecko id", "GME");
+    t3_click(&mut app, "Add");
+    let _ = t3_scroll_to(&mut app, "4 of 6");
+    let texts = render_texts(&mut app, vec![]);
+    for want in ["4 of 6", "GME ×"] {
+        assert!(
+            has_text(&texts, want),
+            "custom symbol adds chip `{want}`: {:?}",
+            texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+        );
+    }
+    t3_click(&mut app, "Save");
+    assert_eq!(app.settings.markets.stocks, ["AAPL", "MSFT", "NVDA", "GME"], "custom symbol saves");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+
+    let mut bad = t3_markets_app(true);
+    t3_type(&mut bad, "Custom symbol or CoinGecko id", "AAPL$");
+    t3_click(&mut bad, "Add");
+    let _ = t3_scroll_to(&mut bad, "Enter a valid symbol.");
+    let texts = render_texts(&mut bad, vec![]);
+    assert!(
+        has_text(&texts, "Enter a valid symbol."),
+        "invalid custom symbol feedback: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    let _ = t3_scroll_to(&mut bad, "3 of 6");
+    assert!(has_text(&render_texts(&mut bad, vec![]), "3 of 6"), "invalid custom symbol does not change selection");
+    let _ = std::fs::remove_dir_all(&bad.store.root);
+}
+
+#[test]
+fn t3_markets_state_survives_frames_and_resets_on_reopen_and_widget_switch() {
+    let mut app = t3_markets_app(true);
+    t3_type(&mut app, "Search stocks or ETFs…", "zzzz");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(
+        has_text(&texts, "No results"),
+        "nonsense query shows empty state: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    t3_type(&mut app, "Custom symbol or CoinGecko id", "GME");
+    t3_click(&mut app, "Add");
+    for _ in 0..3 {
+        frame(&mut app);
+    }
+    let texts = render_texts(&mut app, vec![]);
+    assert!(
+        has_text(&texts, "4 of 6") && has_text(&texts, "GME ×") && has_text(&texts, "zzzz"),
+        "draft state survives frames: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+
+    // Switching to another widget never shows Markets state, and reopening Markets resets it.
+    let mut weather = t3_weather_app(madrid_config(TemperatureUnit::Celsius), true);
+    assert!(!has_text(&render_texts(&mut weather, vec![]), "GME ×"), "Markets draft does not leak into Weather");
+    app.pop();
+    frame(&mut app);
+    t3_open_config(&mut app, WidgetRef::Native(Widget::Markets));
+    let texts = render_texts(&mut app, vec![]);
+    assert!(
+        has_text(&texts, "Search stocks or ETFs…"),
+        "reopened search is empty: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    assert!(
+        has_text(&texts, "3 of 6"),
+        "reopened selection returns to saved config: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    assert!(!has_text(&texts, "No results") && !has_text(&texts, "GME ×"), "query and draft reset on reopen");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+    let _ = std::fs::remove_dir_all(&weather.store.root);
+}
+
+#[test]
+fn t3_weather_screen_renders_city_unit_search_and_results_in_both_themes_without_clipping() {
+    for dark in [true, false] {
+        let mut app = t3_weather_app(madrid_config(TemperatureUnit::Celsius), dark);
+        let texts = render_texts(&mut app, vec![]);
+        for want in [
+            "Weather settings",
+            "City for the Weather widget, found through Open-Meteo. No device location is used.",
+            "Current",
+            "Madrid, Spain",
+            "Location saved",
+            "Weather unit",
+            "Temperature unit used by the Weather widget.",
+            "Celsius",
+            "Fahrenheit",
+        ] {
+            assert!(
+                has_text(&texts, want),
+                "dark={dark}: Weather config missing `{want}`: {:?}",
+                texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+            );
+        }
+        assert!(!has_text(&texts, "No extra options yet."), "dark={dark}: Weather placeholder is gone");
+        assert!(!has_text(&texts, "Widget options"), "dark={dark}: Weather placeholder header is gone");
+        t3_assert_unclipped(&mut app, &format!("weather dark={dark} top"));
+        let _ = t3_scroll_to(&mut app, "Weather city");
+        let mid = render_texts(&mut app, vec![]);
+        for want in ["Weather city", "Search cities…", "Madrid", "Spain"] {
+            assert!(
+                has_text(&mid, want),
+                "dark={dark}: Weather config missing `{want}`: {:?}",
+                mid.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+            );
+        }
+        t3_assert_unclipped(&mut app, &format!("weather dark={dark} middle"));
+        let _ = t3_scroll_to(&mut app, "Add");
+        let bottom = render_texts(&mut app, vec![]);
+        for want in ["Custom city", "e.g. Madrid", "Add"] {
+            assert!(
+                has_text(&bottom, want),
+                "dark={dark}: Weather config missing `{want}`: {:?}",
+                bottom.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+            );
+        }
+        t3_assert_unclipped(&mut app, &format!("weather dark={dark} bottom"));
+        let _ = std::fs::remove_dir_all(&app.store.root);
+    }
+}
+
+#[test]
+fn t3_weather_search_filters_bilingual_case_and_accent_insensitively() {
+    let mut app = t3_weather_app(madrid_config(TemperatureUnit::Celsius), true);
+    t3_type(&mut app, "Search cities…", "seville");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(
+        has_text(&texts, "Seville") && has_text(&texts, "Spain"),
+        "English alias search finds Seville, Spain: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    assert!(!has_text(&texts, "Madrid"), "unmatched Madrid result row is filtered out");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+
+    let mut lower = t3_weather_app(madrid_config(TemperatureUnit::Celsius), true);
+    t3_type(&mut lower, "Search cities…", "MALAGA");
+    let texts = render_texts(&mut lower, vec![]);
+    assert!(
+        has_text(&texts, "Malaga"),
+        "case and accent insensitive query finds Malaga: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    let _ = std::fs::remove_dir_all(&lower.store.root);
+
+    use ferrocast_core::i18n::{with_language, Lang};
+    with_language(Lang::Es, || {
+        let mut app = t3_weather_app(madrid_config(TemperatureUnit::Celsius), true);
+        let hint = tr("Search cities…").into_owned();
+        t3_type(&mut app, &hint, "malaga");
+        let texts = render_texts(&mut app, vec![]);
+        assert!(
+            has_text(&texts, "Málaga") && has_text(&texts, "España"),
+            "Spanish UI shows localized city and country: {:?}",
+            texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+        );
+        assert!(
+            has_text(&texts, "Ubicación guardada"),
+            "Spanish resolved status: {:?}",
+            texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+        );
+        let _ = std::fs::remove_dir_all(&app.store.root);
+    });
+}
+
+#[test]
+fn t3_weather_clicking_city_saves_resolves_and_shows_status() {
+    let mut app = t3_weather_app(madrid_config(TemperatureUnit::Celsius), true);
+    fx_taken();
+    t3_type(&mut app, "Search cities…", "barcelona");
+    t3_click(&mut app, "Barcelona");
+    assert_eq!(fx_taken(), vec!["weather resolve 1 Barcelona".to_string()], "clicking a city calls the existing resolve path");
+    assert!(app.widget_runtime.weather.resolving, "resolving state is set");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Resolving…"), "resolving status is shown: {:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>());
+    let request = app.widget_runtime.weather.resolve_request;
+    let barcelona = WeatherLocation { latitude: 41.3874, longitude: 2.1686, timezone: "Europe/Madrid".into() };
+    app.bus.send(Msg::WeatherResolved { request, city: "Barcelona".into(), result: Ok(barcelona.clone()) });
+    app.drain();
+    frame(&mut app);
+    assert_eq!(app.settings.weather.city, "Barcelona");
+    assert_eq!(app.settings.weather.location, Some(barcelona));
+    assert!(app.widget_runtime.city_draft.is_none());
+    let texts = render_texts(&mut app, vec![]);
+    for want in ["Location saved", "Barcelona, Spain"] {
+        assert!(has_text(&texts, want), "resolved status shows `{want}`: {:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>());
+    }
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t3_weather_unit_control_persists_fahrenheit_and_celsius() {
+    let mut app = t3_weather_app(madrid_config(TemperatureUnit::Celsius), true);
+    t3_click(&mut app, "Fahrenheit");
+    assert_eq!(app.settings.weather.unit, TemperatureUnit::Fahrenheit, "Fahrenheit persists immediately");
+    app.flush_saves_now();
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.weather.unit, TemperatureUnit::Fahrenheit, "Fahrenheit persisted to disk");
+    t3_click(&mut app, "Celsius");
+    assert_eq!(app.settings.weather.unit, TemperatureUnit::Celsius, "Celsius persists immediately");
+    app.flush_saves_now();
+    let saved: Settings = app.store.load("settings.json");
+    assert_eq!(saved.weather.unit, TemperatureUnit::Celsius, "Celsius persisted to disk");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t3_weather_custom_city_fallback_and_localized_error_states() {
+    let mut app = t3_weather_app(madrid_config(TemperatureUnit::Celsius), true);
+    fx_taken();
+    t3_type(&mut app, "e.g. Madrid", "Springfield");
+    t3_click(&mut app, "Add");
+    assert_eq!(fx_taken(), vec!["weather resolve 1 Springfield".to_string()], "custom city uses the existing resolve path");
+    let request = app.widget_runtime.weather.resolve_request;
+    let springfield = WeatherLocation { latitude: 37.209, longitude: -93.2923, timezone: "America/Chicago".into() };
+    app.bus.send(Msg::WeatherResolved { request, city: "Springfield".into(), result: Ok(springfield.clone()) });
+    app.drain();
+    frame(&mut app);
+    assert_eq!(app.settings.weather.city, "Springfield", "custom city is persisted when resolved");
+    assert_eq!(app.settings.weather.location, Some(springfield));
+    let _ = t3_scroll_to(&mut app, "Location saved");
+    assert!(has_text(&render_texts(&mut app, vec![]), "Location saved"), "custom resolved status is shown");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+
+    let mut bad = t3_weather_app(madrid_config(TemperatureUnit::Celsius), true);
+    fx_taken();
+    t3_click(&mut bad, "Add");
+    let _ = t3_scroll_to(&mut bad, "Enter a city");
+    let texts = render_texts(&mut bad, vec![]);
+    assert!(
+        has_text(&texts, "Enter a city"),
+        "empty custom city shows localized validation: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    assert_eq!(bad.settings.weather.city, "Madrid", "empty custom city does not clear the saved city");
+    assert!(fx_taken().is_empty(), "empty custom city starts no request");
+    t3_type(&mut bad, "e.g. Madrid", "Nowhere");
+    t3_click(&mut bad, "Add");
+    let request = bad.widget_runtime.weather.resolve_request;
+    bad.bus.send(Msg::WeatherResolved { request, city: "Nowhere".into(), result: Err(WeatherError::NoMatches) });
+    bad.drain();
+    frame(&mut bad);
+    let _ = t3_scroll_to(&mut bad, "City not found");
+    let texts = render_texts(&mut bad, vec![]);
+    assert!(has_text(&texts, "City not found"), "resolve error is shown: {:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>());
+    assert_eq!(bad.settings.weather.city, "Madrid", "failed resolve keeps saved city");
+    bad.widget_runtime.weather.resolve_error = None;
+    bad.widget_runtime.weather.error = Some(WeatherError::Offline);
+    frame(&mut bad);
+    let _ = t3_scroll_to(&mut bad, "Weather service unreachable");
+    assert!(has_text(&render_texts(&mut bad, vec![]), "Weather service unreachable"), "fetch error is shown");
+    bad.widget_runtime.weather.error = None;
+    bad.widget_runtime.weather.loading = true;
+    frame(&mut bad);
+    let _ = t3_scroll_to(&mut bad, "Loading weather…");
+    assert!(has_text(&render_texts(&mut bad, vec![]), "Loading weather…"), "loading status is shown");
+    bad.widget_runtime.weather.resolve_error = Some(WeatherError::NoMatches);
+    use ferrocast_core::i18n::{with_language, Lang};
+    with_language(Lang::Es, || {
+        let texts = render_texts(&mut bad, vec![]);
+        assert!(
+            has_text(&texts, "Ciudad no encontrada"),
+            "Spanish error is localized: {:?}",
+            texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+        );
+    });
+    let _ = std::fs::remove_dir_all(&bad.store.root);
+}
+
+#[test]
+fn t3_weather_state_survives_frames_and_resets_on_reopen() {
+    let mut app = t3_weather_app(madrid_config(TemperatureUnit::Celsius), true);
+    t3_type(&mut app, "Search cities…", "zzzz");
+    let texts = render_texts(&mut app, vec![]);
+    assert!(
+        has_text(&texts, "No results"),
+        "nonsense city query shows empty state: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    for _ in 0..3 {
+        frame(&mut app);
+    }
+    assert!(has_text(&render_texts(&mut app, vec![]), "zzzz"), "query survives frames");
+    app.pop();
+    frame(&mut app);
+    t3_open_config(&mut app, WidgetRef::Native(Widget::Weather));
+    let texts = render_texts(&mut app, vec![]);
+    assert!(
+        has_text(&texts, "Search cities…"),
+        "reopened search is empty: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    assert!(!has_text(&texts, "No results") && !has_text(&texts, "zzzz"), "query resets on reopen");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t3_widget_config_markets_and_weather_strings_are_translated_in_every_language() {
+    use ferrocast_core::i18n::{tr_in, Lang};
+    const KEYS: &[&str] = &[
+        "Search stocks or ETFs…",
+        "Search crypto assets…",
+        "Custom symbol",
+        "Custom symbol or CoinGecko id",
+        "You can select up to 6 per category. Remove one before adding another.",
+        "Select at least one stock or crypto asset.",
+        "Enter a valid symbol.",
+        "That symbol is already selected.",
+        "Search cities…",
+        "Custom city",
+        "Not resolved yet",
+    ];
+    for lang in Lang::ALL {
+        for key in KEYS {
+            let translated = tr_in(key, lang);
+            if lang == Lang::En {
+                assert_eq!(translated.as_ref(), *key, "English source key");
+            } else {
+                assert_ne!(translated.as_ref(), *key, "{lang:?} missing {key:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn t3_markets_status_hints_show_loading_and_error_states() {
+    let mut app = t3_markets_app(true);
+    app.widget_runtime.markets.last_attempt = Some(Instant::now());
+    app.widget_runtime.markets.snapshot = None;
+    app.widget_runtime.markets.error = None;
+    frame(&mut app);
+    let _ = t3_scroll_to(&mut app, "Loading markets…");
+    assert!(has_text(&render_texts(&mut app, vec![]), "Loading markets…"), "loading status is shown");
+    app.widget_runtime.markets.error = Some(MarketsError::Offline);
+    frame(&mut app);
+    let _ = t3_scroll_to(&mut app, "Markets service unreachable");
+    assert!(has_text(&render_texts(&mut app, vec![]), "Markets service unreachable"), "error status is shown");
+    app.widget_runtime.markets.snapshot = Some(markets_snapshot(1_700_000_000));
+    frame(&mut app);
+    let _ = t3_scroll_to(&mut app, "Could not refresh · showing cached markets");
+    assert!(has_text(&render_texts(&mut app, vec![]), "Could not refresh · showing cached markets"), "stale cache warning is shown");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t3_weather_unresolved_city_and_retry_actions() {
+    let mut unresolved = t3_weather_app(WeatherConfig { city: "Nowhere".into(), location: None, unit: TemperatureUnit::Celsius }, true);
+    let texts = render_texts(&mut unresolved, vec![]);
+    assert!(
+        has_text(&texts, "Nowhere") && has_text(&texts, "Not resolved yet"),
+        "unresolved city status is shown: {:?}",
+        texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+    let _ = std::fs::remove_dir_all(&unresolved.store.root);
+
+    let mut fetch_retry = t3_weather_app(madrid_config(TemperatureUnit::Celsius), true);
+    fetch_retry.widget_runtime.weather.error = Some(WeatherError::Offline);
+    frame(&mut fetch_retry);
+    fx_taken();
+    let _ = t3_scroll_to(&mut fetch_retry, "Weather service unreachable");
+    let _ = t3_scroll_to(&mut fetch_retry, "Retry");
+    t3_click(&mut fetch_retry, "Retry");
+    let log = fx_taken();
+    assert!(log.iter().any(|l| l.starts_with("weather fetch ")), "Retry refetches the forecast: {log:?}");
+    let _ = std::fs::remove_dir_all(&fetch_retry.store.root);
+
+    let mut resolve_retry = t3_weather_app(madrid_config(TemperatureUnit::Celsius), true);
+    resolve_retry.widget_runtime.weather.resolve_error = Some(WeatherError::NoMatches);
+    frame(&mut resolve_retry);
+    fx_taken();
+    let _ = t3_scroll_to(&mut resolve_retry, "City not found");
+    let _ = t3_scroll_to(&mut resolve_retry, "Retry");
+    t3_click(&mut resolve_retry, "Retry");
+    assert_eq!(fx_taken(), vec!["weather resolve 1 Madrid".to_string()], "Retry re-runs the city resolution path");
+    assert!(resolve_retry.widget_runtime.weather.resolving, "Retry shows the resolving state");
+    let _ = std::fs::remove_dir_all(&resolve_retry.store.root);
 }

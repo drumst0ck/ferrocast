@@ -2523,6 +2523,7 @@ impl App {
     /// Open the dedicated full-screen configuration screen for one widget, clearing any stale
     /// detail/interaction state and leaving the previous view on the stack for Back/Esc.
     pub(crate) fn open_widget_config(&mut self, reference: ferrocast_core::widgets::WidgetRef) {
+        crate::widget_config::clear_ui_state(&self.ctx, &reference.key());
         launcher_widgets::clear_widget_interaction(&self.ctx);
         self.widget_runtime.detail = None;
         self.push(View::WidgetConfig { reference });
@@ -2740,8 +2741,7 @@ impl App {
 
     /// Save the manual weather city from Settings: geocode asynchronously; the resolved location is
     /// persisted when the answer arrives. An empty city clears the persisted configuration.
-    // Kept as the shared path for the dedicated widget config screens (T3).
-    #[allow(dead_code)]
+    // Shared path for the dedicated Weather widget config screen.
     pub(crate) fn weather_save_city(&mut self, raw: &str) {
         let trimmed = raw.trim().to_string();
         if trimmed.is_empty() {
@@ -2774,6 +2774,41 @@ impl App {
         }
     }
 
+    /// Persist the Weather temperature unit and refresh cached data for the new unit.
+    pub(crate) fn weather_set_unit(&mut self, unit: ferrocast_core::widgets::TemperatureUnit) {
+        if self.settings.weather.unit == unit {
+            return;
+        }
+        let mut s = self.settings.clone();
+        s.weather.unit = unit;
+        self.commit_settings(s);
+        self.widget_runtime.weather.config_seen = None;
+        self.invalidate_weather_fetch();
+        self.widget_runtime.weather.weather = None;
+        self.widget_runtime.weather.last_attempt = None;
+        let cfg = self.settings.weather.clone();
+        let resolved = !cfg.city.trim().is_empty() && cfg.location.is_some() && ferrocast_core::weather::validate_city(&cfg.city).is_ok();
+        if resolved {
+            self.widget_runtime.weather.config_seen = Some(cfg);
+            self.start_weather_fetch();
+        }
+    }
+
+    /// Retry the last weather resolution or forecast fetch from the Weather config screen.
+    pub(crate) fn weather_retry(&mut self) {
+        if self.widget_runtime.weather.resolve_error.is_some() {
+            let city = self.settings.weather.city.clone();
+            if !city.trim().is_empty() {
+                self.weather_save_city(&city);
+                return;
+            }
+        }
+        self.widget_runtime.weather.last_attempt = None;
+        self.widget_runtime.weather.error = None;
+        self.widget_runtime.weather.config_seen = None;
+        self.weather_tick(Instant::now());
+    }
+
     /// Clear cached markets data and any in-flight configuration marker so the next tick refetches.
     pub(crate) fn clear_markets_config_state(&mut self) {
         let m = &mut self.widget_runtime.markets;
@@ -2791,8 +2826,7 @@ impl App {
     /// helpers, persisted through the debounced settings path and invalidates the markets runtime so
     /// the next widget tick can refetch. Invalid input keeps the raw text as drafts and changes
     /// neither the persisted configuration nor the runtime cache.
-    // Kept as the shared path for the dedicated widget config screens (T3).
-    #[allow(dead_code)]
+    // Shared path for the dedicated Markets widget config screen.
     pub(crate) fn markets_save_config(&mut self, stocks_raw: &str, crypto_raw: &str) -> bool {
         let parsed = ferrocast_core::markets::parse_stock_symbols(stocks_raw).and_then(|stocks| {
             let crypto = ferrocast_core::markets::parse_crypto_ids(crypto_raw)?;
@@ -2818,8 +2852,7 @@ impl App {
 
     /// Restore the default stock symbols and crypto assets, persist them and invalidate the
     /// markets runtime so the next widget tick refetches.
-    // Kept as the shared path for the dedicated widget config screens (T3).
-    #[allow(dead_code)]
+    // Shared path for the dedicated Markets widget config screen.
     pub(crate) fn markets_reset_defaults(&mut self) {
         let mut s = self.settings.clone();
         s.markets = ferrocast_core::widgets::MarketsConfig::default();
@@ -4240,6 +4273,13 @@ impl App {
     }
 
     fn pop(&mut self) {
+        let config_key = match self.view() {
+            View::WidgetConfig { reference } => Some(reference.key()),
+            _ => None,
+        };
+        if let Some(key) = config_key {
+            crate::widget_config::clear_ui_state(&self.ctx, &key);
+        }
         self.ext_before_pop();
         self.editor_flush();
         self.flush_saves_now();
@@ -9434,8 +9474,6 @@ pub(crate) struct Effects {
     /// Fetch weather for a saved configuration off the UI thread.
     pub(crate) weather_fetch: fn(&Bus, u64, ferrocast_core::widgets::WeatherConfig, i64),
     /// Resolve a manual city through Open-Meteo geocoding off the UI thread.
-    /// Kept as the shared Weather resolve seam for the dedicated Weather screen (T3).
-    #[allow(dead_code)]
     pub(crate) weather_resolve: fn(&Bus, u64, String),
     /// Query EventKit authorization status (never prompts).
     pub(crate) calendar_status: fn(&Bus, u64),

@@ -7,12 +7,12 @@
 
 use crate::app::launcher_widgets;
 use crate::ui::Palette;
-use egui::{Align2, Color32, FontId, Pos2, Sense, Stroke, StrokeKind, Ui, Vec2};
-use ferrocast_core::i18n::tr;
-use ferrocast_core::widgets::{Widget, WidgetRef, WIDGET_WIDTHS};
+use egui::{Align2, Color32, FontId, Id, Pos2, Sense, Stroke, StrokeKind, Ui, Vec2};
+use ferrocast_core::i18n::{language, tr, trf, Lang};
+use ferrocast_core::widgets::{MarketsConfig, TemperatureUnit, WeatherConfig, Widget, WidgetRef, WIDGET_WIDTHS};
 
 /// Which shared action the config screen produced this frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WidgetConfigAction {
     /// Persist a width override; `None` clears the override back to Default.
     SetWidth(Option<u8>),
@@ -20,6 +20,16 @@ pub enum WidgetConfigAction {
     Add,
     /// Remove this widget from the launcher selection.
     Remove,
+    /// Persist the validated Markets draft symbols.
+    MarketsSave { stocks: Vec<String>, crypto: Vec<String> },
+    /// Restore the default Markets configuration.
+    MarketsReset,
+    /// Resolve and save a manual weather city through the existing geocoding path.
+    WeatherSaveCity(String),
+    /// Persist the Weather temperature unit and refresh cached conditions.
+    WeatherSetUnit(TemperatureUnit),
+    /// Retry the last weather resolution or forecast fetch.
+    WeatherRetry,
 }
 
 /// Per-widget body content prepared outside the drawing layer.
@@ -27,9 +37,18 @@ pub enum WidgetConfigAction {
 pub enum WidgetConfigBody {
     /// Static widgets (Recent command, Activity, Notes, Recent chats): read-only status rows.
     Static { rows: Vec<(String, String)>, hint: String },
-    /// Neutral summary used until the dedicated Markets/Weather/GitHub/Calendar/Now Playing
-    /// screens fill in their own options.
+    /// Neutral summary used by the remaining specialized screens until their own forms arrive.
     Specialized { summary: String },
+    /// Searchable stock/crypto picker with a local draft until Save or Reset defaults.
+    Markets { saved: MarketsConfig, loading: bool, error: Option<ferrocast_core::widgets::MarketsError>, has_snapshot: bool },
+    /// Searchable city picker, unit control and existing resolve/fetch status.
+    Weather {
+        saved: WeatherConfig,
+        loading: bool,
+        error: Option<ferrocast_core::weather::WeatherError>,
+        resolving: bool,
+        resolve_error: Option<ferrocast_core::weather::WeatherError>,
+    },
     /// Extension widget identity while the extension preferences form is still to come.
     Extension { extension_title: String, extension_name: String, state: String },
 }
@@ -50,6 +69,88 @@ pub struct WidgetConfigInfo {
     pub default_width: u8,
     pub selected: bool,
     pub is_full: bool,
+}
+
+/// State ids are keyed by the widget reference so drafts never leak between Markets and Weather.
+fn markets_state_id(key: &str) -> Id {
+    Id::new(("widget-config-markets-state", key))
+}
+
+fn weather_state_id(key: &str) -> Id {
+    Id::new(("widget-config-weather-state", key))
+}
+
+/// Clear local draft/search UI state for one widget when its config screen opens or closes.
+pub(crate) fn clear_ui_state(ctx: &egui::Context, reference_key: &str) {
+    ctx.data_mut(|d| {
+        d.remove::<MarketsUiState>(markets_state_id(reference_key));
+        d.remove::<WeatherUiState>(weather_state_id(reference_key));
+    });
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MarketsCategory {
+    Stocks,
+    Crypto,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MarketsFeedback {
+    LimitReached,
+    EmptySelection,
+    InvalidSymbol,
+    Duplicate,
+}
+
+#[derive(Clone, Debug)]
+struct MarketsUiState {
+    category: MarketsCategory,
+    query: String,
+    stocks: Vec<String>,
+    crypto: Vec<String>,
+    custom: String,
+    feedback: Option<MarketsFeedback>,
+}
+
+impl MarketsUiState {
+    fn from_saved(saved: &MarketsConfig) -> Self {
+        Self {
+            category: MarketsCategory::Stocks,
+            query: String::new(),
+            stocks: saved.stocks.clone(),
+            crypto: saved.crypto.clone(),
+            custom: String::new(),
+            feedback: None,
+        }
+    }
+
+    fn selected(&self) -> &[String] {
+        match self.category {
+            MarketsCategory::Stocks => &self.stocks,
+            MarketsCategory::Crypto => &self.crypto,
+        }
+    }
+
+    fn selected_mut(&mut self) -> &mut Vec<String> {
+        match self.category {
+            MarketsCategory::Stocks => &mut self.stocks,
+            MarketsCategory::Crypto => &mut self.crypto,
+        }
+    }
+
+    fn max(&self) -> usize {
+        match self.category {
+            MarketsCategory::Stocks => ferrocast_core::markets::MAX_STOCKS_PER_CATEGORY,
+            MarketsCategory::Crypto => ferrocast_core::markets::MAX_CRYPTO_PER_CATEGORY,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct WeatherUiState {
+    query: String,
+    custom: String,
+    feedback: Option<ferrocast_core::weather::WeatherError>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -215,22 +316,539 @@ fn draw_placeholder_body(ui: &mut Ui, pal: &Palette, summary: &str, action: &mut
     });
 }
 
-/// T3 seam: replace with searchable stock/crypto pickers, chips, save/reset and status.
-fn draw_markets_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, action: &mut Option<WidgetConfigAction>) {
-    let summary = match &info.body {
-        WidgetConfigBody::Specialized { summary } => summary.as_str(),
-        _ => "",
-    };
-    draw_placeholder_body(ui, pal, summary, action);
+fn text_field(ui: &mut Ui, pal: &Palette, text: &mut String, width: f32, hint: &str, id: Id) -> egui::Response {
+    let fill = pal.lift(1.6);
+    let radius = egui::CornerRadius::same(8);
+    let r = ui
+        .scope(|ui| {
+            ui.spacing_mut().interact_size.y = 28.0;
+            let v = ui.visuals_mut();
+            v.text_edit_bg_color = Some(fill);
+            v.selection.stroke = Stroke::new(1.0, pal.accent);
+            for (w, f, line) in [
+                (&mut v.widgets.inactive, fill, pal.border),
+                (&mut v.widgets.hovered, pal.lift(2.4), pal.border.gamma_multiply(2.2)),
+                (&mut v.widgets.active, pal.lift(2.4), pal.accent),
+                (&mut v.widgets.open, pal.lift(2.4), pal.border.gamma_multiply(2.2)),
+            ] {
+                w.weak_bg_fill = f;
+                w.bg_fill = f;
+                w.bg_stroke = Stroke::new(1.0, line);
+                w.corner_radius = radius;
+                w.expansion = 0.0;
+                w.fg_stroke.color = pal.text;
+            }
+            ui.add(
+                egui::TextEdit::singleline(text)
+                    .id(id)
+                    .desired_width(width.max(120.0))
+                    .font(FontId::proportional(12.5))
+                    .hint_text(egui::RichText::new(tr(hint)).color(pal.sub_strong))
+                    .margin(egui::Margin::symmetric(8, 5))
+                    .min_size(Vec2::new(0.0, 28.0))
+                    .vertical_align(egui::Align::Center),
+            )
+        })
+        .inner;
+    if r.has_focus() {
+        ui.painter().rect_stroke(r.rect.expand(1.0), 9.0, Stroke::new(2.0, pal.accent.gamma_multiply(0.7)), StrokeKind::Outside);
+    }
+    r
 }
 
-/// T3 seam: replace with the searchable city picker, unit control, save and status.
-fn draw_weather_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, action: &mut Option<WidgetConfigAction>) {
-    let summary = match &info.body {
-        WidgetConfigBody::Specialized { summary } => summary.as_str(),
-        _ => "",
+fn elide_text(p: &egui::Painter, text: &str, font: FontId, max_w: f32) -> String {
+    if max_w <= 1.0 {
+        return String::new();
+    }
+    let width = |t: &str| p.layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE).size().x;
+    if width(text) <= max_w {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0usize, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let cand = format!("{}…", chars[..mid].iter().collect::<String>());
+        if width(&cand) <= max_w {
+            lo = mid;
+        } else {
+            hi = mid.saturating_sub(1);
+        }
+    }
+    format!("{}…", chars[..lo].iter().collect::<String>().trim_end())
+}
+
+fn selected_chip(ui: &mut Ui, pal: &Palette, id: Id, label: &str, accessible: &str, max_w: f32) -> bool {
+    let font = FontId::proportional(11.5);
+    let shown = elide_text(ui.painter(), label, font.clone(), (max_w - 20.0).max(40.0));
+    let text_w = ui.painter().layout_no_wrap(shown.clone(), font.clone(), pal.text).size().x;
+    let w = (text_w + 20.0).min(max_w.max(50.0));
+    let (r, resp) = ui.push_id(id, |ui| ui.allocate_exact_size(Vec2::new(w, 24.0), Sense::click())).inner;
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, accessible));
+    let hot = resp.hovered() || resp.is_pointer_button_down_on() || resp.has_focus();
+    let p = ui.painter();
+    p.rect_filled(r, 12.0, if hot { pal.accent.gamma_multiply(0.32) } else { pal.accent.gamma_multiply(0.22) });
+    p.rect_stroke(r, 12.0, Stroke::new(1.0, pal.accent.gamma_multiply(0.55)), StrokeKind::Inside);
+    if resp.has_focus() {
+        p.rect_stroke(r.expand(1.0), 13.0, Stroke::new(2.0, pal.accent.gamma_multiply(0.7)), StrokeKind::Outside);
+    }
+    p.text(r.center(), Align2::CENTER_CENTER, shown.as_str(), font, pal.accent_text);
+    resp.clicked()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn result_row(
+    ui: &mut Ui,
+    pal: &Palette,
+    id: Id,
+    selected: bool,
+    primary: &str,
+    secondary: &str,
+    trailing: Option<&str>,
+    height: f32,
+) -> bool {
+    let width = ui.available_width().max(120.0);
+    let (r, resp) = ui.push_id(id, |ui| ui.allocate_exact_size(Vec2::new(width, height), Sense::click())).inner;
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let accessible = if secondary.is_empty() { primary.to_string() } else { format!("{primary} {secondary}") };
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, accessible.clone()));
+    let hot = resp.hovered() || resp.is_pointer_button_down_on();
+    let p = ui.painter().clone();
+    let fill = if selected {
+        pal.accent.gamma_multiply(0.22)
+    } else if hot {
+        pal.sel
+    } else {
+        pal.lift(1.1)
     };
-    draw_placeholder_body(ui, pal, summary, action);
+    let rim = if selected { pal.accent.gamma_multiply(0.55) } else { pal.border };
+    p.rect_filled(r, 8.0, fill);
+    p.rect_stroke(r, 8.0, Stroke::new(1.0, rim), StrokeKind::Inside);
+    if resp.has_focus() {
+        p.rect_stroke(r.expand(1.0), 9.0, Stroke::new(2.0, pal.accent.gamma_multiply(0.7)), StrokeKind::Outside);
+    }
+    let primary_font = FontId::proportional(12.5);
+    let secondary_font = FontId::proportional(12.0);
+    let trailing_font = FontId::proportional(10.5);
+    let pad = 10.0;
+    let check_w = 20.0;
+    let primary_w = (width * 0.17).clamp(58.0, 92.0);
+    let prim = elide_text(&p, primary, primary_font.clone(), primary_w - 4.0);
+    p.text(
+        Pos2::new(r.min.x + pad, r.center().y),
+        Align2::LEFT_CENTER,
+        prim,
+        primary_font,
+        if selected { pal.accent_text } else { pal.text },
+    );
+    let mut right = r.max.x - pad - check_w;
+    if let Some(t) = trailing {
+        let tw = (width * 0.22).clamp(56.0, 140.0);
+        let shown = elide_text(&p, t, trailing_font.clone(), tw);
+        p.text(Pos2::new(right, r.center().y), Align2::RIGHT_CENTER, shown, trailing_font, pal.sub);
+        right -= tw + 8.0;
+    }
+    let sec_x = r.min.x + pad + primary_w + 6.0;
+    let sec_w = (right - sec_x).max(20.0);
+    let sec = elide_text(&p, secondary, secondary_font.clone(), sec_w);
+    p.text(Pos2::new(sec_x, r.center().y), Align2::LEFT_CENTER, sec, secondary_font, pal.sub_strong);
+    if selected {
+        let c = Pos2::new(r.max.x - pad - 8.0, r.center().y);
+        let s = Stroke::new(1.8, pal.accent_text);
+        p.line_segment([c + Vec2::new(-4.0, 0.5), c + Vec2::new(-1.0, 3.0)], s);
+        p.line_segment([c + Vec2::new(-1.0, 3.0), c + Vec2::new(4.0, -3.2)], s);
+    }
+    resp.clicked()
+}
+
+fn markets_chip(category: MarketsCategory, key: &str) -> (String, String) {
+    let display = match category {
+        MarketsCategory::Stocks => match ferrocast_core::markets_catalog::stock_entry(key) {
+            Some(entry) => format!("{} · {}", entry.symbol, entry.name),
+            None => key.to_string(),
+        },
+        MarketsCategory::Crypto => match ferrocast_core::markets_catalog::crypto_entry(key) {
+            Some(entry) => format!("{} · {}", entry.symbol, entry.name),
+            None => key.to_string(),
+        },
+    };
+    (format!("{display} ×"), display)
+}
+
+fn markets_saved_summary(saved: &MarketsConfig) -> String {
+    let stocks = if saved.stocks.is_empty() { tr("None").into_owned() } else { saved.stocks.join(", ") };
+    let crypto = if saved.crypto.is_empty() { tr("None").into_owned() } else { saved.crypto.join(", ") };
+    let stocks_label = tr("Stocks");
+    let crypto_label = tr("Crypto");
+    format!("{stocks_label}: {stocks} · {crypto_label}: {crypto}")
+}
+
+fn draw_markets_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, action: &mut Option<WidgetConfigAction>) {
+    let WidgetConfigBody::Markets { saved, loading, error, has_snapshot } = &info.body else { return };
+    let key = info.reference.key();
+    let state_key = markets_state_id(&key);
+    let mut state = ui.ctx().data(|d| d.get_temp::<MarketsUiState>(state_key)).unwrap_or_else(|| MarketsUiState::from_saved(saved));
+
+    section_heading(ui, pal, &tr("Markets settings"));
+    card(ui, pal, |ui| {
+        body_text(
+            ui,
+            &tr("The Markets widget shows stocks and crypto together. Use CoinGecko ids such as bitcoin or common tickers such as btc. At most 6 per category and at least one symbol in total."),
+            11.5,
+            pal.sub_strong,
+        );
+        divider(ui, pal);
+        let summary = markets_saved_summary(saved);
+        body_text(ui, &trf("Saved: {name}", &[("name", &summary)]), 12.5, pal.text);
+        if *loading {
+            body_text(ui, &tr("Loading markets…"), 11.5, pal.sub_strong);
+        }
+        if let Some(e) = error {
+            let msg = if *has_snapshot {
+                tr("Could not refresh · showing cached markets").into_owned()
+            } else {
+                launcher_widgets::markets_error_text(*e)
+            };
+            body_text(ui, &msg, 11.5, pal.accent_text);
+        }
+    });
+
+    section_heading(ui, pal, &tr("Symbols"));
+    card(ui, pal, |ui| {
+        body_text(ui, &tr("You can select up to 6 per category. Remove one before adding another."), 11.5, pal.sub_strong);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if button(ui, pal, &tr("Stocks"), state.category == MarketsCategory::Stocks, ButtonStyle::SegmentOn, ButtonStyle::Segment, true)
+                && state.category != MarketsCategory::Stocks
+            {
+                state.category = MarketsCategory::Stocks;
+                state.query.clear();
+                state.custom.clear();
+                state.feedback = None;
+            }
+            if button(ui, pal, &tr("Crypto"), state.category == MarketsCategory::Crypto, ButtonStyle::SegmentOn, ButtonStyle::Segment, true)
+                && state.category != MarketsCategory::Crypto
+            {
+                state.category = MarketsCategory::Crypto;
+                state.query.clear();
+                state.custom.clear();
+                state.feedback = None;
+            }
+        });
+        let category = state.category;
+        let max = state.max();
+        let hint = match category {
+            MarketsCategory::Stocks => "Search stocks or ETFs…",
+            MarketsCategory::Crypto => "Search crypto assets…",
+        };
+        let query_id = Id::new(("widget-config-markets-query", key.clone()));
+        let query_w = ui.available_width();
+        text_field(ui, pal, &mut state.query, query_w, hint, query_id);
+
+        let selected_keys: Vec<String> = state.selected().to_vec();
+        let count_label = trf("{count} of {max}", &[("count", &selected_keys.len().to_string()), ("max", &max.to_string())]);
+        body_text(ui, &count_label, 11.5, pal.sub_strong);
+        if selected_keys.is_empty() {
+            body_text(ui, &tr("None"), 11.5, pal.sub_strong);
+        } else {
+            let chip_max_w = (ui.available_width() - 2.0).max(80.0);
+            let mut remove_key: Option<String> = None;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                for k in &selected_keys {
+                    let (label, display) = markets_chip(category, k);
+                    let accessible = format!("{} {display}", tr("Remove"));
+                    let chip_id = Id::new(("widget-config-markets-chip", key.clone(), category as u8, k.clone()));
+                    if selected_chip(ui, pal, chip_id, &label, &accessible, chip_max_w) {
+                        remove_key = Some(k.clone());
+                    }
+                }
+            });
+            if let Some(k) = remove_key {
+                state.selected_mut().retain(|x| x != &k);
+                state.feedback = None;
+            }
+        }
+
+        let stock_results =
+            if category == MarketsCategory::Stocks { ferrocast_core::markets_catalog::search_stocks(&state.query) } else { Vec::new() };
+        let crypto_results =
+            if category == MarketsCategory::Crypto { ferrocast_core::markets_catalog::search_crypto(&state.query) } else { Vec::new() };
+        let result_count = stock_results.len() + crypto_results.len();
+        if result_count == 0 {
+            body_text(ui, &tr("No results"), 12.0, pal.sub_strong);
+        } else {
+            let selected_now = state.selected().to_vec();
+            let mut toggled: Option<(String, bool)> = None;
+            let (_, list_rect) = ui.allocate_space(Vec2::new(ui.available_width(), 184.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(list_rect), |ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(0.0, 4.0);
+                egui::ScrollArea::vertical()
+                    .id_salt(("widget-config-markets-results", key.clone(), category as u8))
+                    .max_height(184.0)
+                    .auto_shrink([false, false])
+                    .show_rows(ui, 36.0, result_count, |ui, range| {
+                        ui.set_width(ui.available_width());
+                        if category == MarketsCategory::Stocks {
+                            for idx in range {
+                                if let Some(entry) = stock_results.get(idx) {
+                                    let selected = selected_now.iter().any(|k| k == entry.symbol);
+                                    let id = Id::new(("widget-config-markets-row", key.clone(), "stock", entry.symbol));
+                                    if result_row(ui, pal, id, selected, entry.symbol, entry.name, None, 36.0) {
+                                        toggled = Some((entry.symbol.to_string(), selected));
+                                    }
+                                }
+                            }
+                        } else {
+                            for idx in range {
+                                if let Some(entry) = crypto_results.get(idx) {
+                                    let selected = selected_now.iter().any(|k| k == entry.id);
+                                    let id = Id::new(("widget-config-markets-row", key.clone(), "crypto", entry.id));
+                                    if result_row(ui, pal, id, selected, entry.symbol, entry.name, Some(entry.id), 36.0) {
+                                        toggled = Some((entry.id.to_string(), selected));
+                                    }
+                                }
+                            }
+                        }
+                    });
+            });
+            if let Some((k, was_selected)) = toggled {
+                if was_selected {
+                    state.selected_mut().retain(|x| x != &k);
+                    state.feedback = None;
+                } else {
+                    let len = state.selected().len();
+                    if len >= max {
+                        state.feedback = Some(MarketsFeedback::LimitReached);
+                    } else {
+                        state.selected_mut().push(k);
+                        state.feedback = None;
+                    }
+                }
+            }
+        }
+
+        divider(ui, pal);
+        body_text(ui, &tr("Custom symbol"), 11.5, pal.sub_strong);
+        let add_label = tr("Add").into_owned();
+        let add_w = (ui.painter().layout_no_wrap(add_label.clone(), FontId::proportional(13.0), pal.text).size().x + 28.0).max(72.0);
+        let field_w = (ui.available_width() - add_w - 8.0).max(120.0);
+        let custom_id = Id::new(("widget-config-markets-custom", key.clone()));
+        let mut add_custom = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            text_field(ui, pal, &mut state.custom, field_w, "Custom symbol or CoinGecko id", custom_id);
+            if button(ui, pal, &add_label, false, ButtonStyle::Primary, ButtonStyle::Secondary, true) {
+                add_custom = true;
+            }
+        });
+        if add_custom {
+            let raw = state.custom.trim().to_string();
+            let normalized = match category {
+                MarketsCategory::Stocks => ferrocast_core::markets::normalize_stock_symbol(&raw),
+                MarketsCategory::Crypto => ferrocast_core::markets::normalize_crypto_id(&raw),
+            };
+            match normalized {
+                Err(_) => state.feedback = Some(MarketsFeedback::InvalidSymbol),
+                Ok(key_value) => {
+                    let exists = state.selected().contains(&key_value);
+                    let len = state.selected().len();
+                    if exists {
+                        state.feedback = Some(MarketsFeedback::Duplicate);
+                    } else if len >= max {
+                        state.feedback = Some(MarketsFeedback::LimitReached);
+                    } else {
+                        state.selected_mut().push(key_value);
+                        state.custom.clear();
+                        state.feedback = None;
+                    }
+                }
+            }
+        }
+
+        if let Some(feedback) = state.feedback {
+            let msg = match feedback {
+                MarketsFeedback::LimitReached => tr("You can select up to 6 per category. Remove one before adding another.").into_owned(),
+                MarketsFeedback::EmptySelection => tr("Select at least one stock or crypto asset.").into_owned(),
+                MarketsFeedback::InvalidSymbol => tr("Enter a valid symbol.").into_owned(),
+                MarketsFeedback::Duplicate => tr("That symbol is already selected.").into_owned(),
+            };
+            body_text(ui, &msg, 11.5, pal.accent_text);
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if button(ui, pal, &tr("Save"), false, ButtonStyle::Primary, ButtonStyle::Secondary, true) {
+                let draft = MarketsConfig { stocks: state.stocks.clone(), crypto: state.crypto.clone() };
+                match ferrocast_core::markets::normalize_markets_config(&draft) {
+                    Ok(normalized) => {
+                        state.stocks = normalized.stocks.clone();
+                        state.crypto = normalized.crypto.clone();
+                        state.feedback = None;
+                        *action = Some(WidgetConfigAction::MarketsSave { stocks: normalized.stocks, crypto: normalized.crypto });
+                    }
+                    Err(_) => {
+                        state.feedback = Some(if state.stocks.is_empty() && state.crypto.is_empty() {
+                            MarketsFeedback::EmptySelection
+                        } else {
+                            MarketsFeedback::InvalidSymbol
+                        });
+                    }
+                }
+            }
+            if button(ui, pal, &tr("Reset defaults"), false, ButtonStyle::Secondary, ButtonStyle::Secondary, true) {
+                let defaults = MarketsConfig::default();
+                state.stocks = defaults.stocks;
+                state.crypto = defaults.crypto;
+                state.query.clear();
+                state.custom.clear();
+                state.feedback = None;
+                *action = Some(WidgetConfigAction::MarketsReset);
+            }
+        });
+    });
+    ui.ctx().data_mut(|d| d.insert_temp(state_key, state));
+}
+
+fn city_labels(entry: &ferrocast_core::weather::CityEntry) -> (&'static str, &'static str) {
+    if matches!(language(), Lang::Es) {
+        (entry.name_es, entry.country_es)
+    } else {
+        (entry.name_en, entry.country_en)
+    }
+}
+
+fn weather_city_display(city: &str) -> String {
+    if city.trim().is_empty() {
+        return tr("No city set").into_owned();
+    }
+    match ferrocast_core::weather::city_entry(city) {
+        Some(entry) => {
+            let (name, country) = city_labels(entry);
+            format!("{name}, {country}")
+        }
+        None => city.to_string(),
+    }
+}
+
+fn draw_weather_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, action: &mut Option<WidgetConfigAction>) {
+    let WidgetConfigBody::Weather { saved, loading, error, resolving, resolve_error } = &info.body else { return };
+    let key = info.reference.key();
+    let state_key = weather_state_id(&key);
+    let mut state = ui.ctx().data(|d| d.get_temp::<WeatherUiState>(state_key)).unwrap_or_default();
+
+    section_heading(ui, pal, &tr("Weather settings"));
+    card(ui, pal, |ui| {
+        body_text(ui, &tr("City for the Weather widget, found through Open-Meteo. No device location is used."), 11.5, pal.sub_strong);
+        divider(ui, pal);
+        body_text(ui, &tr("Current"), 11.5, pal.sub_strong);
+        body_text(ui, &weather_city_display(&saved.city), 15.0, pal.text);
+        let city_empty = saved.city.trim().is_empty();
+        if *resolving {
+            body_text(ui, &tr("Resolving…"), 11.5, pal.accent_text);
+        }
+        if let Some(e) = state.feedback {
+            body_text(ui, &launcher_widgets::weather_error_text(e), 11.5, pal.accent_text);
+        } else if let Some(e) = resolve_error {
+            body_text(ui, &launcher_widgets::weather_error_text(*e), 11.5, pal.accent_text);
+        }
+        if !city_empty && saved.location.is_none() && !*resolving && state.feedback.is_none() && resolve_error.is_none() {
+            body_text(ui, &tr("Not resolved yet"), 11.5, pal.accent_text);
+        }
+        if !city_empty && saved.location.is_some() && state.feedback.is_none() && resolve_error.is_none() && !*resolving {
+            body_text(ui, &tr("Location saved"), 11.5, pal.sub_strong);
+        }
+        if *loading {
+            body_text(ui, &tr("Loading weather…"), 11.5, pal.sub_strong);
+        }
+        if let Some(e) = error {
+            body_text(ui, &launcher_widgets::weather_error_text(*e), 11.5, pal.accent_text);
+        }
+        if (resolve_error.is_some() || error.is_some())
+            && button(ui, pal, &tr("Retry"), false, ButtonStyle::Secondary, ButtonStyle::Secondary, true)
+        {
+            state.feedback = None;
+            *action = Some(WidgetConfigAction::WeatherRetry);
+        }
+        divider(ui, pal);
+        body_text(ui, &tr("Weather unit"), 13.5, pal.text);
+        body_text(ui, &tr("Temperature unit used by the Weather widget."), 11.5, pal.sub_strong);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for (unit, label) in [(TemperatureUnit::Celsius, "Celsius"), (TemperatureUnit::Fahrenheit, "Fahrenheit")] {
+                if button(ui, pal, &tr(label), saved.unit == unit, ButtonStyle::SegmentOn, ButtonStyle::Segment, true) {
+                    state.feedback = None;
+                    *action = Some(WidgetConfigAction::WeatherSetUnit(unit));
+                }
+            }
+        });
+    });
+
+    section_heading(ui, pal, &tr("Weather city"));
+    card(ui, pal, |ui| {
+        let query_id = Id::new(("widget-config-weather-query", key.clone()));
+        let query_w = ui.available_width();
+        text_field(ui, pal, &mut state.query, query_w, "Search cities…", query_id);
+        let results = ferrocast_core::weather::search_cities(&state.query);
+        if results.is_empty() {
+            body_text(ui, &tr("No results"), 12.0, pal.sub_strong);
+        } else {
+            let saved_entry = ferrocast_core::weather::city_entry(&saved.city).map(|e| e.city);
+            let saved_city = saved.city.trim().to_string();
+            let mut chosen: Option<String> = None;
+            let (_, list_rect) = ui.allocate_space(Vec2::new(ui.available_width(), 184.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(list_rect), |ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(0.0, 4.0);
+                egui::ScrollArea::vertical()
+                    .id_salt(("widget-config-weather-results", key.clone()))
+                    .max_height(184.0)
+                    .auto_shrink([false, false])
+                    .show_rows(ui, 36.0, results.len(), |ui, range| {
+                        ui.set_width(ui.available_width());
+                        for idx in range {
+                            if let Some(entry) = results.get(idx) {
+                                let (name, country) = city_labels(entry);
+                                let selected = saved_entry == Some(entry.city) || saved_city.eq_ignore_ascii_case(entry.city);
+                                let id = Id::new(("widget-config-weather-row", key.clone(), entry.city));
+                                if result_row(ui, pal, id, selected, name, country, None, 36.0) {
+                                    chosen = Some(entry.city.to_string());
+                                }
+                            }
+                        }
+                    });
+            });
+            if let Some(city) = chosen {
+                state.feedback = None;
+                *action = Some(WidgetConfigAction::WeatherSaveCity(city));
+            }
+        }
+        divider(ui, pal);
+        body_text(ui, &tr("Custom city"), 11.5, pal.sub_strong);
+        let add_label = tr("Add").into_owned();
+        let add_w = (ui.painter().layout_no_wrap(add_label.clone(), FontId::proportional(13.0), pal.text).size().x + 28.0).max(72.0);
+        let field_w = (ui.available_width() - add_w - 8.0).max(120.0);
+        let custom_id = Id::new(("widget-config-weather-custom", key.clone()));
+        let mut add_custom = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            text_field(ui, pal, &mut state.custom, field_w, "e.g. Madrid", custom_id);
+            if button(ui, pal, &add_label, false, ButtonStyle::Primary, ButtonStyle::Secondary, true) {
+                add_custom = true;
+            }
+        });
+        if add_custom {
+            match ferrocast_core::weather::validate_city(&state.custom) {
+                Ok(trimmed) => {
+                    let city = trimmed.to_string();
+                    state.custom.clear();
+                    state.feedback = None;
+                    *action = Some(WidgetConfigAction::WeatherSaveCity(city));
+                }
+                Err(e) => state.feedback = Some(e),
+            }
+        }
+    });
+    ui.ctx().data_mut(|d| d.insert_temp(state_key, state));
 }
 
 /// T4 seam: replace with GitHub account connection, token and refresh actions.

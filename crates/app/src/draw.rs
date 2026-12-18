@@ -9541,7 +9541,17 @@ impl App {
                     Widget::Weather => {
                         let city = self.settings.weather.city.trim();
                         let summary = if city.is_empty() { tr("No city set").into_owned() } else { city.to_string() };
-                        (summary.clone(), WidgetConfigBody::Specialized { summary })
+                        let w = &self.widget_runtime.weather;
+                        (
+                            summary,
+                            WidgetConfigBody::Weather {
+                                saved: self.settings.weather.clone(),
+                                loading: w.loading,
+                                error: w.error,
+                                resolving: w.resolving,
+                                resolve_error: w.resolve_error,
+                            },
+                        )
                     }
                     Widget::Markets => {
                         let m = &self.widget_runtime.markets;
@@ -9554,7 +9564,15 @@ impl App {
                         } else {
                             tr("No market data yet").into_owned()
                         };
-                        (summary.clone(), WidgetConfigBody::Specialized { summary })
+                        (
+                            summary,
+                            WidgetConfigBody::Markets {
+                                saved: self.settings.markets.clone(),
+                                loading: m.loading(),
+                                error: m.error,
+                                has_snapshot: m.snapshot.is_some(),
+                            },
+                        )
                     }
                     Widget::GitHubPullRequests | Widget::GitHubNotifications | Widget::GitHubRepositories => {
                         let runtime = self.github_runtime();
@@ -9707,6 +9725,17 @@ impl App {
                 A::SetWidth(width) => self.set_widget_config_width(&reference, width),
                 A::Add => self.add_widget_to_launcher(&reference),
                 A::Remove => self.apply_home_action(launcher_widgets::HomeAction::RemoveWidget(reference.clone())),
+                A::MarketsSave { stocks, crypto } => {
+                    let stocks_raw = stocks.join(",");
+                    let crypto_raw = crypto.join(",");
+                    if markets_drafts_valid(&stocks_raw, &crypto_raw) {
+                        let _ = self.markets_save_config(&stocks_raw, &crypto_raw);
+                    }
+                }
+                A::MarketsReset => self.markets_reset_defaults(),
+                A::WeatherSaveCity(city) => self.weather_save_city(&city),
+                A::WeatherSetUnit(unit) => self.weather_set_unit(unit),
+                A::WeatherRetry => self.weather_retry(),
             }
             ui.ctx().request_repaint();
         }
@@ -9738,8 +9767,6 @@ fn launcher_widget_description(widget: ferrocast_core::widgets::Widget) -> &'sta
 }
 
 /// Whether the raw Markets settings text fields parse and validate with the core helpers.
-/// Kept as a helper seam for the dedicated Markets config screen (T3).
-#[allow(dead_code)]
 fn markets_drafts_valid(stocks_raw: &str, crypto_raw: &str) -> bool {
     ferrocast_core::markets::parse_stock_symbols(stocks_raw)
         .and_then(|stocks| {
