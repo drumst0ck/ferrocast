@@ -11,6 +11,7 @@ Each entry is one bullet under a `###` category (`Added`, `Changed`, `Fixed`, `R
 
 ### Changed
 - **Settings → Widgets**: the tab keeps Compact mode, the ordered launcher widget list (add, remove, move, **Edit widgets** and **Configure…** per widget), the extension widget catalog and the widget repository link; the inline Weather city/unit and Markets fields are gone because those options live on the dedicated widget screens. **Reset this tab** still restores compact mode, launcher widgets, widths, Weather and Markets. Settings → Integrations now edits extension-level and command preferences only, while widget-only and shared widget preferences live on each extension widget's configuration screen, and saving preserves unrelated keys. (docs: /docs/launcher/settings/) #settings
+- **Home footer**: the English and Spanish home pages now end with a grouped multi-column Raycast-style index of every curated page — product hubs, guides and comparisons, all 26 file tools, widgets, conversion families and popular Spanish conversions, docs, changelog, facts, GitHub, license and cookie settings — using the existing Obsidian Glass styling and site registries. #website
 
 ## [0.12.0] - 2026-12-18
 
