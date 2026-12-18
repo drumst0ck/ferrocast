@@ -1983,8 +1983,11 @@ impl App {
             }
             return;
         }
+        // Every turn of a conversation uses its persisted chat id as the OpenCode Go session;
+        // a new conversation gets an id before its first request and save_ai_chat reuses it.
+        let session = self.ai_chat.get_or_insert_with(|| uuid::Uuid::new_v4().to_string()).clone();
         self.cancel_ai_request();
-        self.ai_cancel = Some(services::ask_ai(&self.settings, history, question, run, self.bus.clone()));
+        self.ai_cancel = Some(services::ask_ai(&self.settings, history, question, Some(session), run, self.bus.clone()));
     }
 
     /// Stop the in-flight Ask AI request, if any.

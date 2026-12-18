@@ -201,14 +201,62 @@ pub fn curl_config_quote(s: &str) -> String {
     out
 }
 
-/// curl config read from stdin: keeps the API key and prompt out of `ps`.
-pub fn curl_config(url: &str, api_key: Option<&str>, body: &str) -> String {
+pub const OPENCODE_USER_AGENT_HEADER: &str = "user-agent";
+pub const OPENCODE_SESSION_HEADER: &str = "x-opencode-session";
+pub const OPENCODE_DEFAULT_SESSION: &str = "ferrocast-session";
+pub const OPENCODE_SESSION_MAX_LEN: usize = 128;
+
+/// Ferrocast's own non-generic user agent for OpenCode Go requests.
+pub fn opencode_user_agent() -> String {
+    format!("ferrocast/{}", env!("CARGO_PKG_VERSION"))
+}
+
+/// Sanitise an OpenCode Go session id: keep only safe header characters, cap its length and fall
+/// back to a non-empty default when empty or invalid. CR/LF, quotes and control characters are
+/// stripped so a value can never inject another curl config header line.
+pub fn opencode_session_id(session: Option<&str>) -> String {
+    let sanitized: String = session
+        .unwrap_or("")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .take(OPENCODE_SESSION_MAX_LEN)
+        .collect();
+    if sanitized.is_empty() {
+        OPENCODE_DEFAULT_SESSION.to_string()
+    } else {
+        sanitized
+    }
+}
+
+/// Headers every OpenCode Go request must carry: own user agent and stable session id.
+pub fn opencode_headers(session: Option<&str>) -> Vec<(&'static str, String)> {
+    vec![(OPENCODE_USER_AGENT_HEADER, opencode_user_agent()), (OPENCODE_SESSION_HEADER, opencode_session_id(session))]
+}
+
+/// curl config read from stdin with extra headers; keeps the API key and prompt out of `ps`.
+pub fn curl_config_with_headers(url: &str, api_key: Option<&str>, headers: &[(&str, &str)], body: &str) -> String {
     let mut cfg = format!("url = {}\nrequest = \"POST\"\nheader = \"Content-Type: application/json\"\n", curl_config_quote(url));
+    for (name, value) in headers {
+        let value = value.replace(['\r', '\n'], "");
+        cfg.push_str(&format!("header = {}\n", curl_config_quote(&format!("{name}: {value}"))));
+    }
     if let Some(k) = api_key.filter(|k| !k.is_empty()) {
         cfg.push_str(&format!("header = {}\n", curl_config_quote(&format!("Authorization: Bearer {k}"))));
     }
     cfg.push_str(&format!("data = {}\n", curl_config_quote(body)));
     cfg
+}
+
+/// curl config for an OpenCode Go chat request, carrying its required user-agent and session headers.
+pub fn opencode_chat_curl_config(url: &str, api_key: Option<&str>, session: Option<&str>, body: &str) -> String {
+    let headers = opencode_headers(session);
+    let refs: Vec<(&str, &str)> = headers.iter().map(|(name, value)| (*name, value.as_str())).collect();
+    curl_config_with_headers(url, api_key, &refs, body)
+}
+
+/// curl config read from stdin: keeps the API key and prompt out of `ps`.
+pub fn curl_config(url: &str, api_key: Option<&str>, body: &str) -> String {
+    curl_config_with_headers(url, api_key, &[], body)
 }
 
 #[cfg(test)]
@@ -290,6 +338,48 @@ mod tests {
             assert!(cfg.contains(&format!("url = \"{}/chat/completions\"", base.trim_end_matches('/'))), "{cfg}");
             assert!(cfg.contains("Authorization: Bearer sk-own"), "{cfg}");
         }
+    }
+
+    #[test]
+    fn opencode_go_chat_config_sends_user_agent_and_safe_session() {
+        let url = endpoint(OPENCODE_GO_BASE_URL);
+        let version = env!("CARGO_PKG_VERSION");
+        let ua = opencode_user_agent();
+        assert_eq!(ua, format!("ferrocast/{version}"));
+        assert!(ua.is_ascii() && !ua.contains('\r') && !ua.contains('\n'));
+        let cfg = opencode_chat_curl_config(&url, Some("sk-own"), Some("chat-123"), "{}");
+        assert!(cfg.contains(&format!("header = \"user-agent: ferrocast/{version}\"")), "{cfg}");
+        assert!(cfg.contains("header = \"x-opencode-session: chat-123\""), "{cfg}");
+        let same = opencode_chat_curl_config(&url, Some("sk-own"), Some("chat-123"), "{}");
+        assert_eq!(cfg, same, "the same session produces the same header across turns");
+        let other = opencode_chat_curl_config(&url, Some("sk-own"), Some("chat-456"), "{}");
+        assert!(other.contains("header = \"x-opencode-session: chat-456\""), "{other}");
+        assert_ne!(cfg, other, "different sessions differ");
+        let direct = curl_config(&endpoint(DEEPSEEK_BASE_URL), Some("sk-own"), "{}");
+        assert!(!direct.to_lowercase().contains("user-agent") && !direct.contains("x-opencode-session"), "{direct}");
+        let anthropic = anthropic_curl_config("sk-ant", "{}");
+        assert!(!anthropic.to_lowercase().contains("user-agent") && !anthropic.contains("x-opencode-session"), "{anthropic}");
+    }
+
+    #[test]
+    fn opencode_session_ids_are_sanitized_capped_and_never_empty() {
+        for bad in ["", "   ", "\r\n", "abc\r\nheader = \"x-evil: 1\"\n", "abc\"\\\t\x00", "id with spaces and : colons"] {
+            let id = opencode_session_id(Some(bad));
+            assert!(!id.is_empty(), "fallback is non-empty for {bad:?}");
+            assert!(id.len() <= OPENCODE_SESSION_MAX_LEN);
+            assert!(id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')), "unsafe id {id:?} from {bad:?}");
+            assert!(!id.contains('\r') && !id.contains('\n'), "no header line break: {id:?}");
+            let cfg = opencode_chat_curl_config(&endpoint(OPENCODE_GO_BASE_URL), Some("sk-own"), Some(bad), "{}");
+            let headers = cfg.lines().filter(|l| l.starts_with("header = ")).count();
+            assert_eq!(headers, 4, "only Content-Type, user-agent, session and Authorization headers: {cfg}");
+            assert!(!cfg.contains('\r'), "no raw CR in config: {cfg}");
+            assert!(!cfg.contains("x-evil:"), "no injected header line: {cfg}");
+            assert!(cfg.contains(&format!("header = \"x-opencode-session: {id}\"")), "{cfg}");
+        }
+        let long = "a".repeat(OPENCODE_SESSION_MAX_LEN + 50);
+        assert_eq!(opencode_session_id(Some(&long)).len(), OPENCODE_SESSION_MAX_LEN, "sessions are capped");
+        assert_eq!(opencode_session_id(None), OPENCODE_DEFAULT_SESSION);
+        assert_eq!(opencode_session_id(Some("safe.chat-1_2")), "safe.chat-1_2", "safe ids are preserved");
     }
 
     #[test]

@@ -2540,12 +2540,21 @@ fn chat_model(provider: AiProvider, settings: &Settings) -> &str {
     }
 }
 
+/// Stable OpenCode Go session id for non-chat requests (translations, Notes AI, model lists):
+/// generated once per process so repeated calls keep the same routing/cache session.
+fn opencode_default_session() -> &'static str {
+    use std::sync::OnceLock;
+    static SESSION: OnceLock<String> = OnceLock::new();
+    SESSION.get_or_init(|| format!("ferrocast-app-{}", uuid::Uuid::new_v4())).as_str()
+}
+
 /// curl config for an OpenAI-compatible chat request: fixed provider URL when built in, else the
 /// configured server, with the provider's key and model and the caller's system prompt.
 fn openai_chat_curl(
     settings: &Settings,
     provider: AiProvider,
     key: Option<&str>,
+    session: Option<&str>,
     system: &str,
     history: &[(String, String)],
     question: &str,
@@ -2553,7 +2562,11 @@ fn openai_chat_curl(
     use ferrocast_core::ai;
     let url = ai::endpoint(&chat_base_url(provider, &settings.ai_base_url));
     let body = ai::build_chat_request_with(system, chat_model(provider, settings), history, question);
-    ai::curl_config(&url, key, &body)
+    if provider == AiProvider::OpenCodeGo {
+        ai::opencode_chat_curl_config(&url, key, Some(session.unwrap_or_else(|| opencode_default_session())), &body)
+    } else {
+        ai::curl_config(&url, key, &body)
+    }
 }
 
 fn models_url(provider: AiProvider, configured_base: &str) -> String {
@@ -2574,12 +2587,18 @@ fn models_key_header(provider: AiProvider, key: Option<&str>) -> Option<String> 
 }
 
 /// curl config for a provider's model list: its own endpoint and key header.
-fn models_curl_config(provider: AiProvider, configured_base: &str, key: Option<&str>) -> String {
+fn models_curl_config(provider: AiProvider, configured_base: &str, key: Option<&str>, session: Option<&str>) -> String {
     use ferrocast_core::ai;
     let url = models_url(provider, configured_base);
     let mut cfg = format!("url = {}\n", ai::curl_config_quote(&url));
     if provider == AiProvider::Anthropic {
         cfg.push_str("header = \"anthropic-version: 2023-06-01\"\n");
+    }
+    if provider == AiProvider::OpenCodeGo {
+        let session = Some(session.unwrap_or_else(|| opencode_default_session()));
+        for (name, value) in ai::opencode_headers(session) {
+            cfg.push_str(&format!("header = {}\n", ai::curl_config_quote(&format!("{name}: {value}"))));
+        }
     }
     if let Some(h) = models_key_header(provider, key) {
         cfg.push_str(&format!("header = {}\n", ai::curl_config_quote(&h)));
@@ -2630,7 +2649,7 @@ fn chatgpt_live_models() -> Result<Vec<String>, String> {
 /// Ask an OpenAI-compatible server or the Anthropic API which models it offers.
 fn list_provider_models(provider: AiProvider, base: &str) -> Result<Vec<String>, String> {
     use std::process::{Command, Stdio};
-    let cfg = models_curl_config(provider, base, ai_key_for(provider).as_deref());
+    let cfg = models_curl_config(provider, base, ai_key_for(provider).as_deref(), None);
     let out = Command::new("/usr/bin/curl")
         .args(["-sS", "-m", "8", "-K", "-"])
         .stdin(Stdio::piped())
@@ -2714,7 +2733,7 @@ pub fn test_ai_connection(settings: &Settings, bus: Bus) {
                 },
             },
             AiProvider::OpenAiCompatible | AiProvider::Anthropic | AiProvider::OpenCodeGo | AiProvider::DeepSeek => {
-                let cfg = models_curl_config(provider, &base, ai_key_for(provider).as_deref());
+                let cfg = models_curl_config(provider, &base, ai_key_for(provider).as_deref(), None);
                 let out = Command::new("/usr/bin/curl")
                     .args(["-sS", "-m", "8", "-K", "-"])
                     .stdin(Stdio::piped())
@@ -2849,11 +2868,24 @@ pub fn ai_stream_cancellable(
     cancel: &AiCancel,
     on_delta: impl FnMut(&str),
 ) -> Result<(), String> {
+    ai_stream_cancellable_with_session(settings, system, history, question, None, cancel, on_delta)
+}
+
+/// `ai_stream_cancellable` with a stable session id for OpenCode Go chat conversations.
+fn ai_stream_cancellable_with_session(
+    settings: &Settings,
+    system: &str,
+    history: &[(String, String)],
+    question: &str,
+    session: Option<&str>,
+    cancel: &AiCancel,
+    on_delta: impl FnMut(&str),
+) -> Result<(), String> {
     let key = match settings.ai_provider {
         AiProvider::ClaudeCode | AiProvider::ChatGpt => None,
         p => ai_key_for(p),
     };
-    ai_stream_with_key_system(settings, key, system, history, question, cancel, on_delta)
+    ai_stream_with_key_system(settings, AiStreamRequest { key, system, history, question, session }, cancel, on_delta)
 }
 
 /// `ai_stream` with the API key supplied by the caller (tests use a mock server and a fixed key).
@@ -2865,19 +2897,30 @@ pub fn ai_stream_with_key(
     question: &str,
     on_delta: impl FnMut(&str),
 ) -> Result<(), String> {
-    ai_stream_with_key_system(settings, key, ferrocast_core::ai::SYSTEM_PROMPT, history, question, &AiCancel::default(), on_delta)
+    ai_stream_with_key_system(
+        settings,
+        AiStreamRequest { key, system: ferrocast_core::ai::SYSTEM_PROMPT, history, question, session: None },
+        &AiCancel::default(),
+        on_delta,
+    )
+}
+
+struct AiStreamRequest<'a> {
+    key: Option<String>,
+    system: &'a str,
+    history: &'a [(String, String)],
+    question: &'a str,
+    session: Option<&'a str>,
 }
 
 fn ai_stream_with_key_system(
     settings: &Settings,
-    key: Option<String>,
-    system: &str,
-    history: &[(String, String)],
-    question: &str,
+    req: AiStreamRequest<'_>,
     cancel: &AiCancel,
     on_delta: impl FnMut(&str),
 ) -> Result<(), String> {
     use ferrocast_core::ai::{self, Sse};
+    let AiStreamRequest { key, system, history, question, session } = req;
     use std::process::{Command, Stdio};
     let provider = settings.ai_provider;
     let (child, stdin_payload, parse): (std::process::Child, String, fn(&str) -> Sse) = match provider {
@@ -2939,7 +2982,7 @@ fn ai_stream_with_key_system(
             (child, cfg, ai::parse_anthropic_sse_line)
         }
         AiProvider::OpenAiCompatible | AiProvider::OpenCodeGo | AiProvider::DeepSeek => {
-            let cfg = openai_chat_curl(settings, provider, key.as_deref(), system, history, question);
+            let cfg = openai_chat_curl(settings, provider, key.as_deref(), session, system, history, question);
             let child = Command::new("/usr/bin/curl")
                 .args(["-sS", "-N", "-m", "300", "-K", "-"])
                 .stdin(Stdio::piped())
@@ -3169,17 +3212,32 @@ pub fn ax_replace(pid: i32, lang: String, text: String, bus: Bus) {
 
 /// Ask the configured provider off the UI thread. The returned handle stops the request (new
 /// question, Ask AI closed): its child is killed and the run reports nothing more.
-pub fn ask_ai(settings: &Settings, history: Vec<(String, String)>, question: String, run: u64, bus: Bus) -> Arc<AiCancel> {
+pub fn ask_ai(
+    settings: &Settings,
+    history: Vec<(String, String)>,
+    question: String,
+    session: Option<String>,
+    run: u64,
+    bus: Bus,
+) -> Arc<AiCancel> {
     let settings = settings.clone();
     let cancel = Arc::new(AiCancel::default());
     let c = cancel.clone();
     std::thread::spawn(move || {
         let b = bus.clone();
-        let result = ai_stream_cancellable(&settings, ferrocast_core::ai::SYSTEM_PROMPT, &history, &question, &c, |t| {
-            if !c.is_stopped() {
-                b.send(Msg::AiChunk { run, text: t.to_string() })
-            }
-        });
+        let result = ai_stream_cancellable_with_session(
+            &settings,
+            ferrocast_core::ai::SYSTEM_PROMPT,
+            &history,
+            &question,
+            session.as_deref(),
+            &c,
+            |t| {
+                if !c.is_stopped() {
+                    b.send(Msg::AiChunk { run, text: t.to_string() })
+                }
+            },
+        );
         if !c.is_stopped() {
             bus.send(Msg::AiDone { run, error: result.err() });
         }
@@ -5813,18 +5871,83 @@ mod ai_tests {
                 deepseek_model: "deepseek-reasoner".into(),
                 ..Default::default()
             };
-            let cfg = openai_chat_curl(&s, p, Some(key), "TRANSLATE SYS", &hist, "hello");
+            let cfg = openai_chat_curl(&s, p, Some(key), Some("chat-1"), "TRANSLATE SYS", &hist, "hello");
             assert!(cfg.contains(&format!("url = \"{base}/chat/completions\"")), "{cfg}");
             assert!(cfg.contains(&format!("Authorization: Bearer {key}")), "{cfg}");
             assert!(!cfg.contains("127.0.0.1"), "the fixed base URL is used, not the generic server: {cfg}");
             assert!(cfg.contains(model), "{model} missing: {cfg}");
             assert!(cfg.contains("TRANSLATE SYS"), "the system prompt is preserved: {cfg}");
             assert!(cfg.contains("earlier") && cfg.contains("hello"), "history and question are sent: {cfg}");
+            let ua = format!("header = \"user-agent: ferrocast/{}\"", env!("CARGO_PKG_VERSION"));
+            if p == P::OpenCodeGo {
+                assert!(cfg.contains(&ua), "OpenCode Go identifies Ferrocast: {cfg}");
+                assert!(cfg.contains("header = \"x-opencode-session: "), "OpenCode Go sends a session header: {cfg}");
+            } else {
+                assert!(
+                    !cfg.to_lowercase().contains("user-agent") && !cfg.contains("x-opencode-session"),
+                    "direct providers keep no OpenCode headers: {cfg}"
+                );
+            }
         }
         let defaults = Settings { ai_provider: P::DeepSeek, deepseek_model: String::new(), ..Default::default() };
-        let cfg = openai_chat_curl(&defaults, P::DeepSeek, Some("sk-deepseek"), ferrocast_core::ai::SYSTEM_PROMPT, &[], "hi");
+        let cfg =
+            openai_chat_curl(&defaults, P::DeepSeek, Some("sk-deepseek"), Some("chat-1"), ferrocast_core::ai::SYSTEM_PROMPT, &[], "hi");
         assert!(cfg.contains("deepseek-chat"), "an empty DeepSeek model uses the default: {cfg}");
         assert!(cfg.contains(ferrocast_core::ai::SYSTEM_PROMPT), "the default chat system prompt is preserved: {cfg}");
+    }
+
+    #[test]
+    fn opencode_go_chat_headers_and_session_stability() {
+        use ferrocast_core::models::{AiProvider as P, Settings};
+        let s = Settings { ai_provider: P::OpenCodeGo, opencode_go_model: "deepseek-chat".into(), ..Default::default() };
+        let ua = format!("header = \"user-agent: ferrocast/{}\"", env!("CARGO_PKG_VERSION"));
+        let a = openai_chat_curl(&s, P::OpenCodeGo, Some("sk-opencode"), Some("chat-42"), ferrocast_core::ai::SYSTEM_PROMPT, &[], "hi");
+        let b = openai_chat_curl(
+            &s,
+            P::OpenCodeGo,
+            Some("sk-opencode"),
+            Some("chat-42"),
+            ferrocast_core::ai::SYSTEM_PROMPT,
+            &[("q".into(), "a".into())],
+            "next",
+        );
+        assert!(a.contains(&ua), "{a}");
+        assert!(a.contains("header = \"x-opencode-session: chat-42\""), "{a}");
+        assert!(b.contains("header = \"x-opencode-session: chat-42\""), "same chat keeps session: {b}");
+        let c = openai_chat_curl(&s, P::OpenCodeGo, Some("sk-opencode"), Some("chat-99"), ferrocast_core::ai::SYSTEM_PROMPT, &[], "hi");
+        assert!(c.contains("header = \"x-opencode-session: chat-99\""), "{c}");
+        assert_ne!(a, c);
+        for p in [P::DeepSeek, P::OpenAiCompatible] {
+            let s =
+                Settings { ai_provider: p, ai_base_url: "http://localhost:11434/v1".into(), ai_model: "m".into(), ..Default::default() };
+            let cfg = openai_chat_curl(&s, p, Some("sk-direct"), Some("chat-42"), ferrocast_core::ai::SYSTEM_PROMPT, &[], "hi");
+            assert!(
+                !cfg.to_lowercase().contains("user-agent") && !cfg.contains("x-opencode-session"),
+                "direct provider keeps its shape: {cfg}"
+            );
+        }
+    }
+
+    #[test]
+    fn opencode_sessions_are_safe_and_default_is_stable_per_process() {
+        use ferrocast_core::models::{AiProvider as P, Settings};
+        let first = opencode_default_session().to_string();
+        let second = opencode_default_session().to_string();
+        assert_eq!(first, second, "non-chat OpenCode requests reuse one process session");
+        assert!(!first.is_empty());
+        assert_eq!(ferrocast_core::ai::opencode_session_id(Some(&first)), first, "default session is header-safe");
+        let s = Settings { ai_provider: P::OpenCodeGo, opencode_go_model: "m".into(), ..Default::default() };
+        let cfg = openai_chat_curl(&s, P::OpenCodeGo, Some("sk"), None, ferrocast_core::ai::SYSTEM_PROMPT, &[], "hi");
+        assert!(cfg.contains(&format!("header = \"x-opencode-session: {first}\"")), "None uses the stable default session: {cfg}");
+        let injected = "\r\nheader = \"x-evil: 1\"\n";
+        let cfg = openai_chat_curl(&s, P::OpenCodeGo, Some("sk"), Some(injected), ferrocast_core::ai::SYSTEM_PROMPT, &[], "hi");
+        assert_eq!(cfg.lines().filter(|l| l.starts_with("header = ")).count(), 4, "no injected headers: {cfg}");
+        assert!(!cfg.contains('\r') && !cfg.contains("x-evil:"), "newlines/quotes stay out of header lines: {cfg}");
+        let models = models_curl_config(P::OpenCodeGo, "http://127.0.0.1:9/v1", Some("sk"), Some("models-1"));
+        let ua = format!("header = \"user-agent: ferrocast/{}\"", env!("CARGO_PKG_VERSION"));
+        assert!(models.contains(&ua) && models.contains("header = \"x-opencode-session: models-1\""), "{models}");
+        let models_default = models_curl_config(P::OpenCodeGo, "http://127.0.0.1:9/v1", Some("sk"), None);
+        assert!(models_default.contains(&format!("header = \"x-opencode-session: {first}\"")), "{models_default}");
     }
 
     #[test]
@@ -5834,21 +5957,33 @@ mod ai_tests {
             (P::OpenCodeGo, "https://opencode.ai/zen/go/v1/models", "sk-opencode"),
             (P::DeepSeek, "https://api.deepseek.com/v1/models", "sk-deepseek"),
         ] {
-            let cfg = models_curl_config(p, "http://127.0.0.1:9/v1", Some(key));
+            let cfg = models_curl_config(p, "http://127.0.0.1:9/v1", Some(key), Some("models-1"));
             assert!(cfg.contains(&format!("url = \"{url}\"")), "{cfg}");
             assert!(cfg.contains(&format!("Authorization: Bearer {key}")), "{cfg}");
             assert!(!cfg.contains("127.0.0.1"), "{cfg}");
             assert!(!cfg.contains("anthropic-version"), "{cfg}");
+            let ua = format!("header = \"user-agent: ferrocast/{}\"", env!("CARGO_PKG_VERSION"));
+            if p == P::OpenCodeGo {
+                assert!(cfg.contains(&ua), "OpenCode Go model list identifies Ferrocast: {cfg}");
+                assert!(cfg.contains("header = \"x-opencode-session: "), "OpenCode Go model list sends a session header: {cfg}");
+            } else {
+                assert!(
+                    !cfg.to_lowercase().contains("user-agent") && !cfg.contains("x-opencode-session"),
+                    "direct providers keep no OpenCode headers: {cfg}"
+                );
+            }
         }
         // existing providers keep their model endpoint and auth header
-        let openai = models_curl_config(P::OpenAiCompatible, "http://localhost:11434/v1", Some("sk-openai"));
+        let openai = models_curl_config(P::OpenAiCompatible, "http://localhost:11434/v1", Some("sk-openai"), Some("models-1"));
         assert!(
             openai.contains("url = \"http://localhost:11434/v1/models\"") && openai.contains("Authorization: Bearer sk-openai"),
             "{openai}"
         );
-        let anthropic = models_curl_config(P::Anthropic, "http://ignored/v1", Some("sk-ant"));
+        assert!(!openai.to_lowercase().contains("user-agent") && !openai.contains("x-opencode-session"), "{openai}");
+        let anthropic = models_curl_config(P::Anthropic, "http://ignored/v1", Some("sk-ant"), Some("models-1"));
         assert!(anthropic.contains("url = \"https://api.anthropic.com/v1/models\""), "{anthropic}");
         assert!(anthropic.contains("x-api-key: sk-ant") && anthropic.contains("anthropic-version: 2023-06-01"), "{anthropic}");
+        assert!(!anthropic.to_lowercase().contains("user-agent") && !anthropic.contains("x-opencode-session"), "{anthropic}");
     }
 }
 

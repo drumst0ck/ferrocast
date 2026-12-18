@@ -795,6 +795,50 @@ fn ai_turns_accumulate_as_history_and_failed_turns_do_not() {
 }
 
 #[test]
+fn ask_ai_sessions_follow_the_conversation_id() {
+    let mut app = fixture();
+    app.settings.ai_base_url = "http://127.0.0.1:1/v1".into();
+    app.run_builtin(Builtin::AskAi);
+    assert!(app.ai_chat.is_none(), "a new Ask AI starts without a chat id");
+    if let View::Ai { prompt, .. } = app.stack.last_mut().unwrap() {
+        *prompt = "first".into();
+    }
+    app.send_ai();
+    let first = app.ai_chat.clone().expect("new conversation gets an id before its first request");
+    assert!(!first.trim().is_empty());
+    // the saved chat reuses the id created for the request
+    if let View::Ai { asked, answer, busy, .. } = app.stack.last_mut().unwrap() {
+        *asked = "first".into();
+        *answer = "done".into();
+        *busy = false;
+    }
+    app.save_ai_chat();
+    assert_eq!(app.chats[0].id, first, "saving the chat reuses the id created for the request");
+    // next turn in the same open conversation keeps the id
+    if let View::Ai { prompt, .. } = app.stack.last_mut().unwrap() {
+        *prompt = "second".into();
+    }
+    app.send_ai();
+    assert_eq!(app.ai_chat.as_deref(), Some(first.as_str()), "every turn of the same conversation keeps its id");
+    app.cancel_ai_request();
+    // opening an existing saved chat reuses its id
+    app.chats.push(Chat::new("c-existing".into(), vec![("q".into(), "a".into())], 1));
+    app.open_ai_chat("c-existing");
+    assert_eq!(app.ai_chat.as_deref(), Some("c-existing"));
+    // starting a new Ask AI clears the id and creates a fresh one before the next request
+    app.run_builtin(Builtin::AskAi);
+    assert!(app.ai_chat.is_none());
+    if let View::Ai { prompt, .. } = app.stack.last_mut().unwrap() {
+        *prompt = "fresh".into();
+    }
+    app.send_ai();
+    let fresh = app.ai_chat.clone().expect("a fresh conversation gets a new id before its request");
+    assert_ne!(fresh, first, "different conversations get different session ids");
+    app.cancel_ai_request();
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
 fn output_view_does_not_leave_confirm_underneath() {
     let mut app = fixture();
     let source = "# @raycast.schemaVersion 1\n# @raycast.title Example\n# @raycast.mode fullOutput\n# @raycast.needsConfirmation true\n";
