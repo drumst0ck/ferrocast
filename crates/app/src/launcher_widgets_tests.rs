@@ -6157,13 +6157,17 @@ fn t10_widget_prefs_are_editable_saved_merged_and_reload_the_manager() {
     f.app.ext_open_prefs("ext", "");
     let edit = f.app.ext.prefs_edit().expect("prefs form");
     assert!(
-        edit.values.contains_key("token") && edit.values.contains_key("widgetpref"),
-        "both extension and widget prefs listed: {:?}",
+        edit.values.contains_key("token") && !edit.values.contains_key("widgetpref"),
+        "Settings keeps extension prefs and leaves widget-only prefs to the widget screen: {:?}",
         edit.values
     );
     f.app.ext.prefs_edit_mut().unwrap().values.insert("token".into(), json!("secret"));
-    f.app.ext.prefs_edit_mut().unwrap().values.insert("widgetpref".into(), json!("board-x"));
     f.app.ext_save_prefs();
+    let saved = storage::load_preferences(&f.app.store.root, "ext");
+    assert_eq!(saved["token"], json!("secret"));
+    // The dedicated widget screen saves only its own edited keys through the merge helper.
+    let widget_values = serde_json::Map::from_iter([("widgetpref".to_string(), json!("board-x"))]);
+    assert!(f.app.ext_save_widget_prefs("ext", widget_values));
     let saved = storage::load_preferences(&f.app.store.root, "ext");
     assert_eq!(saved["token"], json!("secret"));
     assert_eq!(saved["widgetpref"], json!("board-x"));
@@ -7846,5 +7850,539 @@ fn t4_widget_config_strings_are_translated_in_every_language() {
                 assert_ne!(translated.as_ref(), *key, "{lang:?} missing {key:?}");
             }
         }
+    }
+}
+
+// ---- T5: extension widget configuration screens
+
+fn t5_all_prefs_pkg() -> String {
+    r#"{"name":"ext","title":"Tools",
+      "preferences":[{"name":"host","type":"textfield","title":"Host","default":"localhost"}],
+      "commands":[{"name":"cmd","title":"Cmd","mode":"view","preferences":[{"name":"cmdpref","type":"textfield","title":"Cmd Pref"}]}],
+      "widgets":[{"name":"board","title":"Board","description":"Board card","icon":"icon.png","preferences":[
+        {"name":"token","type":"password","title":"API token","required":true},
+        {"name":"repo","type":"textfield","title":"Repo","description":"Repository to show"},
+        {"name":"label","type":"textfield","title":"Label"},
+        {"name":"folder","type":"directory","title":"Folder"},
+        {"name":"private","type":"checkbox","title":"Private","default":false},
+        {"name":"style","type":"dropdown","title":"Style","data":[{"title":"Compact","value":"compact"},{"title":"Detailed","value":"detailed"}],"default":"compact"}
+      ]}]}"#
+        .to_string()
+}
+
+fn t5_seed(f: &ExtFixture, pairs: &[(&str, Value)]) {
+    let mut saved = serde_json::Map::new();
+    for (k, v) in pairs {
+        saved.insert((*k).to_string(), v.clone());
+    }
+    storage::save_preferences(&f.app.store.root, "ext", &saved).unwrap();
+}
+
+fn t5_open(f: &mut ExtFixture) {
+    f.app.open_widget_config(f.reference.clone());
+    let _ = config_texts(&mut f.app);
+}
+
+/// Scroll until the recorded control for `title` sits in the safe middle of the config body.
+fn t5_scroll_to_field(app: &mut App, title: &str) -> Rect {
+    let body_top = 62.0;
+    let body_bottom = ui::HEIGHT - ui::FOOTER_H - 6.0;
+    for _ in 0..80 {
+        let _ = render_texts(app, vec![]);
+        let rects: Vec<(String, Rect)> = app.ctx.data(|d| d.get_temp(Id::new("widget-config-ext-field-rects"))).unwrap_or_default();
+        let Some((_, r)) = rects.iter().find(|(t, _)| t == title) else {
+            panic!("no field `{title}` recorded: {:?}", rects.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>());
+        };
+        let cy = r.center().y;
+        if cy > body_top + 60.0 && cy < body_bottom - 30.0 {
+            for _ in 0..3 {
+                let _ = render_texts(app, vec![]);
+            }
+            let settled: Vec<(String, Rect)> = app.ctx.data(|d| d.get_temp(Id::new("widget-config-ext-field-rects"))).unwrap_or_default();
+            if let Some((_, r2)) = settled.iter().find(|(t, _)| t == title) {
+                if r2.center().y > body_top + 50.0 && r2.center().y < body_bottom - 20.0 {
+                    return *r2;
+                }
+            }
+            continue;
+        }
+        let delta = if cy <= body_top + 60.0 { 70.0 } else { -70.0 };
+        render_texts(app, vec![Event::PointerMoved(Pos2::new(ui::WIDTH * 0.5, ui::HEIGHT * 0.5))]);
+        render_texts(
+            app,
+            vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, delta),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+    panic!("field `{title}` did not settle inside the visible config body");
+}
+
+fn t5_type_below(app: &mut App, title: &str, text: &str) {
+    let r = t5_scroll_to_field(app, title);
+    click_at(app, r.center());
+    assert!(app.ctx.egui_wants_keyboard_input(), "clicking `{title}` at {r:?} focused no field");
+    let _ = render_texts(app, vec![Event::Text(text.to_string())]);
+    frame(app);
+}
+
+fn t5_texts_include(app: &mut App, want: &str) -> bool {
+    let texts = config_texts(app);
+    has_text(&texts, want)
+}
+
+#[test]
+fn t5_extension_config_statuses_render_identity_details_and_actions_for_every_state() {
+    let now = Instant::now();
+    let pkg = t10_pkg("board", "Board", "");
+
+    // Running: a live session in flight.
+    let mut f = ExtFixture::new("t5run", &pkg, &[("board.js", "//")], "board");
+    let session = f.start(now);
+    f.send_card(session, t10_status("Live", ""), now + Duration::from_millis(5));
+    t5_open(&mut f);
+    let texts = config_texts(&mut f.app);
+    for want in ["Board", "Board card", "Tools · ext", "Extension", "State", "Running", "The widget is running and up to date."] {
+        assert!(has_text(&texts, want), "running config missing `{want}`: {texts:?}");
+    }
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+
+    // Cached: a complete card from a stopped visible session.
+    let mut f = ExtFixture::new("t5cached", &pkg, &[("board.js", "//")], "board");
+    let session = f.start(now);
+    f.send_card(session, t10_status("Old", ""), now + Duration::from_millis(5));
+    f.app.ext.widgets.stop_visible_sessions();
+    t5_open(&mut f);
+    let texts = config_texts(&mut f.app);
+    for want in ["Cached", "Showing the last saved card. It refreshes when the launcher is visible or on its interval."] {
+        assert!(has_text(&texts, want), "cached config missing `{want}`: {texts:?}");
+    }
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+
+    // Runtime error: localized title, extension detail and Retry.
+    let mut f = ExtFixture::new("t5err", &pkg, &[("board.js", "//")], "board");
+    let session = f.start(now);
+    f.app.ext_widget_event_at(
+        session,
+        ExtEvent::Msg(RuntimeMsg::WidgetError { widget: "board".into(), message: "boom".into() }),
+        now + Duration::from_millis(10),
+    );
+    t5_open(&mut f);
+    let texts = config_texts(&mut f.app);
+    for want in ["Widget error", "boom", "Retry"] {
+        assert!(has_text(&texts, want), "error config missing `{want}`: {texts:?}");
+    }
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+
+    // Setup required: missing required pref names and the setup action.
+    let required = t10_pkg("board", "Board", r#","preferences":[{"name":"token","type":"password","title":"API token","required":true}]"#);
+    let mut f = ExtFixture::new("t5setup", &required, &[("board.js", "//")], "board");
+    f.app.ext_widgets_tick(now);
+    t5_open(&mut f);
+    let texts = config_texts(&mut f.app);
+    for want in ["Setup required", "Missing preferences: API token", "Fill in the required preferences below.", "Set up preferences"] {
+        assert!(has_text(&texts, want), "setup config missing `{want}`: {texts:?}");
+    }
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+
+    // Disabled extension: localized disabled state and hint, no fake run action.
+    let mut f = ExtFixture::new("t5disabled", &pkg, &[("board.js", "//")], "board");
+    f.app.settings.raycast_extensions_disabled = vec!["ext".into()];
+    f.app.ext_widgets_tick(now);
+    t5_open(&mut f);
+    let texts = config_texts(&mut f.app);
+    for want in ["Extension turned off", "This extension is turned off in Settings → Integrations."] {
+        assert!(has_text(&texts, want), "disabled config missing `{want}`: {texts:?}");
+    }
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+
+    // Missing extension: identity fallback, hint and Card/Remove still available.
+    let mut f = ExtFixture::new("t5missing", &pkg, &[("board.js", "//")], "board");
+    f.app.ext.test_set_manifests(vec![]);
+    f.app.ext_widgets_tick(now);
+    t5_open(&mut f);
+    let texts = config_texts(&mut f.app);
+    for want in ["Extension not installed", "Install this extension or remove this widget from the launcher."] {
+        assert!(has_text(&texts, want), "missing extension config missing `{want}`: {texts:?}");
+    }
+    let _ = scroll_config_to(&mut f.app, "Remove");
+    let texts = config_texts(&mut f.app);
+    assert!(
+        has_text(&texts, "Card") && has_text(&texts, "Width") && has_text(&texts, "Remove"),
+        "missing extension keeps Card options: {texts:?}"
+    );
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+
+    // Missing widget declaration.
+    let other = manifest::parse_manifest(&t10_pkg("other", "Other", "")).unwrap();
+    let mut f = ExtFixture::new("t5nowidget", &pkg, &[("board.js", "//")], "board");
+    f.app.ext.test_set_manifests(vec![other]);
+    f.app.ext_widgets_tick(now);
+    t5_open(&mut f);
+    let texts = config_texts(&mut f.app);
+    for want in ["Widget not found", "This extension no longer provides this widget."] {
+        assert!(has_text(&texts, want), "missing widget config missing `{want}`: {texts:?}");
+    }
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+
+    // Missing widget entry file.
+    let mut f = ExtFixture::new("t5noentry", &pkg, &[], "board");
+    f.app.ext_widgets_tick(now);
+    t5_open(&mut f);
+    let texts = config_texts(&mut f.app);
+    for want in ["Widget file missing", "The widget file is missing from the extension folder."] {
+        assert!(has_text(&texts, want), "missing entry config missing `{want}`: {texts:?}");
+    }
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+}
+
+#[test]
+fn t5_extension_config_retry_and_setup_preferences_use_existing_paths() {
+    let now = Instant::now();
+    let pkg = t10_pkg("board", "Board", "");
+    let mut f = ExtFixture::new("t5retry", &pkg, &[("board.js", "//")], "board");
+    let session = f.start(now);
+    f.app.ext_widget_event_at(
+        session,
+        ExtEvent::Msg(RuntimeMsg::WidgetError { widget: "board".into(), message: "boom".into() }),
+        now + Duration::from_millis(10),
+    );
+    assert_eq!(f.hub.launches().len(), 1);
+    t5_open(&mut f);
+    click_config_text(&mut f.app, "Retry");
+    for _ in 0..2 {
+        frame(&mut f.app);
+    }
+    assert!(f.hub.launches().len() >= 2, "Retry dispatches the existing manager retry/launch path");
+    assert!(
+        !matches!(f.app.ext_widget_state(&f.reference).unwrap().status, crate::ext_widgets::WidgetStatus::Error(_)),
+        "Retry clears the error state"
+    );
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+
+    let required = t10_pkg("board", "Board", r#","preferences":[{"name":"token","type":"password","title":"API token","required":true}]"#);
+    let mut setup = ExtFixture::new("t5setupaction", &required, &[("board.js", "//")], "board");
+    setup.app.ext_widgets_tick(now);
+    t5_open(&mut setup);
+    click_config_text(&mut setup.app, "Set up preferences");
+    for _ in 0..2 {
+        frame(&mut setup.app);
+    }
+    assert!(matches!(setup.app.view(), View::WidgetConfig { .. }), "Setup preferences stays on the widget config screen");
+    let _ = scroll_config_to(&mut setup.app, "API token (required)");
+    let texts = config_texts(&mut setup.app);
+    assert!(has_text(&texts, "API token (required)"), "Setup preferences scrolls to the widget preference form: {texts:?}");
+    let _ = std::fs::remove_dir_all(&setup.app.store.root);
+}
+
+#[test]
+fn t5_extension_config_prefs_form_renders_typed_controls_prefilled_masked_and_validates_required() {
+    let now = Instant::now();
+    let pkg = t5_all_prefs_pkg();
+    let mut f = ExtFixture::new("t5form", &pkg, &[("board.js", "//")], "board");
+    t5_seed(&f, &[("token", json!("s3cr3t")), ("repo", json!("saved-repo")), ("private", json!(true)), ("style", json!("detailed"))]);
+    let _ = f.start(now);
+    t5_open(&mut f);
+
+    let _ = t5_scroll_to_field(&mut f.app, "Host");
+    assert!(t5_texts_include(&mut f.app, "localhost"), "extension-level default pref is prefilled on the widget screen");
+    let _ = t5_scroll_to_field(&mut f.app, "Repo");
+    let texts = config_texts(&mut f.app);
+    assert!(has_text(&texts, "saved-repo"), "saved text field is prefilled: {texts:?}");
+    assert!(has_text(&texts, "Repository to show"), "pref description is shown: {texts:?}");
+    let _ = t5_scroll_to_field(&mut f.app, "API token");
+    let texts = config_texts(&mut f.app);
+    assert!(has_text(&texts, "API token (required)"), "required marker shown: {texts:?}");
+    assert!(!texts.iter().any(|(t, _)| t.contains("s3cr3t")), "password field never draws the saved secret: {texts:?}");
+    let _ = t5_scroll_to_field(&mut f.app, "Folder");
+    assert!(t5_texts_include(&mut f.app, "Path or name"), "directory pref maps to a path text field with the path hint");
+    let _ = scroll_config_to(&mut f.app, "Private");
+    assert!(t5_texts_include(&mut f.app, "On"), "checkbox reflects the saved true value");
+    let _ = scroll_config_to(&mut f.app, "Detailed");
+    assert!(t5_texts_include(&mut f.app, "Detailed"), "dropdown reflects the saved option title");
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+
+    // Empty required preference blocks Save with a clear error and leaves the file untouched.
+    let mut g = ExtFixture::new("t5required", &pkg, &[("board.js", "//")], "board");
+    g.app.ext_widgets_tick(now);
+    t5_open(&mut g);
+    click_config_text(&mut g.app, "Save");
+    for _ in 0..2 {
+        frame(&mut g.app);
+    }
+    assert!(
+        g.app.toast.as_ref().is_none_or(|(t, _)| t != "Preferences saved"),
+        "invalid Save does not show the saved toast: {:?}",
+        g.app.toast
+    );
+    let saved = storage::load_preferences(&g.app.store.root, "ext");
+    assert!(saved.get("token").is_none(), "invalid Save does not write preferences: {saved:?}");
+    assert!(t5_texts_include(&mut g.app, "Missing preferences: API token"), "missing required pref is clearly shown");
+    t5_type_below(&mut g.app, "API token", "typed-secret");
+    click_config_text(&mut g.app, "Save");
+    for _ in 0..2 {
+        frame(&mut g.app);
+    }
+    assert_eq!(g.app.toast.as_ref().map(|(t, _)| t.as_str()), Some("Preferences saved"), "valid Save shows localized feedback");
+    let saved = storage::load_preferences(&g.app.store.root, "ext");
+    assert_eq!(saved["token"], json!("typed-secret"), "typed password is saved: {saved:?}");
+    let _ = std::fs::remove_dir_all(&g.app.store.root);
+}
+
+#[test]
+fn t5_extension_config_save_merges_preserves_unrelated_keys_reloads_and_toasts() {
+    let now = Instant::now();
+    let pkg = t5_all_prefs_pkg();
+    let mut f = ExtFixture::new("t5save", &pkg, &[("board.js", "//")], "board");
+    t5_seed(
+        &f,
+        &[
+            ("cmdpref", json!("keep-cmd")),
+            ("unrelated", json!("keep-me")),
+            ("widget-other", json!("keep-widget")),
+            ("token", json!("old-secret")),
+            ("repo", json!("saved-repo")),
+            ("host", json!("saved-host")),
+            ("private", json!(false)),
+            ("style", json!("compact")),
+        ],
+    );
+    let _ = f.start(now);
+    let launches_before = f.hub.launches().len();
+    t5_open(&mut f);
+    let _ = t5_scroll_to_field(&mut f.app, "Repo");
+    assert!(t5_texts_include(&mut f.app, "saved-repo"));
+    assert!(!config_texts(&mut f.app).iter().any(|(t, _)| t.contains("old-secret")), "saved password stays masked");
+    let _ = scroll_config_to(&mut f.app, "Private");
+    assert!(t5_texts_include(&mut f.app, "Off"), "checkbox starts from the saved false value");
+    let _ = t5_scroll_to_field(&mut f.app, "Style");
+    let _ = scroll_config_to(&mut f.app, "Compact");
+    assert!(has_text(&config_texts(&mut f.app), "Compact"), "dropdown starts from the saved compact value");
+
+    t5_type_below(&mut f.app, "Label", "Board label");
+    let off = scroll_config_to(&mut f.app, "Off");
+    click_at(&mut f.app, off.center());
+    for _ in 0..2 {
+        frame(&mut f.app);
+    }
+    let _ = scroll_config_to(&mut f.app, "Private");
+    assert!(t5_texts_include(&mut f.app, "On"), "checkbox toggles to true");
+
+    let compact = scroll_config_to(&mut f.app, "Compact");
+    click_at(&mut f.app, compact.center());
+    frame(&mut f.app);
+    let texts = config_texts(&mut f.app);
+    let detailed = texts
+        .iter()
+        .find(|(t, _)| t == "Detailed")
+        .map(|(_, r)| *r)
+        .unwrap_or_else(|| panic!("dropdown option Detailed not drawn: {texts:?}"));
+    click_at(&mut f.app, detailed.center());
+    for _ in 0..2 {
+        frame(&mut f.app);
+    }
+    let _ = scroll_config_to(&mut f.app, "Detailed");
+    assert!(t5_texts_include(&mut f.app, "Detailed"), "dropdown selection updates to Detailed");
+
+    click_config_text(&mut f.app, "Save");
+    for _ in 0..2 {
+        frame(&mut f.app);
+    }
+    assert_eq!(f.app.toast.as_ref().map(|(t, _)| t.as_str()), Some("Preferences saved"), "localized saved feedback");
+    let saved = storage::load_preferences(&f.app.store.root, "ext");
+    assert_eq!(saved["cmdpref"], json!("keep-cmd"), "unrelated command pref preserved");
+    assert_eq!(saved["unrelated"], json!("keep-me"), "unknown key preserved");
+    assert_eq!(saved["widget-other"], json!("keep-widget"), "other widget pref preserved");
+    assert_eq!(saved["token"], json!("old-secret"), "masked password value preserved when not edited");
+    assert_eq!(saved["repo"], json!("saved-repo"), "unchanged text pref kept");
+    assert_eq!(saved["host"], json!("saved-host"), "shared extension-level pref kept");
+    assert_eq!(saved["label"], json!("Board label"), "edited text pref saved");
+    assert_eq!(saved["private"], json!(true), "edited checkbox saved");
+    assert_eq!(saved["style"], json!("detailed"), "edited dropdown saved");
+
+    let log = std::fs::read_to_string(crate::instance::log_path(&f.app.store.root)).unwrap_or_default();
+    assert!(log.contains("preferences of ext saved (keys:"), "save logs only key names: {log}");
+    assert!(!log.contains("old-secret") && !log.contains("Board label"), "pref values are never logged: {log}");
+
+    assert!(f.hub.launches().len() > launches_before, "Save triggers the T9 widget reload");
+    let req = f.hub.launches().last().unwrap().clone();
+    match &req.launch {
+        HostMsg::Launch { preferences, .. } => {
+            assert_eq!(preferences["token"], json!("old-secret"));
+            assert_eq!(preferences["label"], json!("Board label"));
+            assert_eq!(preferences["private"], json!(true));
+            assert_eq!(preferences["style"], json!("detailed"));
+        }
+        other => panic!("expected Launch, got {other:?}"),
+    }
+
+    // Reopening the screen reloads the saved values from disk.
+    f.app.pop();
+    frame(&mut f.app);
+    t5_open(&mut f);
+    let _ = t5_scroll_to_field(&mut f.app, "Label");
+    assert!(t5_texts_include(&mut f.app, "Board label"), "reopened screen reloads saved text");
+    let _ = scroll_config_to(&mut f.app, "Private");
+    assert!(t5_texts_include(&mut f.app, "On"), "reopened screen reloads saved checkbox");
+    let _ = scroll_config_to(&mut f.app, "Detailed");
+    assert!(t5_texts_include(&mut f.app, "Detailed"), "reopened screen reloads saved dropdown");
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+}
+
+#[test]
+fn t5_extension_config_resets_drafts_on_close_and_widget_switch_and_handles_no_preferences() {
+    let pkg = r#"{"name":"ext","title":"Tools","widgets":[
+        {"name":"board","title":"Board","description":"Board card","icon":"icon.png","preferences":[{"name":"label","type":"textfield","title":"Label"}]},
+        {"name":"side","title":"Side","description":"Side card","icon":"icon.png"}]}"#;
+    let mut f = ExtFixture::new("t5reset", pkg, &[("board.js", "//"), ("side.js", "//")], "board");
+    f.app.ext_widgets_tick(Instant::now());
+    t5_open(&mut f);
+    t5_type_below(&mut f.app, "Label", "draft-board");
+    let _ = t5_scroll_to_field(&mut f.app, "Label");
+    assert!(t5_texts_include(&mut f.app, "draft-board"), "typed draft is shown before leaving");
+
+    let side = WidgetRef::extension("ext", "side").unwrap();
+    f.app.open_widget_config(side);
+    let texts = config_texts(&mut f.app);
+    assert!(!texts.iter().any(|(t, _)| t.contains("draft-board")), "draft never leaks to another widget: {texts:?}");
+    assert!(has_text(&texts, "No preferences for this widget."), "no-preferences info card drawn: {texts:?}");
+    assert!(!has_text(&texts, "Save"), "no empty form or Save button without preferences: {texts:?}");
+    let _ = scroll_config_to(&mut f.app, "Card");
+    let texts = config_texts(&mut f.app);
+    assert!(has_text(&texts, "Card") && has_text(&texts, "Width"), "generic Card options remain: {texts:?}");
+
+    // Going back to the first widget reloads its empty saved state instead of the old draft.
+    f.app.pop();
+    let _ = config_texts(&mut f.app);
+    let _ = t5_scroll_to_field(&mut f.app, "Label");
+    let texts = config_texts(&mut f.app);
+    assert!(!texts.iter().any(|(t, _)| t.contains("draft-board")), "draft resets after switching widgets: {texts:?}");
+    let _ = std::fs::remove_dir_all(&f.app.store.root);
+}
+
+#[test]
+fn t5_settings_integrations_edits_extension_and_command_prefs_without_widget_only_duplicates() {
+    let pkg = r#"{"name":"e","title":"Tools","preferences":[
+        {"name":"extpref","type":"textfield","title":"Ext Pref"},
+        {"name":"shared","type":"textfield","title":"Shared"}],
+      "commands":[{"name":"c","title":"C","mode":"view","preferences":[{"name":"cmdpref","type":"textfield","title":"Cmd Pref"}]}],
+      "widgets":[{"name":"w","title":"W","preferences":[
+        {"name":"shared","type":"password","title":"Widget Shared"},
+        {"name":"wonly","type":"textfield","title":"Widget Only"}]}]}"#;
+    let mut app = settings_app(INTEGRATIONS_TAB, egui::ThemePreference::Dark);
+    app.settings.run_raycast_extensions = true;
+    app.ext.test_set_manifests(vec![manifest::parse_manifest(pkg).unwrap()]);
+    let mut seed = serde_json::Map::new();
+    seed.insert("wonly".into(), json!("keep-widget"));
+    seed.insert("unknown".into(), json!("keep-unknown"));
+    storage::save_preferences(&app.store.root, "e", &seed).unwrap();
+    app.ext_open_prefs("e", "");
+    let edit = app.ext.prefs_edit().expect("Integrations form");
+    assert!(edit.values.contains_key("extpref"), "extension pref listed: {:?}", edit.values);
+    assert!(edit.values.contains_key("cmdpref"), "command pref listed: {:?}", edit.values);
+    assert!(edit.values.contains_key("shared"), "shared extension/command pref listed: {:?}", edit.values);
+    assert!(!edit.values.contains_key("wonly"), "widget-only pref is not duplicated in Integrations: {:?}", edit.values);
+    app.ext.prefs_edit_mut().unwrap().values.insert("extpref".into(), json!("changed-ext"));
+    app.ext.prefs_edit_mut().unwrap().values.insert("cmdpref".into(), json!("changed-cmd"));
+    app.ext.prefs_edit_mut().unwrap().values.insert("shared".into(), json!("changed-shared"));
+    app.ext_save_prefs();
+    let saved = storage::load_preferences(&app.store.root, "e");
+    assert_eq!(saved["extpref"], json!("changed-ext"));
+    assert_eq!(saved["cmdpref"], json!("changed-cmd"));
+    assert_eq!(saved["shared"], json!("changed-shared"));
+    assert_eq!(saved["wonly"], json!("keep-widget"), "saving Integrations keeps widget-only prefs");
+    assert_eq!(saved["unknown"], json!("keep-unknown"), "saving Integrations keeps unknown keys");
+
+    app.ext_open_prefs("e", "");
+    let _ = render_texts(&mut app, vec![]);
+    let _ = render_texts(&mut app, vec![]);
+    let texts = render_texts(&mut app, vec![]);
+    assert!(has_text(&texts, "Ext Pref") && has_text(&texts, "Cmd Pref"), "extension/command pref titles drawn: {texts:?}");
+    assert!(!has_text(&texts, "Widget Only"), "widget-only pref title not drawn in Integrations: {texts:?}");
+    let _ = std::fs::remove_dir_all(&app.store.root);
+}
+
+#[test]
+fn t5_extension_config_renders_in_both_themes_without_clipping_or_overlap() {
+    let now = Instant::now();
+    let pkg = t5_all_prefs_pkg();
+    for dark in [true, false] {
+        let mut f = ExtFixture::new("t5theme", &pkg, &[("board.js", "//")], "board");
+        t5_seed(
+            &f,
+            &[
+                ("token", json!("s3cr3t")),
+                ("repo", json!("saved-repo")),
+                ("label", json!("Board label")),
+                ("folder", json!("/Users/example/Documents")),
+                ("private", json!(true)),
+                ("style", json!("detailed")),
+            ],
+        );
+        f.app.ctx.set_theme(if dark { egui::ThemePreference::Dark } else { egui::ThemePreference::Light });
+        let _ = f.start(now);
+        t5_open(&mut f);
+        t3_assert_unclipped(&mut f.app, &format!("t5 extension config dark={dark} top"));
+        let _ = scroll_config_to(&mut f.app, "Folder");
+        t3_assert_unclipped(&mut f.app, &format!("t5 extension config dark={dark} middle"));
+        let _ = scroll_config_to(&mut f.app, "Save");
+        t3_assert_unclipped(&mut f.app, &format!("t5 extension config dark={dark} bottom"));
+        let _ = scroll_config_to(&mut f.app, "Width");
+        t3_assert_unclipped(&mut f.app, &format!("t5 extension config dark={dark} card"));
+        let _ = std::fs::remove_dir_all(&f.app.store.root);
+    }
+}
+
+#[test]
+fn t5_extension_config_strings_are_translated_in_every_language() {
+    use ferrocast_core::i18n::{take_misses, tr_in, with_language, Lang};
+    const KEYS: &[&str] = &[
+        "Widget preferences",
+        "No preferences for this widget.",
+        "Set up preferences",
+        "The widget is running and up to date.",
+        "Showing the last saved card. It refreshes when the launcher is visible or on its interval.",
+        "Starting the widget…",
+        "The widget took too long to respond.",
+        "The widget process stopped unexpectedly.",
+        "Fill in the required preferences below.",
+        "Install this extension or remove this widget from the launcher.",
+        "This extension no longer provides this widget.",
+        "The widget file is missing from the extension folder.",
+        "Add this widget to the launcher to run it.",
+        "The widget could not be started.",
+        "The widget reported an error.",
+        "Could not start the widget: {e}",
+    ];
+    for lang in Lang::ALL {
+        for key in KEYS {
+            let translated = tr_in(key, lang);
+            if lang == Lang::En {
+                assert_eq!(translated.as_ref(), *key, "English source key");
+            } else {
+                assert_ne!(translated.as_ref(), *key, "{lang:?} missing {key:?}");
+            }
+        }
+    }
+    let required = t10_pkg("board", "Board", r#","preferences":[{"name":"token","type":"password","title":"API token","required":true}]"#);
+    for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
+        with_language(lang, || {
+            let _ = take_misses();
+            let mut f = ExtFixture::new("t5i18n", &required, &[("board.js", "//")], "board");
+            f.app.ext_widgets_tick(Instant::now());
+            t5_open(&mut f);
+            let save = tr("Save").into_owned();
+            let _ = scroll_config_to(&mut f.app, &save);
+            let _ = config_texts(&mut f.app);
+            let misses: Vec<String> = take_misses()
+                .into_iter()
+                .filter(|m| !matches!(m.as_str(), "Ferrocast" | "Notion" | "Obsidian") && !m.starts_with("http"))
+                .collect();
+            assert!(misses.is_empty(), "{lang:?} extension config strings without translation: {misses:?}");
+            let _ = std::fs::remove_dir_all(&f.app.store.root);
+        });
     }
 }

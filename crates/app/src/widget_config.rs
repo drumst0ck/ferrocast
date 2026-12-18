@@ -9,8 +9,10 @@ use crate::app::launcher_widgets;
 use crate::ui::Palette;
 use egui::{Align2, Color32, FontId, Id, Pos2, Sense, Stroke, StrokeKind, Ui, Vec2};
 use ferrocast_core::calendar::{AccessStatus, CalendarError};
+use ferrocast_core::extensions::manifest::{PrefInput, PrefSpec};
 use ferrocast_core::i18n::{language, tr, trf, Lang};
 use ferrocast_core::widgets::{MarketsConfig, TemperatureUnit, WeatherConfig, Widget, WidgetRef, WIDGET_WIDTHS};
+use serde_json::{Map, Value};
 
 /// Which shared action the config screen produced this frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +51,12 @@ pub enum WidgetConfigAction {
     CalendarRefresh,
     /// Persist the Now Playing option and apply it immediately.
     NowPlayingSetEnabled(bool),
+    /// Retry loading one extension widget through the existing manager retry path.
+    ExtensionRetry,
+    /// Scroll the extension preference form into view for the missing required fields.
+    ExtensionSetupPrefs,
+    /// Merge the edited widget preference values into the extension's saved preferences.
+    ExtensionSavePrefs { values: Vec<(String, Value)> },
 }
 
 /// Semantic tone of a configuration screen status label.
@@ -90,8 +98,19 @@ pub enum WidgetConfigBody {
         resolving: bool,
         resolve_error: Option<ferrocast_core::weather::WeatherError>,
     },
-    /// Extension widget identity while the extension preferences form is still to come.
-    Extension { extension_title: String, extension_name: String, state: String },
+    /// Extension widget identity, live status and its typed preference form.
+    Extension {
+        extension_title: String,
+        extension_name: String,
+        status: String,
+        tone: StatusTone,
+        detail: String,
+        missing_prefs: Vec<String>,
+        can_retry: bool,
+        can_setup: bool,
+        prefs: Vec<PrefSpec>,
+        saved: Map<String, Value>,
+    },
 }
 
 /// Everything the shared config screen draws for one widget.
@@ -125,12 +144,17 @@ fn github_state_id(key: &str) -> Id {
     Id::new(("widget-config-github-state", key))
 }
 
+fn extension_state_id(key: &str) -> Id {
+    Id::new(("widget-config-extension-state", key))
+}
+
 /// Clear local draft/search UI state for one widget when its config screen opens or closes.
 pub(crate) fn clear_ui_state(ctx: &egui::Context, reference_key: &str) {
     ctx.data_mut(|d| {
         d.remove::<MarketsUiState>(markets_state_id(reference_key));
         d.remove::<WeatherUiState>(weather_state_id(reference_key));
         d.remove::<GitHubUiState>(github_state_id(reference_key));
+        d.remove::<ExtensionPrefsUiState>(extension_state_id(reference_key));
     });
 }
 
@@ -202,6 +226,24 @@ struct WeatherUiState {
 #[derive(Clone, Debug, Default)]
 struct GitHubUiState {
     token: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ExtensionPrefsFeedback {
+    RequiredMissing(Vec<String>),
+}
+
+#[derive(Clone, Debug, Default)]
+struct ExtensionPrefsUiState {
+    values: Map<String, Value>,
+    feedback: Option<ExtensionPrefsFeedback>,
+}
+
+impl ExtensionPrefsUiState {
+    fn from_body(prefs: &[PrefSpec], saved: &Map<String, Value>) -> Self {
+        let values = prefs.iter().map(|p| (p.name.clone(), p.form_value(saved))).collect();
+        Self { values, feedback: None }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -376,16 +418,17 @@ fn text_field(ui: &mut Ui, pal: &Palette, text: &mut String, width: f32, hint: &
                 w.expansion = 0.0;
                 w.fg_stroke.color = pal.text;
             }
-            ui.add(
-                egui::TextEdit::singleline(text)
-                    .id(id)
-                    .desired_width(width.max(120.0))
-                    .font(FontId::proportional(12.5))
-                    .hint_text(egui::RichText::new(tr(hint)).color(pal.sub_strong))
-                    .margin(egui::Margin::symmetric(8, 5))
-                    .min_size(Vec2::new(0.0, 28.0))
-                    .vertical_align(egui::Align::Center),
-            )
+            let mut edit = egui::TextEdit::singleline(text)
+                .id(id)
+                .desired_width(width.max(120.0))
+                .font(FontId::proportional(12.5))
+                .margin(egui::Margin::symmetric(8, 5))
+                .min_size(Vec2::new(0.0, 28.0))
+                .vertical_align(egui::Align::Center);
+            if !hint.is_empty() {
+                edit = edit.hint_text(egui::RichText::new(tr(hint)).color(pal.sub_strong));
+            }
+            ui.add(edit)
         })
         .inner;
     if r.has_focus() {
@@ -1209,11 +1252,114 @@ fn draw_now_playing_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, ac
     });
 }
 
-/// T5 seam: replace with the extension preference form, save-merge and Reload actions.
+fn extension_missing_required(prefs: &[PrefSpec], values: &Map<String, Value>) -> Vec<String> {
+    prefs
+        .iter()
+        .filter(|p| p.required && values.get(&p.name).is_none_or(|v| v.is_null() || v.as_str() == Some("")))
+        .map(|p| p.title.clone())
+        .collect()
+}
+
+#[cfg(test)]
+fn record_extension_field(ctx: &egui::Context, title: &str, rect: egui::Rect) {
+    let mut rects: Vec<(String, egui::Rect)> = ctx.data(|d| d.get_temp(Id::new("widget-config-ext-field-rects"))).unwrap_or_default();
+    rects.push((title.to_string(), rect));
+    ctx.data_mut(|d| d.insert_temp(Id::new("widget-config-ext-field-rects"), rects));
+}
+
+fn draw_extension_pref(ui: &mut Ui, pal: &Palette, reference_key: &str, pref: &PrefSpec, state: &mut ExtensionPrefsUiState) {
+    let title = if pref.required { trf("{title} (required)", &[("title", &pref.title)]) } else { pref.title.clone() };
+    match pref.input() {
+        PrefInput::Checkbox => {
+            let mut on = state.values.get(&pref.name).and_then(Value::as_bool).unwrap_or(false);
+            ui.horizontal_top(|ui| {
+                let sw_w = 66.0;
+                let text_w = (ui.available_width() - sw_w - 12.0).max(140.0);
+                ui.vertical(|ui| {
+                    ui.set_width(text_w);
+                    body_text(ui, &title, 13.5, pal.text);
+                    if !pref.description.trim().is_empty() {
+                        body_text(ui, &pref.description, 11.5, pal.sub_strong);
+                    }
+                });
+                if switch(ui, pal, on, &title) {
+                    on = !on;
+                    state.values.insert(pref.name.clone(), Value::Bool(on));
+                }
+            });
+        }
+        PrefInput::Dropdown => {
+            body_text(ui, &title, 13.5, pal.text);
+            if !pref.description.trim().is_empty() {
+                body_text(ui, &pref.description, 11.5, pal.sub_strong);
+            }
+            let current = state.values.get(&pref.name).and_then(Value::as_str).unwrap_or("").to_string();
+            let shown = pref.options.iter().find(|(_, v)| *v == current).map(|(t, _)| t.clone()).unwrap_or_else(|| current.clone());
+            let id = Id::new(("widget-config-ext-pref", reference_key, pref.name.clone()));
+            let _response = egui::ComboBox::from_id_salt(id)
+                .selected_text(egui::RichText::new(shown).size(12.5))
+                .width(220.0)
+                .show_ui(ui, |ui| {
+                    for (option_title, value) in &pref.options {
+                        let selected = state.values.get(&pref.name).and_then(Value::as_str) == Some(value.as_str());
+                        if ui.selectable_label(selected, option_title).clicked() {
+                            state.values.insert(pref.name.clone(), Value::String(value.clone()));
+                        }
+                    }
+                })
+                .response;
+            #[cfg(test)]
+            record_extension_field(ui.ctx(), &pref.title, _response.rect);
+        }
+        input => {
+            body_text(ui, &title, 13.5, pal.text);
+            if !pref.description.trim().is_empty() {
+                body_text(ui, &pref.description, 11.5, pal.sub_strong);
+            }
+            let mut value = state.values.get(&pref.name).and_then(Value::as_str).unwrap_or("").to_string();
+            let hint = match pref.kind.as_str() {
+                "file" | "directory" | "appPicker" => "Path or name",
+                _ => "",
+            };
+            let id = Id::new(("widget-config-ext-pref", reference_key, pref.name.clone()));
+            let width = ui.available_width();
+            let _response = if input == PrefInput::Password {
+                password_field(ui, pal, &mut value, width, "", id)
+            } else {
+                text_field(ui, pal, &mut value, width, hint, id)
+            };
+            #[cfg(test)]
+            record_extension_field(ui.ctx(), &pref.title, _response.rect);
+            state.values.insert(pref.name.clone(), Value::String(value));
+        }
+    }
+}
+
 fn draw_extension_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, action: &mut Option<WidgetConfigAction>) {
-    let _ = action;
-    let WidgetConfigBody::Extension { extension_title, extension_name, state } = &info.body else { return };
+    let WidgetConfigBody::Extension {
+        extension_title,
+        extension_name,
+        status,
+        tone,
+        detail,
+        missing_prefs,
+        can_retry,
+        can_setup,
+        prefs,
+        saved,
+    } = &info.body
+    else {
+        return;
+    };
+    let reference_key = info.reference.key();
+    let state_key = extension_state_id(&reference_key);
+    #[cfg(test)]
+    ui.ctx().data_mut(|d| d.insert_temp(Id::new("widget-config-ext-field-rects"), Vec::<(String, egui::Rect)>::new()));
+    let mut state =
+        ui.ctx().data(|d| d.get_temp::<ExtensionPrefsUiState>(state_key)).unwrap_or_else(|| ExtensionPrefsUiState::from_body(prefs, saved));
+
     section_heading(ui, pal, &tr("Extension"));
+    let mut setup_clicked = false;
     card(ui, pal, |ui| {
         let identity = if !extension_title.trim().is_empty() && extension_title != extension_name {
             format!("{extension_title} · {extension_name}")
@@ -1224,10 +1370,77 @@ fn draw_extension_body(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, acti
         body_text(ui, &identity, 13.5, pal.text);
         divider(ui, pal);
         body_text(ui, &tr("State"), 11.5, pal.sub_strong);
-        body_text(ui, state, 13.5, pal.text);
-        divider(ui, pal);
-        body_text(ui, &tr("No extra options yet."), 12.0, pal.sub_strong);
+        status_badge(ui, pal, *tone, status);
+        if !detail.trim().is_empty() {
+            body_text(ui, detail, 11.5, pal.sub_strong);
+        }
+        if !missing_prefs.is_empty() {
+            let names = missing_prefs.join(", ");
+            body_text(ui, &trf("Missing preferences: {names}", &[("names", &names)]), 11.5, pal.accent_text);
+        }
+        if *can_retry || *can_setup {
+            divider(ui, pal);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                if *can_retry && button(ui, pal, &tr("Retry"), false, ButtonStyle::Primary, ButtonStyle::Secondary, true) {
+                    *action = Some(WidgetConfigAction::ExtensionRetry);
+                }
+                if *can_setup && button(ui, pal, &tr("Set up preferences"), false, ButtonStyle::Primary, ButtonStyle::Secondary, true) {
+                    setup_clicked = true;
+                    *action = Some(WidgetConfigAction::ExtensionSetupPrefs);
+                }
+            });
+        }
     });
+
+    if prefs.is_empty() {
+        section_heading(ui, pal, &tr("Widget preferences"));
+        card(ui, pal, |ui| {
+            body_text(ui, &tr("No preferences for this widget."), 12.5, pal.sub_strong);
+        });
+    } else {
+        if setup_clicked {
+            let top = ui.cursor().min;
+            ui.scroll_to_rect(egui::Rect::from_min_size(top, Vec2::new(1.0, 1.0)), Some(egui::Align::TOP));
+        }
+        section_heading(ui, pal, &tr("Widget preferences"));
+        card(ui, pal, |ui| {
+            body_text(
+                ui,
+                &tr(
+                    "Saved in a file on this Mac (extensions/<name>/preferences.json in Ferrocast's data folder), not in the Keychain. Passwords are masked here and never written to the log.",
+                ),
+                11.5,
+                pal.sub_strong,
+            );
+            divider(ui, pal);
+            for pref in prefs {
+                draw_extension_pref(ui, pal, &reference_key, pref, &mut state);
+            }
+            if let Some(ExtensionPrefsFeedback::RequiredMissing(names)) = &state.feedback {
+                let names = names.join(", ");
+                body_text(ui, &trf("Missing preferences: {names}", &[("names", &names)]), 11.5, pal.accent_text);
+            }
+            divider(ui, pal);
+            if button(ui, pal, &tr("Save"), false, ButtonStyle::Primary, ButtonStyle::Secondary, true) {
+                let missing = extension_missing_required(prefs, &state.values);
+                if !missing.is_empty() {
+                    state.feedback = Some(ExtensionPrefsFeedback::RequiredMissing(missing));
+                } else {
+                    state.feedback = None;
+                    let values = prefs
+                        .iter()
+                        .map(|p| {
+                            let value = state.values.get(&p.name).cloned().unwrap_or_else(|| p.form_value(saved));
+                            (p.name.clone(), value)
+                        })
+                        .collect();
+                    *action = Some(WidgetConfigAction::ExtensionSavePrefs { values });
+                }
+            }
+        });
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(state_key, state));
 }
 
 fn draw_card_section(ui: &mut Ui, pal: &Palette, info: &WidgetConfigInfo, action: &mut Option<WidgetConfigAction>) {

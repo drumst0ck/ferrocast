@@ -9713,33 +9713,159 @@ impl App {
                     .filter(|s| !s.trim().is_empty())
                     .or_else(|| state.map(|s| s.description.clone()).filter(|s| !s.trim().is_empty()))
                     .unwrap_or_default();
+                use crate::ext_widgets::{WidgetErrorKind, WidgetStatus};
+                use crate::widget_config::StatusTone as Tone;
                 let disabled = !self.settings.run_raycast_extensions || !self.ext_enabled(extension) || state.is_some_and(|s| s.disabled);
-                let state_text = if manifest.is_none() {
-                    tr("Extension not installed").into_owned()
-                } else if disabled {
-                    tr("Extension turned off").into_owned()
-                } else if let Some(st) = state {
-                    let msg = crate::app::ext_widget_render::state_message(st);
-                    if !msg.is_empty() {
-                        msg
-                    } else {
-                        match st.status {
-                            crate::ext_widgets::WidgetStatus::Loading | crate::ext_widgets::WidgetStatus::Running => {
-                                tr("Loading…").into_owned()
+                let saved = ferrocast_core::extensions::storage::load_preferences(&self.store.root, extension);
+                let prefs: Vec<ferrocast_core::extensions::manifest::PrefSpec> =
+                    manifest.zip(spec).map(|(m, s)| m.widget_preferences(s).into_iter().cloned().collect()).unwrap_or_default();
+                let missing_required = manifest.zip(spec).map(|(m, s)| m.widget_missing_required(s, &saved)).unwrap_or_default();
+                let (status, tone, detail, missing_prefs, can_retry, can_setup): (String, Tone, String, Vec<String>, bool, bool) =
+                    if manifest.is_none() {
+                        (
+                            tr("Extension not installed").into_owned(),
+                            Tone::Error,
+                            tr("Install this extension or remove this widget from the launcher.").into_owned(),
+                            vec![],
+                            false,
+                            false,
+                        )
+                    } else if spec.is_none() {
+                        (
+                            tr("Widget not found").into_owned(),
+                            Tone::Error,
+                            tr("This extension no longer provides this widget.").into_owned(),
+                            vec![],
+                            false,
+                            false,
+                        )
+                    } else if disabled {
+                        let detail = if !self.settings.run_raycast_extensions {
+                            tr("Enable Raycast extensions in Settings → Integrations to use this widget.").into_owned()
+                        } else {
+                            tr("This extension is turned off in Settings → Integrations.").into_owned()
+                        };
+                        (tr("Extension turned off").into_owned(), Tone::Warn, detail, vec![], false, false)
+                    } else if let Some(st) = state {
+                        match &st.status {
+                            WidgetStatus::Error(WidgetErrorKind::MissingExtension) => (
+                                tr("Extension not installed").into_owned(),
+                                Tone::Error,
+                                tr("Install this extension or remove this widget from the launcher.").into_owned(),
+                                vec![],
+                                false,
+                                false,
+                            ),
+                            WidgetStatus::Error(WidgetErrorKind::MissingWidget) => (
+                                tr("Widget not found").into_owned(),
+                                Tone::Error,
+                                tr("This extension no longer provides this widget.").into_owned(),
+                                vec![],
+                                false,
+                                false,
+                            ),
+                            WidgetStatus::Error(WidgetErrorKind::MissingEntry) => (
+                                tr("Widget file missing").into_owned(),
+                                Tone::Error,
+                                tr("The widget file is missing from the extension folder.").into_owned(),
+                                vec![],
+                                false,
+                                false,
+                            ),
+                            WidgetStatus::Error(WidgetErrorKind::SetupRequired(missing)) => (
+                                tr("Setup required").into_owned(),
+                                Tone::Warn,
+                                tr("Fill in the required preferences below.").into_owned(),
+                                missing.clone(),
+                                false,
+                                true,
+                            ),
+                            WidgetStatus::Error(WidgetErrorKind::Timeout) => (
+                                tr("Widget timed out").into_owned(),
+                                Tone::Error,
+                                tr("The widget took too long to respond.").into_owned(),
+                                vec![],
+                                true,
+                                false,
+                            ),
+                            WidgetStatus::Error(WidgetErrorKind::Runtime(msg)) => {
+                                let detail =
+                                    if msg.trim().is_empty() { tr("The widget reported an error.").into_owned() } else { msg.clone() };
+                                (tr("Widget error").into_owned(), Tone::Error, detail, vec![], true, false)
                             }
-                            crate::ext_widgets::WidgetStatus::Ready => {
-                                if st.card.as_ref().is_some_and(|c| !c.live) {
-                                    tr("Cached").into_owned()
+                            WidgetStatus::Error(WidgetErrorKind::Spawn(err)) => {
+                                let detail = if err == "node_missing" {
+                                    tr("Node.js 22 or newer was not found on this Mac.").into_owned()
+                                } else if err.trim().is_empty() {
+                                    tr("The widget could not be started.").into_owned()
                                 } else {
-                                    tr("Ready").into_owned()
+                                    trf("Could not start the widget: {e}", &[("e", err)])
+                                };
+                                (tr("Could not start widget").into_owned(), Tone::Error, detail, vec![], true, false)
+                            }
+                            WidgetStatus::Error(WidgetErrorKind::Closed) => (
+                                tr("Widget stopped").into_owned(),
+                                Tone::Error,
+                                tr("The widget process stopped unexpectedly.").into_owned(),
+                                vec![],
+                                true,
+                                false,
+                            ),
+                            WidgetStatus::Loading => {
+                                (tr("Loading…").into_owned(), Tone::Neutral, tr("Starting the widget…").into_owned(), vec![], false, false)
+                            }
+                            WidgetStatus::Running => (
+                                tr("Running").into_owned(),
+                                Tone::Ok,
+                                tr("The widget is running and up to date.").into_owned(),
+                                vec![],
+                                false,
+                                false,
+                            ),
+                            WidgetStatus::Ready => {
+                                if st.card.as_ref().is_some_and(|c| c.live) {
+                                    (
+                                        tr("Running").into_owned(),
+                                        Tone::Ok,
+                                        tr("The widget is running and up to date.").into_owned(),
+                                        vec![],
+                                        false,
+                                        false,
+                                    )
+                                } else {
+                                    (
+                                        tr("Cached").into_owned(),
+                                        Tone::Neutral,
+                                        tr("Showing the last saved card. It refreshes when the launcher is visible or on its interval.")
+                                            .into_owned(),
+                                        vec![],
+                                        false,
+                                        false,
+                                    )
                                 }
                             }
-                            _ => tr("Ready").into_owned(),
                         }
-                    }
-                } else {
-                    tr("Loading…").into_owned()
-                };
+                    } else if selected {
+                        (tr("Loading…").into_owned(), Tone::Neutral, tr("Starting the widget…").into_owned(), vec![], false, false)
+                    } else if !missing_required.is_empty() {
+                        (
+                            tr("Setup required").into_owned(),
+                            Tone::Warn,
+                            tr("Fill in the required preferences below.").into_owned(),
+                            missing_required,
+                            false,
+                            true,
+                        )
+                    } else {
+                        (
+                            tr("Ready").into_owned(),
+                            Tone::Neutral,
+                            tr("Add this widget to the launcher to run it.").into_owned(),
+                            vec![],
+                            false,
+                            false,
+                        )
+                    };
                 let extension_line = if ext_title != *extension { format!("{ext_title} · {extension}") } else { extension.clone() };
                 WidgetConfigInfo {
                     reference: reference.clone(),
@@ -9747,7 +9873,18 @@ impl App {
                     description,
                     subtitle: String::new(),
                     extension_line: Some(extension_line),
-                    body: WidgetConfigBody::Extension { extension_title: ext_title, extension_name: extension.clone(), state: state_text },
+                    body: WidgetConfigBody::Extension {
+                        extension_title: ext_title,
+                        extension_name: extension.clone(),
+                        status,
+                        tone,
+                        detail,
+                        missing_prefs,
+                        can_retry,
+                        can_setup,
+                        prefs,
+                        saved,
+                    },
                     width_override,
                     default_width,
                     selected,
@@ -9800,6 +9937,17 @@ impl App {
                 A::CalendarRetry | A::CalendarRefresh => self.apply_home_action(launcher_widgets::HomeAction::RetryCalendar),
                 A::CalendarOpenSettings => self.apply_home_action(launcher_widgets::HomeAction::OpenCalendarSettings),
                 A::NowPlayingSetEnabled(enabled) => self.set_now_playing_enabled(enabled),
+                A::ExtensionRetry => {
+                    self.ext_widget_retry(&reference.key());
+                    self.widget_tick(Instant::now());
+                }
+                A::ExtensionSetupPrefs => {}
+                A::ExtensionSavePrefs { values } => {
+                    if let Some((extension, _)) = reference.extension_parts() {
+                        let values: serde_json::Map<String, serde_json::Value> = values.into_iter().collect();
+                        let _ = self.ext_save_widget_prefs(extension, values);
+                    }
+                }
             }
             ui.ctx().request_repaint();
         }

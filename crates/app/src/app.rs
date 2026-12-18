@@ -2308,12 +2308,12 @@ impl App {
             if let Some((ext_name, widget_name)) = reference.extension_parts() {
                 if let Some(manifest) = self.ext.manifests().iter().find(|m| m.name == ext_name) {
                     state.extension_title = manifest.title.clone();
-                    state.has_preferences = !manifest.settings_preferences().is_empty();
                     if let Some(spec) = manifest.widgets.iter().find(|w| w.name == widget_name) {
                         state.title = spec.title.clone();
                         state.description = spec.description.clone();
                         state.icon = spec.icon.clone();
                         state.interval_secs = spec.interval_secs;
+                        state.has_preferences = !manifest.widget_preferences(spec).is_empty();
                     }
                 }
             }
@@ -2520,6 +2520,9 @@ impl App {
     /// Open the dedicated full-screen configuration screen for one widget, clearing any stale
     /// detail/interaction state and leaving the previous view on the stack for Back/Esc.
     pub(crate) fn open_widget_config(&mut self, reference: ferrocast_core::widgets::WidgetRef) {
+        if let View::WidgetConfig { reference: previous } = self.view() {
+            crate::widget_config::clear_ui_state(&self.ctx, &previous.key());
+        }
         crate::widget_config::clear_ui_state(&self.ctx, &reference.key());
         launcher_widgets::clear_widget_interaction(&self.ctx);
         self.widget_runtime.detail = None;

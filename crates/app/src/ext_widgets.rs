@@ -518,7 +518,7 @@ impl WidgetManager {
                 e.description = spec.description.clone();
                 e.icon = spec.icon.clone();
                 e.interval_secs = spec.interval_secs;
-                e.has_preferences = !manifest.settings_preferences().is_empty();
+                e.has_preferences = !manifest.widget_preferences(&spec).is_empty();
             }
 
             let saved =
@@ -627,17 +627,17 @@ impl WidgetManager {
                         None => {}
                     }
                 }
-                let Some(secs) = spec.interval_secs else { continue };
-                let interval = Duration::from_secs(secs);
-                let due = self.entries.get(&key).is_some_and(|e| {
-                    if e.needs_refresh {
-                        return true;
-                    }
-                    match e.last_completed_at.or(e.last_attempt_at) {
+                let needs_refresh = self.entries.get(&key).is_some_and(|e| e.needs_refresh);
+                let due = if needs_refresh {
+                    true
+                } else {
+                    let Some(secs) = spec.interval_secs else { continue };
+                    let interval = Duration::from_secs(secs);
+                    self.entries.get(&key).is_some_and(|e| match e.last_completed_at.or(e.last_attempt_at) {
                         None => true,
                         Some(t) => now.saturating_duration_since(t) >= interval,
-                    }
-                });
+                    })
+                };
                 let backoff_ok = self.entries.get(&key).is_some_and(|e| e.retry_at.is_none_or(|t| now >= t));
                 if due && backoff_ok {
                     self.start_session(&key, &manifest, &spec, entry_path, merged, WidgetSessionKind::Background, now);

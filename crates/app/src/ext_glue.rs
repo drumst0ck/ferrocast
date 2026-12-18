@@ -561,12 +561,16 @@ impl App {
         self.ext.prefs = Some(PrefsEdit { ext: ext.to_string(), values, notice: notice.to_string() });
     }
 
-    /// Write the form to `extensions/<name>/preferences.json` and close it. Only key names are logged, never values.
+    /// Write the form to `extensions/<name>/preferences.json` and close it, merging only the edited
+    /// keys into the saved map so unrelated command and widget preferences survive. Only key names
+    /// are logged, never values.
     pub(crate) fn ext_save_prefs(&mut self) {
         let Some(edit) = self.ext.prefs.take() else { return };
-        match storage::save_preferences(&self.store.root, &edit.ext, &edit.values) {
+        let mut saved = storage::load_preferences(&self.store.root, &edit.ext);
+        saved.extend(edit.values.clone());
+        match storage::save_preferences(&self.store.root, &edit.ext, &saved) {
             Ok(()) => {
-                let line = self.ext.manifests.iter().find(|m| m.name == edit.ext).map(|m| m.logged_keys(&edit.values)).unwrap_or_default();
+                let line = self.ext.manifests.iter().find(|m| m.name == edit.ext).map(|m| m.logged_keys(&saved)).unwrap_or_default();
                 self.ext_log(&format!("preferences of {} saved (keys: {line})", edit.ext));
                 self.toast("Preferences saved");
                 self.ext_widgets_tick(Instant::now());
@@ -574,6 +578,27 @@ impl App {
             Err(e) => {
                 self.toast(trf("Could not save the preferences: {e}", &[("e", &e.to_string())]));
                 self.ext.prefs = Some(edit);
+            }
+        }
+    }
+
+    /// Save the widget-scoped preference form: load the extension's full saved map, apply only the
+    /// edited keys and write the full map back, preserving shared extension/command keys and any
+    /// preferences of other widgets. Triggers the T9 widget reload and logs only key names.
+    pub(crate) fn ext_save_widget_prefs(&mut self, extension: &str, values: serde_json::Map<String, Value>) -> bool {
+        let mut saved = storage::load_preferences(&self.store.root, extension);
+        saved.extend(values);
+        match storage::save_preferences(&self.store.root, extension, &saved) {
+            Ok(()) => {
+                let line = self.ext.manifests.iter().find(|m| m.name == extension).map(|m| m.logged_keys(&saved)).unwrap_or_default();
+                self.ext_log(&format!("preferences of {} saved (keys: {line})", extension));
+                self.toast("Preferences saved");
+                self.ext_widgets_tick(Instant::now());
+                true
+            }
+            Err(e) => {
+                self.toast(trf("Could not save the preferences: {e}", &[("e", &e.to_string())]));
+                false
             }
         }
     }

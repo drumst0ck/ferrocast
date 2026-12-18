@@ -306,18 +306,13 @@ impl Manifest {
         self.preferences.iter().chain(&widget.preferences).filter(|p| seen.insert(p.name.as_str())).collect()
     }
 
-    /// Every preference editable from Settings → Integrations: extension, command and widget
-    /// preferences, extension level first and each name once. A name shared by an extension and a
-    /// widget keeps the extension-level field (same override rule as [`Self::widget_preferences`]);
-    /// its single stored value feeds both.
+    /// Every preference editable from Settings → Integrations: extension-level and command
+    /// preferences, extension level first and each name once. Widget preferences live on each
+    /// widget's dedicated configuration screen ([`Self::widget_preferences`]); a name shared by an
+    /// extension/command and a widget is stored once and its extension-level field stays here.
     pub fn settings_preferences(&self) -> Vec<&PrefSpec> {
         let mut seen = std::collections::HashSet::new();
-        self.preferences
-            .iter()
-            .chain(self.commands.iter().flat_map(|c| &c.preferences))
-            .chain(self.widgets.iter().flat_map(|w| &w.preferences))
-            .filter(|p| seen.insert(p.name.as_str()))
-            .collect()
+        self.preferences.iter().chain(self.commands.iter().flat_map(|c| &c.preferences)).filter(|p| seen.insert(p.name.as_str())).collect()
     }
 
     /// Values `getPreferenceValues()` returns for a widget: the manifest defaults (extension then
@@ -789,7 +784,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_preferences_merge_widget_prefs_and_keep_extension_fields_on_name_collisions() {
+    fn settings_preferences_keep_extension_and_command_prefs_without_widget_only_duplicates() {
         let m = parse_manifest(
             r#"{"name":"e","title":"E","preferences":[{"name":"shared","type":"textfield","title":"Shared"}],
             "commands":[{"name":"c","title":"C","mode":"view","preferences":[{"name":"cmd","type":"checkbox","title":"Cmd"}]}],
@@ -797,11 +792,13 @@ mod tests {
         )
         .unwrap();
         let names: Vec<&str> = m.settings_preferences().iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["shared", "cmd", "wp"]);
+        assert_eq!(names, ["shared", "cmd"], "widget-only preferences are not duplicated in Settings");
         let shared = m.settings_preferences().into_iter().find(|p| p.name == "shared").unwrap();
         assert_eq!(shared.title, "Shared", "extension-level field wins a name collision");
-        // widget_preference_values still merges extension then widget defaults and saved values.
         let w = &m.widgets[0];
+        let widget_names: Vec<&str> = m.widget_preferences(w).iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(widget_names, ["shared", "wp"], "the widget screen renders extension-level plus widget prefs once each");
+        // widget_preference_values still merges extension then widget defaults and saved values.
         let saved = Map::from_iter([("wp".to_string(), serde_json::json!("saved"))]);
         let vals = m.widget_preference_values(w, &saved);
         assert_eq!(vals.get("wp"), Some(&serde_json::json!("saved")));
