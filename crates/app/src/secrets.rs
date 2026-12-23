@@ -3,7 +3,10 @@
 //! Writes go through `security -i`, which reads its commands from stdin. Reads use
 //! `find-generic-password -w` (the secret comes back on stdout). The account is always `ferrocast`.
 
+use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const SECURITY: &str = "/usr/bin/security";
@@ -135,9 +138,37 @@ pub struct CmdOutput {
 /// How the `gh` CLI is spawned: its argv; injected so tests never run the real command.
 pub type CmdRunner = fn(&[&str]) -> Option<CmdOutput>;
 
+/// Usual Homebrew and MacPorts locations checked after PATH when the GUI app cannot see them.
+const GH_EXTRA_DIRS: [&str; 3] = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
+
+/// Where to look for `gh`, in priority order: every PATH entry, then the usual extra directories.
+/// Duplicates are removed.
+fn gh_candidates(path_env: Option<&OsStr>, extra_dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    if let Some(p) = path_env {
+        out.extend(std::env::split_paths(p).filter(|d| !d.as_os_str().is_empty()).map(|d| d.join("gh")));
+    }
+    out.extend(extra_dirs.iter().map(|d| d.join("gh")));
+    let mut seen = HashSet::new();
+    out.retain(|p| seen.insert(p.clone()));
+    out
+}
+
+fn find_gh_with(path_env: Option<&OsStr>, extra_dirs: &[PathBuf], exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    gh_candidates(path_env, extra_dirs).into_iter().find(|p| exists(p))
+}
+
+#[cfg(not(test))]
+fn find_gh() -> Option<PathBuf> {
+    let path_env = std::env::var_os("PATH");
+    let extras: Vec<PathBuf> = GH_EXTRA_DIRS.iter().map(PathBuf::from).collect();
+    find_gh_with(path_env.as_deref(), &extras, Path::is_file)
+}
+
 #[cfg(not(test))]
 fn real_gh_runner(args: &[&str]) -> Option<CmdOutput> {
-    let out = Command::new("/usr/bin/env").args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).output().ok()?;
+    let gh = find_gh()?;
+    let out = Command::new(gh).args(&args[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).output().ok()?;
     Some(CmdOutput { ok: out.status.success(), stdout: out.stdout })
 }
 
@@ -634,6 +665,52 @@ mod tests {
     fn github_cli_token_rejects_multiline_output() {
         reset_gh_fakes(None, Some((true, "ghp_one\nghp_two\n")), false);
         assert_eq!(github_cli_token_with(gh_cli_fake), None);
+    }
+
+    #[test]
+    fn github_cli_finds_gh_in_path_then_extra_dirs() {
+        let root = std::env::temp_dir().join(format!("fc-gh-lookup-{}", uuid::Uuid::new_v4()));
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(root.clone());
+        let usr_bin = root.join("usr-bin");
+        let bin = root.join("bin");
+        let brew = root.join("homebrew-bin");
+        let local = root.join("local-bin");
+        let port = root.join("macports-bin");
+        for d in [&usr_bin, &bin, &brew, &local, &port] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let gui_path = format!("{}:{}", usr_bin.display(), bin.display());
+        let gui_path = std::ffi::OsStr::new(&gui_path);
+        let extras = vec![brew.clone(), local.clone(), port.clone()];
+        let is_file = |p: &std::path::Path| p.is_file();
+
+        assert_eq!(GH_EXTRA_DIRS, ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"]);
+
+        // Not installed anywhere: no path is guessed.
+        assert_eq!(find_gh_with(Some(gui_path), &extras, is_file), None);
+
+        // Found only in an extra directory (Homebrew) despite the minimal GUI PATH.
+        let brew_gh = brew.join("gh");
+        std::fs::write(&brew_gh, b"#!/bin/sh\nexit 0\n").unwrap();
+        assert_eq!(find_gh_with(Some(gui_path), &extras, is_file), Some(brew_gh.clone()));
+
+        // A PATH entry wins over an extra directory.
+        let path_gh = bin.join("gh");
+        std::fs::write(&path_gh, b"#!/bin/sh\nexit 0\n").unwrap();
+        assert_eq!(find_gh_with(Some(gui_path), &extras, is_file), Some(path_gh.clone()));
+
+        // Candidate order follows PATH, then the extra directories, with duplicates removed.
+        let dup_path = format!("{}:{}:{}", bin.display(), bin.display(), brew.display());
+        assert_eq!(
+            gh_candidates(Some(std::ffi::OsStr::new(&dup_path)), &[brew.clone(), bin.clone(), local.clone()]),
+            vec![path_gh, brew_gh, local.join("gh")]
+        );
     }
 
     #[test]
