@@ -6,6 +6,8 @@ Each entry is one bullet under a `###` category (`Added`, `Changed`, `Fixed`, `R
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-23
+
 ### Fixed
 - **GitHub widgets after `gh auth login`**: Ferrocast opened from Finder or at login now finds the GitHub CLI in the usual Homebrew and MacPorts locations, not only in PATH, so the widgets detect the signed-in account instead of staying signed out. A token stored in the Keychain still takes priority. #launcher
 
